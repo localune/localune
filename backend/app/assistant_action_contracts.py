@@ -65,6 +65,40 @@ def _controls_clause(item, mode, required, *, bind_images=False):
 
 def parameter_schema(context, name, base):
     schema = deepcopy(base.model_json_schema())
+    # Advertise only currently resolvable inputs. This is guidance for the
+    # planner. The dispatcher still rechecks the full typed call and ownership.
+    properties = schema.get("properties", {})
+    inputs = context.get("inputs_and_results", [])
+    if name in ("web.read", "web.image_import", "artifact.read"):
+        field = "artifacts" if name == "artifact.read" else "sources"
+        keys = (
+            [item["alias"] for item in inputs] if field == "artifacts" else list(context.get("sources", {}))
+        )
+        if keys and field in properties:
+            properties[field]["items"]["enum"] = keys
+    if name == "studio.produce":
+        films = [
+            o
+            for o in context.get("missing_outcomes", [])
+            if o["kind"] == "studio_material" and not o.get("studio_planning_exhausted")
+        ]
+        requested = {a for o in films for a in o.get("source_inputs", [])}
+        audio = [a["alias"] for a in inputs if a["type"] == "audio" and a["alias"] in requested]
+        images = [a["alias"] for a in inputs if a["type"] == "image"]
+        visuals = [a["alias"] for a in inputs if a["type"] in {"video", "image"}]
+        if films and not audio:
+            properties.pop("voice_reference", None)
+            properties.pop("voice_engine", None)
+        if not images or (films and all((o.get("studio") or {}).get("generated_presenter") for o in films)):
+            for field in ("presenter_reference", "presenter_placement", "presenter_quality"):
+                properties.pop(field, None)
+        for key, allowed in (("presenter_reference", images), ("voice_reference", audio)):
+            if allowed and key in properties:
+                properties[key]["enum"] = [None, *allowed]
+        if visuals:
+            properties["references"]["items"]["enum"] = visuals
+        else:
+            properties.pop("references", None)
     if (
         isinstance(name, str)
         and name in {"image.edit", "image.recompose", "image.upscale"}
@@ -161,6 +195,15 @@ def repair_context(context, proposed, diagnostic):
         return result
     action = _trace_value({key: proposed[key] for key in ("kind", "tool", "arguments") if key in proposed})
     result["rejected_action"] = action
+    if proposed.get("tool") == "studio.produce":
+        result["studio_inputs"] = {
+            "available": [
+                row["alias"]
+                for row in context.get("inputs_and_results", [])
+                if row.get("type") in {"image", "audio", "video"}
+            ],
+            "correction": "Use only supplied aliases. For a planned generated_presenter omit presenter_reference, presenter_quality and presenter_placement. For original speech omit voice_reference and voice_engine. Preserve language in the brief. If a specific requested sample is missing, ask for that input.",
+        }
     if isinstance(proposed.get("tool"), str) and proposed["tool"] in {
         "image.edit",
         "image.recompose",

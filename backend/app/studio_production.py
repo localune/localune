@@ -559,6 +559,22 @@ class StudioProductionExecutor:
                     timing_policy=body.timing_policy,
                 ),
             )
+            # Several model-voice cues already need local transcription to use
+            # the first take as their reference. Check intelligibility before WAN.
+            wrapper = session.get(Run, root.parent_run_id) if root.parent_run_id and body.presenter else None
+            cast = {}
+            if wrapper and wrapper.executor_type == "assistant_studio" and wrapper.owner_id == root.owner_id:
+                cast = wrapper.metadata_json.get("original_voice") or wrapper.parameters
+            if (
+                cast
+                and wrapper.parameters.get("portrait_prompt")
+                and (not body.voice or cast.get("cast_review"))
+                and sum(bool(s.narration) for s in plan.scenes) > 1
+                and not state.get("audio_reuse_id")
+            ):
+                child.parameters = {**child.parameters, "review_generated_voice": True}
+            if cast.get("studio_cast") and body.voice and body.voice.engine == "chatterbox":
+                child.parameters = {**child.parameters, "studio_cast": cast["studio_cast"]}
             attach(session, run, root, child)
             follow(session, run, root, {"kind": "audio", "run_id": child.id})
         else:

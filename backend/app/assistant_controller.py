@@ -539,6 +539,21 @@ def message_for(session, run):
     return row
 
 
+def replace_failed_progress(session, root):
+    """Replace only the last dispatch label. Never overwrite actual partial text."""
+    steps = root.metadata_json.get("controller_steps", [])
+    if not steps:
+        return
+    row = session.scalar(select(Message).where(Message.run_id == root.id, Message.role == "assistant"))
+    if row is None or not row.metadata_json.get("partial") or row.content != steps[-1].get("reason"):
+        return
+    completed = sum((s.get("observation") or {}).get("status") == "succeeded" for s in steps)
+    row.content = (
+        f"The workflow stopped. Steps completed successfully: {completed}. "
+        "Check the last error in the activity details before retrying. Completed results are preserved."
+    )
+
+
 def wait_for(session, root, runs):
     transition(
         session,

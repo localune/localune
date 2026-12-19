@@ -3,6 +3,7 @@
 import math
 from fractions import Fraction
 
+from app.studio_pcm import cue_frames
 from app.studio_storyboard import visual_origin
 
 
@@ -10,7 +11,7 @@ def fit_measured(storyboard, voices, sources):
     floors, weights = [], []
     for index, shot in enumerate(storyboard.scenes):
         voice = voices.get(index)
-        spoken = math.ceil(Fraction(voice["samples"] * 30, voice["sample_rate"])) + 12 if voice else 30
+        spoken = cue_frames(voice) if voice else 30
         origin = storyboard.scenes[visual_origin(storyboard, index)]
         kind = sources.get(str(origin.source_artifact_id), {}).get("kind")
         elastic = origin.visual_kind in {"image", "graphics"} or (

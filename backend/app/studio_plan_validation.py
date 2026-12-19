@@ -116,3 +116,27 @@ def source_window_errors(plan, catalog):
                 f"Scene {index + 1}: Library footage ends at {duration:g}s; fitted window ends at {shot.duration_frames / 30 + shot.media_start_seconds:g}s. Shorten this beat/line within the available clip; allocate longer explanations to other scenes."
             )
     return errors
+
+
+def bind_presenter_slots(plan):
+    """The cutaway renderer owns the opening and closing talking shots.
+
+    A director may describe these title cards as new stills of the host.
+    Keep the editorial description, but use the one bound portrait. Never
+    replace referenced assets, reused shots, or requests for video footage.
+    """
+    if len(plan.scenes) < 3:
+        return plan
+    shared = {s.reuse_scene for s in plan.scenes if s.visual_kind == "reuse"}
+    bound = plan.model_dump(mode="json")
+    for index, layout in ((0, "title"), (len(plan.scenes) - 1, "closing")):
+        shot = plan.scenes[index]
+        if (
+            shot.layout == layout
+            and shot.visual_kind == "image"
+            and shot.narration
+            and not shot.reference_artifact_ids
+            and index not in shared
+        ):
+            bound["scenes"][index]["visual_kind"] = "graphics"
+    return Storyboard.model_validate(bound)

@@ -762,3 +762,66 @@ and reuse its completed media instead of starting a new unrelated production.
 See [conversation revision contract](studio-conversation-revisions.md) for source
 scope, explicit replacement, exact audio/presenter reuse and qualification gates.
 Do not regenerate or retune the accepted narration merely to exercise this path.
+
+### Original presenter from a chat brief
+
+For a new narrated film, ask for a fictional virtual presenter and describe
+the setting. For example, “Make a 30-second landscape film explaining
+refraction. Open and close with a virtual science presenter. Animate a diagram
+while the presenter explains the experiment. Use English narration and music.”
+Add a public link to ground the script and enable web access for that turn.
+
+The intent planner can select a generated presenter before reading any page.
+A single fully specified standalone film can proceed from reading its selected
+links directly to Studio. Other combinations stay with the step planner.
+Studio passes bounded page text to the director as untrusted background.
+A language choice can guide original narration without a voice sample.
+Cloning still requires a selected recording. A supplied portrait remains an
+explicit option. Studio never selects a personal photo from the Library by default.
+
+After storyboard validation the assistant registers one text-to-image task
+for the original host. Both speaking shots use the same verified portrait.
+The default quality profile uses Wan. The selected image, speech, optional
+score, presenter and rendering engines must be installed and ready. Production
+can take much longer than playback, especially on consumer GPUs.
+Stop follows the registered child tasks. A completed plan, portrait or partial
+clip cannot satisfy the film request. Only the verified MP4 does.
+
+For a new multi-scene presenter using a model voice, Studio compares each
+spoken take with a local transcript. It checks the opening and closing words
+separately so a long matching passage cannot hide a missed opening. A large
+difference can trigger one retake per cue, up to two per production. Differences in word spacing alone are ignored. The closer
+transcript wins, with ties keeping the original. The check is approximate.
+A matching transcript cannot establish natural delivery, accent or voice quality.
+
+For a new presenter, the planner can also choose spoken language, speaker,
+pace and cinematic inserts. On a compatible Chatterbox installation, English
+and Polish at natural pace can use the bundled synthetic voices. Each cue
+starts from the same reference. The English baritone is an isolated opening excerpt
+of the original Qwen3-TTS VoiceDesign narration made for Localune. The other
+three voices were designed with VoxCPM2. No reference contains a guest or user recording.
+The runtime generates the actual lines locally using Chatterbox. A compatible
+local transcriber enables take review. With other languages, explicit pace
+changes or missing voice controls, the original Fish path remains available
+when installed. An explicit supplied voice always takes precedence.
+
+For cinematic presenter edits, Studio asks for a photographed or filmed
+insert alongside the animated graphics. The director sees whether the station
+can generate video. One planning correction can request a missed insert.
+The director can still return a valid graphics-only cut. Inspect the final
+edit for factual accuracy, pronunciation, delivery and visual continuity.
+
+For original narration with selected pages, the language pass sees the
+selected site names. A separate spelling check can repair a single insertion,
+deletion or substitution in a host label with one matching source. It leaves
+different suffixes, ambiguous matches and addresses supplied in the brief
+alone. This check edits generated copy only and never follows a link.
+
+For the built-in presenter cast, Studio credits quiet audio already present
+at the edges of each 16-bit take toward the normal 200 ms pause on either
+side. The peak in every channel must stay below roughly -60 dBFS for each
+whole frame credited. No samples are removed. Score sizing, picture timing,
+the voice-only animation input and the final mix use the same offsets.
+Standalone manual mixes, continuous speech and prior frozen receipts retain
+their original timing. The director sees that presenter labels are invisible
+and should give essential on-screen copy a dedicated graphic.

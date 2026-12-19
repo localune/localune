@@ -1019,3 +1019,21 @@ def test_failed_legacy_image_arguments_cannot_repeat_after_optional_controls_are
         assert len(root_state(result)["controller_steps"]) == 1
         with session_factory()() as db:
             assert len(list(db.scalars(select(Run).where(Run.executor_type == "photo_pipe")))) == 1
+
+
+def test_failed_followup_never_leaves_a_tool_label_as_the_answer(page_tools, model):
+    from app.models import Message
+
+    bad = tool("image.generate", instruction="Unrequested work")
+    model["outcomes"] = [dict(kind="text", count=1, description="Read the linked report")]
+    model["decisions"] = [{**tool("web.read", sources=["input:source:1"]), "reason": "web.read"}, bad, bad]
+    with TestClient(app) as api:
+        result = submit(api, "Summarize https://reports.example", web_search={"enabled": True})
+        drain()
+        failed_root_state(result)
+        with session_factory()() as db:
+            row = db.scalar(
+                select(Message).where(Message.run_id == result["run"]["id"], Message.role == "assistant")
+            )
+            assert "workflow stopped" in row.content
+            assert row.metadata_json["partial"]

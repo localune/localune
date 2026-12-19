@@ -94,7 +94,10 @@ def material_catalog(session, *, owner_id, conversation_id, location, capabiliti
             (Run.status == "succeeded")
             | (
                 (Run.status == "canceled")
-                & (Run.metadata_json["studio_assistant_children"][1]["kind"].as_string() == "production")
+                & (
+                    (Run.metadata_json["studio_assistant_children"][1]["kind"].as_string() == "production")
+                    | (Run.metadata_json["studio_assistant_children"][2]["kind"].as_string() == "production")
+                )
             ),
         )
         .order_by(Run.created_at.desc(), Run.id.desc())

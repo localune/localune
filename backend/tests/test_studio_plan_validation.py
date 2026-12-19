@@ -151,3 +151,30 @@ def test_bounded_report_keeps_word_failure_ahead_of_many_field_errors():
     report = str(caught.value)
     assert len(report) <= 6000 and "248 spoken words" in report and "500 characters" in report
     assert "additional schema errors" in report and "x" * 50 not in report
+
+
+def test_generated_host_reserves_only_unreferenced_stills_in_speaking_slots():
+    from app.studio_plan_validation import bind_presenter_slots
+    from app.studio_schema import Storyboard
+
+    base = board()["scenes"][0]
+    opening = dict(base, layout="title", visual_kind="image", title="Opening")
+    closing = dict(opening, layout="closing", title="Conclusion")
+    insert = dict(base, layout="statement", visual_kind="graphics", title="How it works")
+    plan = Storyboard.model_validate(board(scenes=[opening, insert, closing]))
+    bound = bind_presenter_slots(plan)
+    assert all(s.visual_kind == "graphics" for s in bound.scenes)
+    assert plan.scenes[0].visual_kind == "image"
+    assert [s.narration for s in plan.scenes] == [s.narration for s in bound.scenes]
+    assert bound.frames == plan.frames and bound.scenes[0].visual_brief == base["visual_brief"]
+    referenced = Storyboard.model_validate(
+        board(
+            scenes=[
+                opening,
+                insert,
+                dict(base, visual_kind="reuse", reuse_scene=0),
+                dict(closing, reference_artifact_ids=[str(uuid4())]),
+            ]
+        )
+    )
+    assert bind_presenter_slots(referenced) == referenced

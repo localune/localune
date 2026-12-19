@@ -72,7 +72,12 @@ def inputs(session, revision, *, verify=False):
         raise ValueError("The complete measured narration cues are missing")
     voices = {}
     for index, frozen in frozen_voices.items():
-        current = audio_source(session, frozen["artifact_id"], verify=verify)
+        current = audio_source(
+            session,
+            frozen["artifact_id"],
+            verify=verify,
+            measure_pauses=origin.parameters.get("measure_pauses", False),
+        )
         item = session.get(Artifact, current["artifact_id"])
         parent = session.get(Run, item.run_id) if item.run_id else None
         if current != frozen or item.metadata_json.get("partial") or parent and parent.status != "succeeded":

@@ -25,7 +25,7 @@ from app.runs import create_run, create_task, run_dict, transition
 from app.state import RunStatus
 from app.studio_mastering import PROFILE, MasteringProfile, master_wave
 from app.studio_materials import DB, digest, get_material, get_revision, publish_revision
-from app.studio_pcm import mix, timed_storyboard
+from app.studio_pcm import cue_padding, mix, timed_storyboard
 from app.studio_render import Binding
 from app.studio_schema import Fields, Storyboard, TimingPolicy
 from app.studio_shots import router
@@ -52,7 +52,7 @@ class MixRequest(Fields):
         return self
 
 
-def audio_source(session, identity, *, verify=False):
+def audio_source(session, identity, *, verify=False, measure_pauses=False):
     item = session.get(Artifact, str(identity), populate_existing=True)
     if (
         item is None
@@ -90,6 +90,7 @@ def audio_source(session, identity, *, verify=False):
                 or not 1 <= samples <= 600 * rate
             ):
                 raise ValueError("Use complete mono/stereo PCM of at most ten minutes")
+            padding = cue_padding(reader) if measure_pauses and width == 2 else None
             reader.setpos(samples - 1)
             if len(reader.readframes(1)) != width * channels:
                 raise ValueError("PCM source is truncated")
@@ -102,13 +103,14 @@ def audio_source(session, identity, *, verify=False):
         "sample_rate": rate,
         "channels": channels,
         "sample_width": width,
+        **({"padding_frames": padding} if padding is not None else {}),
     }
     if verify:
         verify_bytes(value)
     return value
 
 
-def inputs(session, revision, body, *, verify=False):
+def inputs(session, revision, body, *, verify=False, measure_pauses=False):
     plan = Storyboard.model_validate(revision.storyboard)
     if plan.audio == "silent":
         raise ValueError("This version is intentionally silent")
@@ -120,7 +122,10 @@ def inputs(session, revision, body, *, verify=False):
     has_music = plan.audio in {"voice_music", "music"}
     if has_music != bool(body.music_artifact_id):
         raise ValueError("The mix must preserve this version's requested music policy")
-    voices = {b.scene: audio_source(session, b.artifact_id, verify=verify) for b in body.narration}
+    voices = {
+        b.scene: audio_source(session, b.artifact_id, verify=verify, measure_pauses=measure_pauses)
+        for b in body.narration
+    }
     music = audio_source(session, body.music_artifact_id, verify=verify) if has_music else None
     plan = timed_storyboard(plan, voices, policy=body.timing_policy, sources=revision.sources)
     if music and music["samples"] * 30 < plan.frames * music["sample_rate"]:
@@ -131,7 +136,9 @@ def inputs(session, revision, body, *, verify=False):
 
 
 def frozen_inputs(session, run, revision, body):
-    plan, voices, music = inputs(session, revision, body, verify=True)
+    plan, voices, music = inputs(
+        session, revision, body, verify=True, measure_pauses=run.parameters.get("measure_pauses", False)
+    )
     if (
         digest(revision.storyboard) != run.parameters["revision_sha256"]
         or plan.model_dump(mode="json") != run.parameters["storyboard"]
@@ -143,11 +150,20 @@ def frozen_inputs(session, run, revision, body):
 
 
 def create_soundtrack_run(
-    session, material_id, body, *, task=None, parent_run_id=None, default_mastering=PROFILE
+    session,
+    material_id,
+    body,
+    *,
+    task=None,
+    parent_run_id=None,
+    default_mastering=PROFILE,
+    measure_pauses=False,
 ):
     row = get_material(session, material_id, lock=True, active=True)
     revision = get_revision(session, row, body.revision_id)
-    fingerprint = digest(body.model_dump(mode="json", exclude={"client_request_id"}))
+    measure_pauses = measure_pauses and body.timing_policy != "continuous"
+    policy = {"measure_pauses": True} if measure_pauses else {}
+    fingerprint = digest({**body.model_dump(mode="json", exclude={"client_request_id"}), **policy})
     key = "studio-soundtrack:" + str(body.client_request_id)
     prior = session.scalar(
         select(Run).where(
@@ -159,7 +175,7 @@ def create_soundtrack_run(
             raise HTTPException(409, "This mix receipt belongs to another request")
         return prior
     try:
-        plan, voices, music = inputs(session, revision, body)
+        plan, voices, music = inputs(session, revision, body, measure_pauses=measure_pauses)
     except (ValueError, OSError, wave.Error, EOFError) as exc:
         raise HTTPException(422, str(exc)) from exc
     if parent_run_id:
@@ -191,6 +207,7 @@ def create_soundtrack_run(
             else default_mastering,
             "request": body.model_dump(mode="json"),
             "request_sha256": fingerprint,
+            **policy,
             "revision_sha256": digest(revision.storyboard),
             "storyboard": plan.model_dump(mode="json"),
             "voices": {str(i): s for i, s in voices.items()},
