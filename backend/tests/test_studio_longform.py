@@ -65,7 +65,7 @@ def test_script_and_visual_passes_are_separate_and_timed():
     assert plan.scenes[0].layout == "title" and plan.scenes[-1].layout == "closing"
     assert plan.scenes[4].title == "Optical waves"
     assert plan.scenes[3].visual_kind == "image" and plan.scenes[4].illustration == "waveform"
-    assert 635 < sum(len(s.narration.split()) for s in plan.scenes) < 715
+    assert 680 < sum(len(s.narration.split()) for s in plan.scenes) < 760
     assert all(not s.source_artifact_id and "spotlight" not in s.narration for s in plan.scenes)
 
 

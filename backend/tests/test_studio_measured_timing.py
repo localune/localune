@@ -161,3 +161,19 @@ def test_measured_cast_moves_idle_holds_to_animated_cards_only():
     fitted = timed_storyboard(draft, voices, policy="fit")
     assert [s.duration_frames for s in fitted.scenes] == [102, 126, 90, 102]
     assert timed_storyboard(fitted, voices, policy="fit") == fitted
+
+
+def test_long_narrated_cast_redistributes_excess_holds_without_touching_video():
+    draft = plan([120, 600, 300, 300, 300, 300, 300, 300, 300, 300, 120], voiced=range(11))
+    for i in (0, 10):
+        draft.scenes[i] = draft.scenes[i].model_copy(
+            update={"visual_kind": "graphics", "title": "Presenter", "layout": "statement"}
+        )
+    draft.scenes[2] = draft.scenes[2].model_copy(update={"visual_kind": "video"})
+    spoken = [120, 300, 300, 300, 300, 300, 300, 300, 300, 300, 120]
+    voices = {i: {**cue(n), "padding_frames": [0, 0]} for i, n in enumerate(spoken)}
+    fitted = timed_storyboard(draft, voices, policy="fit")
+    assert fitted.frames == draft.frames
+    assert fitted.scenes[2].duration_frames == 300
+    assert all(0 <= shot.duration_frames - spoken[i] <= 38 for i, shot in enumerate(fitted.scenes))
+    assert timed_storyboard(fitted, voices, policy="fit") == fitted

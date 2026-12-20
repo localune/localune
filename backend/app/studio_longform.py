@@ -140,7 +140,7 @@ async def generate(frozen, ask, progress):
     seconds = frozen["options"]["duration_seconds"]
     count = min(54, round(seconds / 12))
     insert = frozen.get("cinematic_insert")
-    target = round(seconds * (2.31 if frozen.get("narration_language") == "en" else 2.15))
+    target = round(seconds * (2.45 if frozen.get("narration_language") == "en" else 2.15))
     brief = {
         k: frozen[k] for k in ("brief", "narration_language", "project_snapshot", "research") if k in frozen
     }

@@ -57,7 +57,40 @@ def fit_measured(storyboard, voices, sources):
                 lengths[card] += move
                 lengths[index] -= move
                 spare -= move
+        # A long cast read can be much faster on some lines than on
+        # others. Spread excess holds across flexible narrated scenes
+        # instead of leaving multi-second holes after the fastest lines.
+        if storyboard.frames >= 3000:
+            flexible = [
+                i
+                for i in range(1, len(lengths) - 1)
+                if "padding_frames" in voices.get(i, {})
+                and storyboard.scenes[i].visual_kind in {"graphics", "image"}
+            ]
+            balance_holds(lengths, floors, flexible)
     values = storyboard.model_dump(mode="json")
     for shot, length in zip(values["scenes"], lengths, strict=True):
         shot["duration_frames"] = length
     return type(storyboard).model_validate(values)
+
+
+def balance_holds(lengths, floors, flexible):
+    """Cap a hold at 0.6s or the lowest feasible common ceiling."""
+    spare = sum(lengths[i] - floors[i] for i in flexible)
+    if not spare:
+        return
+    low, high = 18, 2700
+    while low < high:
+        cap = (low + high) // 2
+        if sum(min(cap, 2700 - floors[i]) for i in flexible) >= spare:
+            high = cap
+        else:
+            low = cap + 1
+    for i in flexible:
+        lengths[i] = min(lengths[i], floors[i] + low)
+        spare -= lengths[i] - floors[i]
+    while spare:
+        available = [i for i in flexible if lengths[i] < min(2700, floors[i] + low)]
+        for i in sorted(available, key=lambda j: lengths[j] - floors[j])[:spare]:
+            lengths[i] += 1
+            spare -= 1
