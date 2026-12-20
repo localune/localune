@@ -258,3 +258,57 @@ def test_cutaway_graphics_are_seekable_escaped_and_keep_avatar_audio_muted(kind)
         composition(scenes=[{**middle, "illustration": "<script>"}])
     with pytest.raises(ValidationError):
         composition(cutaways=True, scenes=[intro, middle])
+
+
+def test_staggered_insert_elements_start_hidden_even_when_seeking_from_another_scene():
+    first, last = uuid4(), uuid4()
+    intro = dict(layout="full_bleed", media=first, duration_frames=90)
+    middle = dict(layout="steps", title="A question", points=["One", "Two"], duration_frames=90)
+    value = composition(cutaways=True, scenes=[intro, middle, {**intro, "media": last}])
+    body, _ = document(value, {str(first): "assets/media-0.mp4", str(last): "assets/media-1.mp4"}, audio=True)
+    assert ".entering .reveal{opacity:0}" in body
+    assert "insert entering" in body
+    assert ".insert .progress{transform:scaleX(0)" in body
+    assert 'class="media-frame reveal"' not in body
+
+
+def test_smoothing_only_changes_low_rate_presenter_staging_after_output_checks(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from ai_station_runner import motion_codec as codec
+
+    first, last = uuid4(), uuid4()
+    intro = dict(layout="full_bleed", media=first, duration_frames=120)
+    middle = dict(layout="statement", title="A topic", duration_frames=90)
+    value = composition(cutaways=True, scenes=[intro, middle, {**intro, "media": last}])
+    request = SimpleNamespace(composition=value)
+    path = tmp_path / "take.mp4"
+    path.write_bytes(b"input")
+    source = SimpleNamespace(kind="video", artifact_id=first)
+    info = dict(codec_type="video", width=768, height=448, avg_frame_rate="16/1", nb_read_frames="64")
+    out = {**info, "avg_frame_rate": "30/1", "nb_read_frames": "119"}
+    monkeypatch.setattr(
+        codec,
+        "probe",
+        lambda installed, p: dict(streams=[info if p == path else out], format={"duration": "4"}),
+    )
+    calls = []
+
+    def invoke(cmd, **kwargs):
+        assert kwargs["check"] and cmd[cmd.index("-frames:v") + 1] == "120"
+        calls.append(cmd)
+        path.with_suffix(".smooth.mp4").write_bytes(b"verified")
+
+    monkeypatch.setattr(codec.subprocess, "run", invoke)
+    with pytest.raises(ValueError, match="interpolation"):
+        codec.smooth_cutaway({"ffmpeg": "ffmpeg"}, source, path, request)
+    assert path.read_bytes() == b"input"
+    out["nb_read_frames"] = "120"
+    assert codec.smooth_cutaway({"ffmpeg": "ffmpeg"}, source, path, request)
+    assert path.read_bytes() == b"verified"
+    info["avg_frame_rate"] = "30/1"
+    assert not codec.smooth_cutaway({}, source, path, request)
+    info["avg_frame_rate"] = "16/1"
+    source.artifact_id = uuid4()
+    assert not codec.smooth_cutaway({}, source, path, request)
+    assert len(calls) == 2

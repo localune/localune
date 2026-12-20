@@ -104,13 +104,13 @@ CSS = """
 .ribbon{position:absolute;inset:-10%;width:120%;height:120%;fill:none;stroke:var(--accent);opacity:.47;stroke-width:1.2}
 .ribbon .lower{stroke:color-mix(in srgb,#74ceff 65%,var(--accent))}
 .insert .title{text-shadow:0 4px 24px var(--bg)}
-.insert .progress{position:absolute;bottom:0;left:8%;width:84%;height:5px;border-radius:4px;
+.insert .progress{transform:scaleX(0);position:absolute;bottom:0;left:8%;width:84%;height:5px;border-radius:4px;
  transform-origin:left;background:linear-gradient(90deg,var(--accent),#77d9fb);box-shadow:0 -4px 18px var(--accent)}
 .insert li:nth-child(even) .progress{background:linear-gradient(90deg,#ffbb82,var(--accent))}
 .insert .scene-inner,.film .insert .scene-inner{inset:8% 9%;gap:52px;align-items:center;text-align:center}
 .insert .scene-copy{flex-shrink:0;width:100%}
 .insert .title{font-size:82px;letter-spacing:-.05em;line-height:1.13;margin:0;text-wrap:balance}
-.insert .eyebrow{margin-bottom:20px;font-weight:650}
+.insert .eyebrow{margin-bottom:20px;font-size:30px;letter-spacing:.08em;font-weight:700}
 .insert .body{font-size:36px;margin:22px auto 0;max-width:32em}
 .insert .points{gap:20px;max-width:960px;margin:44px auto 0}
 .insert .points li{opacity:0;position:relative;align-items:center;text-align:left;border-radius:32px;padding:24px 32px;

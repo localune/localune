@@ -122,6 +122,10 @@ def document(composition: Composition, assets=None, *, audio=False):
         reveal = not (
             composition.cutaways and scene.media and not (scene.title or scene.body or scene.points)
         )
+        # A staggered fromTo doesn't set the later children's starting state
+        # until their individual delay. Keep them hidden even on a cold seek.
+        if reveal:
+            classes += " entering"
         if scene.media:
             path = owned_asset(assets, scene.media)
             if path.endswith(".mp4"):
@@ -210,6 +214,7 @@ body{{font-family:'{family}','Inter Variable',sans-serif;color:var(--ink);-webki
 .scene{{position:absolute;inset:0;background:var(--bg);overflow:hidden;visibility:hidden}}
 .scene-inner{{position:absolute;inset:{"170px 110px 300px 88px" if portrait else "105px 128px 150px"};display:flex;flex-direction:column;justify-content:center;gap:34px}}
 .accent-rule{{display:block;width:76px;height:6px;background:var(--accent);flex-shrink:0}}
+.entering .reveal{{opacity:0}}
 .scene-copy{{min-width:0;max-width:100%}}
 .eyebrow{{font-family:'Inter Variable',sans-serif;color:var(--accent-ink);font-size:{24 if portrait else 22}px;letter-spacing:.14em;text-transform:uppercase;line-height:1.5;margin-bottom:30px;overflow-wrap:anywhere}}
 .title{{font-size:{92 if portrait else 102}px;line-height:1.08;letter-spacing:-.045em;margin:0 0 34px;font-weight:700;overflow-wrap:anywhere;text-wrap:balance}}
