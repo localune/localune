@@ -63,7 +63,7 @@ def shot_types(count, treatment, insert):
     return slots
 
 
-def validate_script(text, slots, target, *, strict):
+def validate_script(text, slots, target, *, strict, draft=False):
     raw = json.loads(text)
     if isinstance(raw, dict) and isinstance(raw.get("paragraphs"), dict):
         lines = raw["paragraphs"]
@@ -76,7 +76,7 @@ def validate_script(text, slots, target, *, strict):
             f"Got {len(script.paragraphs)} paragraphs. Supply exactly {len(slots)} between the two addresses."
         )
     count = spoken_word_count([script.opening, *script.paragraphs, script.closing])
-    if not (0.94 if strict else 0.84) * target <= count <= (1.06 if strict else 1.16) * target:
+    if not draft and not (0.94 if strict else 0.84) * target <= count <= (1.06 if strict else 1.16) * target:
         raise ValueError(
             f"Measured {count} words. Aim for {target}. Refine the concrete example, avoid filler."
         )
@@ -136,6 +136,54 @@ def address(title, line, layout):
     )
 
 
+async def expand_short_script(script, slots, target, request):
+    """Expand actual deficient passages rather than sampling the entire plan again."""
+    actual = spoken_word_count([script.opening, *script.paragraphs, script.closing])
+    if actual >= 0.92 * target:
+        return script
+    lines = list(script.paragraphs)
+    flexible = [i for i, k in enumerate(slots) if k != "video"]
+    for start in range(0, len(flexible), 5):
+        if actual >= 0.97 * target:
+            break
+        indices = flexible[start : start + 5]
+        remaining = flexible[start:]
+        budget = round((target - actual + spoken_word_count(lines[i] for i in remaining)) / len(remaining))
+        group = {str(i + 1): lines[i] for i in indices}
+
+        def read(text, attempt):
+            updated = json.loads(text)
+            if (
+                not isinstance(updated, dict)
+                or set(updated) != set(group)
+                or not all(isinstance(v, str) and v.strip() and len(v) <= 440 for v in updated.values())
+            ):
+                raise ValueError("Keep the supplied keys and return a complete spoken passage for each")
+            measured = spoken_word_count(updated.values())
+            if not attempt and not 0.9 * budget * len(group) <= measured <= 1.1 * budget * len(group):
+                raise ValueError(f"Measured {measured} words in the batch. Aim for {budget * len(group)}.")
+            return updated
+
+        updated = await request(
+            f"""Edit these consecutive spoken passages in their original language. Each passage should have about {budget} words. Expand short explanations through a brief concrete detail, a contrast or a question. Preserve facts, dates, topic order and continuity. No new claims, filler, directions, opening or sign-off. Return only the same numbered keys as passages, with a complete spoken string for each.""",
+            {
+                "passages": group,
+                "preceding": lines[indices[0] - 1] if indices[0] else script.opening,
+                "following": lines[indices[-1] + 1] if indices[-1] + 1 < len(lines) else script.closing,
+            },
+            read,
+        )
+        before = spoken_word_count(group.values())
+        after = spoken_word_count(updated.values())
+        if after > before and actual + after - before <= target * 1.1:
+            for i in indices:
+                lines[i] = updated[str(i + 1)]
+            actual += after - before
+    return validate_script(
+        json.dumps({**script.model_dump(), "paragraphs": lines}), slots, target, strict=False
+    )
+
+
 async def generate(frozen, ask, progress):
     seconds = frozen["options"]["duration_seconds"]
     count = min(54, round(seconds / 12))
@@ -160,7 +208,7 @@ async def generate(frozen, ask, progress):
             except ValueError as exc:
                 if attempt == 2:
                     raise
-                data = {**data, "correction": str(exc)[:480]}
+                data = {**data, "correction": str(exc)[:480], "previous_attempt": response[:8000]}
 
     treatment = await request(
         """Separate what should be said from how to film it. Return {"story":"detailed spoken content requirements including every factual anchor, question, name, exact quoted opening, ending and tone","look":"art direction, visual treatment, palette, composition, on-screen requests","images":0,"videos":0}. Story is a writer's brief, with no staging, camera, cut, wardrobe, graphics, lighting, subtitle or production instructions. Preserve the requested chronology, timing, running example, meaning and accuracy constraints. Distribute the story over the entire runtime. Images and videos are integers counting standalone photographic inserts and moving inserts respectively. Exclude talking presenter, diagrams and animated graphics. Use the requested quantities; for unspecified quantities choose sparingly. Preserve explicit restrictions.""",
@@ -180,8 +228,9 @@ Use the required language. Write only words for the ear. No directions or descri
             "short_paragraphs": short,
             "paragraph_word_targets": {str(i + 1): 8 if i + 1 in short else words for i in range(count)},
         },
-        lambda text, attempt: validate_script(text, slots, target, strict=attempt == 0),
+        lambda text, attempt: validate_script(text, slots, target, strict=attempt == 0, draft=True),
     )
+    script = await expand_short_script(script, slots, target, request)
     # The editor sees words only. Keep the same indexed beats, including
     # short windows for footage, and validate the entire corrected script.
     lines = {str(i + 1): line for i, line in enumerate(script.paragraphs)}
@@ -191,7 +240,13 @@ Use the required language. Write only words for the ear. No directions or descri
         if not isinstance(changes, dict) or not set(changes) <= set(lines):
             raise ValueError("Only replace existing numbered passages")
         updated = {**script.model_dump(), "paragraphs": {**lines, **changes}}
-        return validate_script(json.dumps(updated), slots, target, strict=False)
+        try:
+            revised = validate_script(json.dumps(updated), slots, target, strict=False)
+        except ValueError:
+            if attempt == 2:
+                return script
+            raise
+        return revised
 
     script = await request(
         """You are a meticulous subject expert and spoken-word editor. Return a JSON object mapping only paragraph numbers needing changes to complete replacement strings. Return {} if none. The listener is new to the subject. Correct factual errors, exaggerated time or scale claims, vague generalizations and imprecise causal explanations. Check the arc of the entire piece. Remove premature endings, repeated material and restarts. Prefer grounded, lively demonstrations over promotion or conclusions about the field. Turn passive descriptions into a vivid challenge and a concrete payoff. Avoid filler, grand claims, technical notation and awkward phrases. Make examples idiomatic. Keep each paragraph close to its original length, preserving spoken language and every factual anchor in the brief. No other keys, new dates, statistics, scenes or commentary.""",

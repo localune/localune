@@ -2,7 +2,7 @@ import asyncio
 import json
 
 import pytest
-from app.studio_longform import eligible, generate, validate_script
+from app.studio_longform import Script, eligible, expand_short_script, generate, validate_script
 
 
 def test_script_and_visual_passes_are_separate_and_timed():
@@ -109,3 +109,22 @@ def test_repeated_farewell_cannot_split_a_lesson():
     )
     with pytest.raises(ValueError, match="ending already appears"):
         validate_script(json.dumps(payload), ["graphics"] * 3, 26, strict=False)
+
+
+def test_short_draft_expands_from_existing_text_and_keeps_fixed_footage():
+    original = Script(
+        title="Glass",
+        opening="Come and see",
+        paragraphs=["Light travels." for _ in range(6)],
+        closing="Try it for yourself",
+    )
+
+    async def request(direction, data, read):
+        assert all(t == "Light travels." for t in data["passages"].values())
+        return read(
+            json.dumps({k: "A ray of light travels through a glass plate." for k in data["passages"]}), 0
+        )
+
+    result = asyncio.run(expand_short_script(original, ["graphics"] * 5 + ["video"], 54, request))
+    assert result.opening == original.opening and result.closing == original.closing
+    assert result.paragraphs[-1] == original.paragraphs[-1] and result.paragraphs[0] != original.paragraphs[0]
