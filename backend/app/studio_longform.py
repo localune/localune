@@ -14,7 +14,7 @@ from app.studio_storyboard import fit_source_timing
 
 class Treatment(Fields):
     story: str = Field(min_length=5, max_length=4500)
-    look: str = Field(min_length=1, max_length=1000)
+    look: str = Field(min_length=1, max_length=4500)
     images: int = Field(ge=0, le=60, strict=True)
     videos: int = Field(ge=0, le=60, strict=True)
 
