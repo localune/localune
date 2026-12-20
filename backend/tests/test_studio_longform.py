@@ -94,3 +94,18 @@ def test_graphics_cannot_add_statistics_or_formulas(invented):
         ).title
         == "2012"
     )
+
+
+def test_repeated_farewell_cannot_split_a_lesson():
+    payload = dict(
+        title="A lens",
+        opening="Let's begin",
+        paragraphs=[
+            "A ray crosses the glass. See you next time.",
+            "Follow the ray through the lens.",
+            "Now try it at home.",
+        ],
+        closing="See you next time!",
+    )
+    with pytest.raises(ValueError, match="ending already appears"):
+        validate_script(json.dumps(payload), ["graphics"] * 3, 26, strict=False)

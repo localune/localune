@@ -83,7 +83,12 @@ def validate_script(text, slots, target, *, strict):
     for line in (script.opening, script.closing):
         if not 2 <= spoken_word_count([line]) <= 17:
             raise ValueError("Keep both addresses brief, under 16 words each")
+    closing = " ".join(re.findall(r"\w+", script.closing.casefold()))
     for n, (kind, line) in enumerate(zip(slots, script.paragraphs, strict=True), 1):
+        if len(closing.split()) >= 4 and closing in " ".join(re.findall(r"\w+", line.casefold())):
+            raise ValueError(
+                f"Your ending already appears in passage {n}. Tell the story once. Reserve the payoff and farewell for the very end."
+            )
         words = spoken_word_count([line])
         if not words or len(line) > 440 or kind == "video" and words > 12:
             raise ValueError(
@@ -158,7 +163,7 @@ async def generate(frozen, ask, progress):
                 data = {**data, "correction": str(exc)[:480]}
 
     treatment = await request(
-        """Separate what should be said from how to film it. Return {"story":"detailed spoken content requirements including every factual anchor, question, name, exact quoted opening, ending and tone","look":"art direction, visual treatment, palette, composition, on-screen requests","images":0,"videos":0}. Story is a writer's brief, with no staging, camera, cut, wardrobe, graphics, lighting, subtitle or production instructions. Retain the requested running example, meaning and accuracy constraints. Images and videos are integers counting standalone photographic inserts and moving inserts respectively. Exclude talking presenter, diagrams and animated graphics. Use the requested quantities; for unspecified quantities choose sparingly. Preserve explicit restrictions.""",
+        """Separate what should be said from how to film it. Return {"story":"detailed spoken content requirements including every factual anchor, question, name, exact quoted opening, ending and tone","look":"art direction, visual treatment, palette, composition, on-screen requests","images":0,"videos":0}. Story is a writer's brief, with no staging, camera, cut, wardrobe, graphics, lighting, subtitle or production instructions. Preserve the requested chronology, timing, running example, meaning and accuracy constraints. Distribute the story over the entire runtime. Images and videos are integers counting standalone photographic inserts and moving inserts respectively. Exclude talking presenter, diagrams and animated graphics. Use the requested quantities; for unspecified quantities choose sparingly. Preserve explicit restrictions.""",
         brief,
         lambda text, _: Treatment.model_validate_json(text),
     )
@@ -168,7 +173,7 @@ async def generate(frozen, ask, progress):
     await progress("outline", 0, count + 2)
     script = await request(
         f"""Write a complete spoken story as if you were talking to a curious friend. Return {{"title":"short editorial title","opening":"exact requested greeting and hook, 10-13 words","paragraphs":{{"1":"spoken passage","2":"next passage"}},"closing":"one short invitation, 9-12 words"}}. Supply EXACTLY {count} middle paragraphs, a JSON object of numbered strings from 1 to {count}. Target {target} total spoken words. Each middle paragraph should be around {words} words in two natural sentences, except the brief interludes listed in short_paragraphs (one-based), each about eight words.
-Use the required language. Write only words for the ear. No directions or descriptions of a production. Everything must make sense to a listener with eyes closed. Keep one evolving example alive throughout, show a specific problem and let the listener try it. Connect ideas causally. Use vivid, varied sentences. Avoid lists of slogans or dramatic fragments. Avoid sweeping claims, shortcuts and references to unseen diagrams. Verify terminology, dates and logic. Distinguish a general field from a particular practice, an invention from popularization. Preserve every factual detail from the brief. Place the payoff before the closing.""",
+Use the required language. Write only words for the ear. No directions or descriptions of a production. Everything must make sense to a listener with eyes closed. Allocate one contiguous stretch of the runtime to each topic, in order. Never summarize the story first and retell it. No farewell, sign-off or invitation in any numbered paragraph. Reach the final topic only in the final fifth. Keep one evolving example alive throughout, show a specific problem and let the listener try it. Connect ideas causally. Use vivid, varied sentences. Avoid lists of slogans or dramatic fragments. Avoid sweeping claims, shortcuts and references to unseen diagrams. Verify terminology, dates and logic. Distinguish a general field from a particular practice, an invention from popularization. Preserve every factual detail from the brief. Place the payoff before the closing.""",
         {
             "language": brief["narration_language"],
             "story": treatment.story,
@@ -189,7 +194,7 @@ Use the required language. Write only words for the ear. No directions or descri
         return validate_script(json.dumps(updated), slots, target, strict=False)
 
     script = await request(
-        """You are a meticulous subject expert and spoken-word editor. Return a JSON object mapping only paragraph numbers needing changes to complete replacement strings. Return {} if none. The listener is new to the subject. Correct factual errors, exaggerated time or scale claims, vague generalizations and imprecise causal explanations. Prefer grounded, lively demonstrations over promotion or conclusions about the field. Turn passive descriptions into a vivid challenge and a concrete payoff. Avoid filler, grand claims, technical notation and awkward phrases. Make examples idiomatic. Keep each paragraph close to its original length, preserving spoken language and every factual anchor in the brief. No other keys, new dates, statistics, scenes or commentary.""",
+        """You are a meticulous subject expert and spoken-word editor. Return a JSON object mapping only paragraph numbers needing changes to complete replacement strings. Return {} if none. The listener is new to the subject. Correct factual errors, exaggerated time or scale claims, vague generalizations and imprecise causal explanations. Check the arc of the entire piece. Remove premature endings, repeated material and restarts. Prefer grounded, lively demonstrations over promotion or conclusions about the field. Turn passive descriptions into a vivid challenge and a concrete payoff. Avoid filler, grand claims, technical notation and awkward phrases. Make examples idiomatic. Keep each paragraph close to its original length, preserving spoken language and every factual anchor in the brief. No other keys, new dates, statistics, scenes or commentary.""",
         {
             "requirements": treatment.story,
             "opening": script.opening,
