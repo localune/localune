@@ -142,3 +142,17 @@ def test_valid_addresses_are_not_rejected_for_exceeding_a_pacing_suggestion():
     )
     script = validate_script(json.dumps(data), ["graphics"] * 3, 34, strict=False)
     assert script.opening == opening
+
+
+def test_alignment_respects_short_footage_and_preserves_every_word():
+    from app.studio_longform import align_passages
+
+    source = [
+        "A glass prism separates sunlight into a spectrum. Look carefully.",
+        "The resulting colors have different wavelengths. Each one bends by a slightly different amount. Try turning the prism.",
+        "",
+    ]
+    result = align_passages(source, ["graphics", "video", "image"])
+    assert " ".join(result).split() == " ".join(source).split()
+    assert 0 < len(result[1].split()) <= 12
+    assert all(result)

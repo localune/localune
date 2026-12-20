@@ -63,6 +63,60 @@ def shot_types(count, treatment, insert):
     return slots
 
 
+def align_passages(paragraphs, slots):
+    """Fit a draft to visual slots without dropping, reordering or inventing words."""
+    words = " ".join(paragraphs).split()
+    if not len(slots) <= len(words) <= 3000:
+        raise ValueError("Supply enough narration to cover the planned scenes")
+    # Prefer authored cuts, then sentence breaks, then punctuation. Minimize
+    # deviations from the target while respecting the finite video windows.
+    bounds = set()
+    offset = 0
+    for part in paragraphs:
+        offset += len(part.split())
+        bounds.add(offset)
+    desired = (len(words) - slots.count("video") * 8) / max(1, len(slots) - slots.count("video"))
+    scores = {0: 0.0}
+    history = []
+    for i, kind in enumerate(slots):
+        optimum = 8 if kind == "video" else max(3, desired)
+        maximum = 12 if kind == "video" else 60
+        row = {}
+        costs = {}
+        for start, score in scores.items():
+            size = 0
+            limit = min(len(words) - (len(slots) - i - 1), start + maximum)
+            for stop in range(start + 1, limit + 1):
+                word = words[stop - 1]
+                size += len(word) + 1
+                if size > 441:
+                    break
+                edge = word.rstrip("’”'\")")
+                penalty = (
+                    0
+                    if stop in bounds
+                    else 4
+                    if edge.endswith((".", "?", "!"))
+                    else 30
+                    if edge.endswith((",", ":", ";"))
+                    else 130
+                )
+                total = score + (stop - start - optimum) ** 2 + penalty
+                if stop not in costs or costs[stop] > total:
+                    row[stop] = start
+                    costs[stop] = total
+        history.append(row)
+        scores = costs
+    if len(words) not in scores:
+        raise ValueError("Narration cannot fit the planned windows")
+    end = len(words)
+    lines = []
+    for row in reversed(history):
+        lines.append(" ".join(words[row[end] : end]))
+        end = row[end]
+    return lines[::-1]
+
+
 def validate_script(text, slots, target, *, strict, draft=False):
     raw = json.loads(text)
     if isinstance(raw, dict) and isinstance(raw.get("paragraphs"), dict):
@@ -71,6 +125,17 @@ def validate_script(text, slots, target, *, strict, draft=False):
             raise ValueError("Number every paragraph in order from one")
         raw["paragraphs"] = [lines[str(i + 1)] for i in range(len(lines))]
     script = Script.model_validate(raw)
+    if draft and (
+        len(script.paragraphs) != len(slots)
+        or any(
+            not spoken_word_count([line])
+            or len(line) > 440
+            or kind == "video"
+            and spoken_word_count([line]) > 12
+            for line, kind in zip(script.paragraphs, slots, strict=True)
+        )
+    ):
+        script.paragraphs = align_passages(script.paragraphs, slots)
     if len(script.paragraphs) != len(slots):
         raise ValueError(
             f"Got {len(script.paragraphs)} paragraphs. Supply exactly {len(slots)} between the two addresses."
