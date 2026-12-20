@@ -336,6 +336,10 @@ class StudioDirector:
         frozen = params["frozen"]
         from app.studio_longform import eligible, write_program
 
+        if frozen.get("diagram_revision"):
+            from app.studio_diagrams import revise
+
+            return await revise(self, session, run, database, catalog)
         if eligible(frozen, params["sources"]) and not params["parent_revision_id"]:
             return await write_program(self, session, run, database)
         direction = INSTRUCTIONS + (CUTAWAY_DIRECTION if frozen.get("cutaways") else "")

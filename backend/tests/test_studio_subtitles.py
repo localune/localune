@@ -142,3 +142,38 @@ def test_mux_keeps_each_media_packet_and_adds_selectable_utf8(tmp_path):
     before, after = packets(raw), packets(out)
     assert [b[2:].decode() for b in after.pop("subtitle") if len(b) > 2] == ["Zażółć", "Druga linia"]
     assert before["video"] == after["video"] and before["audio"] == after["audio"]
+
+
+def test_proofreading_is_a_bounded_edit_of_known_cues():
+    import asyncio
+
+    from app.studio_subtitles import StudioSubtitles
+
+    class Editor:
+        async def consume(self, *args, **kwargs):
+            return self.response
+
+    editor = Editor()
+
+    def check(response):
+        editor.response = response
+        return asyncio.run(
+            StudioSubtitles.polish(editor, None, None, None, "it", {"1": "One", "2": "Two"}, ["Uno", "Due"])
+        )
+
+    assert check('{"1":"Una"}') == ["Una", "Due"]
+    assert check('{"3":"Tre"}') == ["Uno", "Due"]
+    assert check('{"1":""}') == ["Uno", "Due"]
+
+
+def test_diagram_revisions_need_a_locked_source_and_do_not_mix_with_subtitle_only():
+    fields = dict(source_material="sample", diagram_revision=True, subtitle_language="fr")
+    assert StudioIntent.model_validate(fields).project_resolution == "inherit"
+    for extra in (
+        dict(refresh_audio=True),
+        dict(refresh_visuals=True),
+        dict(subtitles_only=True),
+        dict(source_material=None),
+    ):
+        with pytest.raises(ValueError):
+            StudioIntent.model_validate({**fields, **extra})

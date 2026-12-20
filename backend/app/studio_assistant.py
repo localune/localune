@@ -176,7 +176,9 @@ def request_parameters(session, root, raw):
         presenter = {"image_artifact_id": image, "placement": args.presenter_placement or "auto"}
         if args.presenter_quality:
             presenter["generation_profile"] = profiles[args.presenter_quality]
-    if intent.subtitles_only and (voice or presenter or references or args.voice_language):
+    if (intent.diagram_revision or intent.subtitles_only) and (
+        voice or presenter or references or args.voice_language
+    ):
         raise ValueError("Use the existing film alone for a subtitle-only export")
     inherited_voice = None
     if not intent.subtitles_only and not voice and source and root.parameters.get("mcp_capabilities") is None:
@@ -730,6 +732,7 @@ class AssistantStudioExecutor:
                                 {"scene": v["scene"], "artifact_id": v["artifact_id"]} for v in visual_inputs
                             ],
                             "existing_visuals_only": not intent.refresh_visuals,
+                            **({"diagram_revision": True} if intent.diagram_revision else {}),
                             "fit_duration": intent.duration_seconds is not None,
                             **(
                                 {"preserved_audio": audio_contract(source[1])}

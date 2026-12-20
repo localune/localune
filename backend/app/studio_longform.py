@@ -507,7 +507,10 @@ async def write_program(director, session, run, database):
         await database(record_proposal)
         return text
 
+    from app.studio_diagrams import illustrate
+
     board = await generate(run.parameters["frozen"], ask, progress)
+    board = await illustrate(board, ask, run.parameters["frozen"]["brief"])
 
     def record():
         run.parameters = {

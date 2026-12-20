@@ -349,3 +349,12 @@ and the original mixed soundtrack, with one audio stream, verified source hashes
 and complete decoding. Six sampled frames retained a coherent presenter identity
 and reserved story space. This does not replace longer-film and full audiovisual
 quality acceptance.
+
+### Exact diagrams for illustrated talks
+
+The local director can replace a generated picture or graphic with a grid,
+row or ring of up to 24 countable markers. The renderer draws the specified
+symbols. The language model still has to interpret their number and color
+correctly. In the film conversation you can also ask to correct a counting
+diagram while keeping the shot times, voice and footage. This produces a new
+edit and requires another video export. Adding subtitles alone skips this step.

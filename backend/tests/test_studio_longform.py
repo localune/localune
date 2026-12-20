@@ -212,3 +212,37 @@ def test_numbered_outline_preserves_exact_source_per_section_only_when_unambiguo
     assert not numbered_outline(brief, 3)
     assert not numbered_outline(brief.replace("2.", "3."), 2)
     assert not numbered_outline(brief + "\n\n" + brief, 2)
+
+
+def test_diagram_replaces_generated_image_but_cannot_change_script_or_clock():
+    from app.studio_diagrams import apply_plots
+    from app.studio_revision_reuse import storyboard_audio_contract
+    from app.studio_schema import Shot, Storyboard
+
+    photo = Shot(
+        purpose="An array of coins",
+        visual_kind="image",
+        visual_brief="A close-up with coins",
+        duration_frames=150,
+        narration="Count them.",
+    )
+    board = Storyboard(
+        title="Sorting",
+        concept="Sort by color",
+        hook="Look closely",
+        audio="voice",
+        scenes=[photo, photo, photo],
+    )
+    plot = {"plot": {"arrangement": "grid", "count": 8, "color": "orange"}, "title": "How many?"}
+    updated = apply_plots(board, json.dumps({"2": plot}), {"2"})
+    assert updated.scenes[1].illustration.count == 8
+    assert updated.scenes[1].visual_kind == "graphics"
+    assert board.scenes[1].visual_kind == "image"
+    assert storyboard_audio_contract(board) == storyboard_audio_contract(updated)
+    for bad in [
+        {"1": plot},
+        {"2": {**plot, "narration": "new"}},
+        {"2": {**plot, "source_artifact_id": "id"}},
+    ]:
+        with pytest.raises(ValueError):
+            apply_plots(board, json.dumps(bad), {"2"})

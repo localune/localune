@@ -22,6 +22,7 @@ CONTEXT_BYTES = 24000
 
 
 ORIGINAL_PRESENTER_GUIDANCE = """Set studio.original_narration=true only when writing a completely new spoken script. An exact opening or closing line inside an otherwise new script still counts as original. Omit for revisions, fully supplied scripts, silent or music-only films.
+To fix or illustrate countable diagram elements in teaching slides or generated pictures in a finished film while preserving the original timing, footage and soundtrack, use studio.diagram_revision=true, source_material and project_resolution=inherit. May include subtitle_language. Never use for other edits.
 For subtitles on a narrated film set studio.subtitle_language to the requested subtitle language code (lowercase ISO, e.g. es). This is one studio_material outcome including the selectable subtitle track. Spoken language is independent. Omit subtitle_language for a clean film. To add or translate subtitles on a previous Studio film without changing the edit set ONLY source_material (the supplied material alias), project_resolution=inherit, subtitles_only=true and subtitle_language. No new script, dubbing, portrait or render is needed.
 When the user asks for an original virtual talking presenter in a new edited film without supplying a portrait, set studio.generated_presenter={"speaker":"male","language":"en","cinematic":true,"casting":"short English description of the same fictional adult for portrait and voice, including gender, age and delivery","portrait_prompt":"English visual description of wardrobe, setting and lighting","placement":"cutaways","quality":"quality"}. Set speaker to male or female to fit the brief and language to the lowercase ISO code of the spoken language. The two original studio voices are a warm, intimate baritone and a bright, animated alto. Match casting, speaker, portrait and script. Choose one concise casting direction with personality and delivery. Choose cinematic=true for a polished commercial or other films calling for cinematic inserts along with graphics. Omit for a simple talking head, slides, animation only or other restricted visual requests. Set generated_presenter.pace only for an explicitly requested change in speaking speed. Visual energy and emotion do not imply faster audio. Use cutaways for animated inserts or auto for an overlay. This is one narrated studio_material. Include relevant supplied public website aliases in source_inputs. No voice sample is needed for original speech. Omit generated_presenter for ordinary narration, supplied presenters, specific real people or revisions. Never invent aliases.
 """
@@ -54,6 +55,7 @@ class StudioIntent(Fields):
     subtitle_language: str | None = Field(
         default=None, pattern=r"^[a-z]{2,3}(-[a-zA-Z0-9]{2,8}){0,2}$", exclude_if=lambda v: v is None
     )
+    diagram_revision: StrictBool = Field(default=False, exclude_if=lambda v: not v)
     subtitles_only: StrictBool = Field(default=False, exclude_if=lambda v: not v)
     original_narration: StrictBool = Field(default=False, exclude_if=lambda v: not v)
     generated_presenter: GeneratedPresenter | None = Field(default=None, exclude_if=lambda v: v is None)
@@ -80,10 +82,12 @@ class StudioIntent(Fields):
     def resolved(self):
         if self.subtitle_language and self.audio in {"silent", "music"}:
             raise ValueError("Subtitles need a narrated Studio film")
-        if self.subtitles_only:
+        if self.diagram_revision and (self.subtitles_only or not self.source_material):
+            raise ValueError("A graphics revision needs a source edit")
+        if self.subtitles_only or self.diagram_revision:
             if (
                 not self.source_material
-                or not self.subtitle_language
+                or (self.subtitles_only and not self.subtitle_language)
                 or self.project_resolution not in {"inherit", "standalone"}
             ):
                 raise ValueError("Choose a completed film and subtitle language")
@@ -102,7 +106,7 @@ class StudioIntent(Fields):
                     self.audio,
                 )
             ):
-                raise ValueError("Only select a language for a subtitle-only export")
+                raise ValueError("Keep the edit and sound unchanged for this operation")
             self.project_resolution = "inherit"
         if self.generated_presenter:
             if self.source_material or self.audio in {"silent", "music"}:
@@ -327,8 +331,10 @@ def ready_studio_action(context):
     studio = outcome.get("studio") or {}
     if (
         outcome["kind"] == "studio_material"
-        and studio.get("subtitles_only")
-        and studio.get("subtitle_language")
+        and (
+            studio.get("diagram_revision")
+            or (studio.get("subtitles_only") and studio.get("subtitle_language"))
+        )
         and studio.get("source_material") in context.get("studio_materials", {})
         and not outcome.get("studio_planning_exhausted")
         and not context.get("observations")
@@ -343,7 +349,9 @@ def ready_studio_action(context):
                 "title": outcome["description"][:120],
                 "outcome_index": 0,
             },
-            reason="Add a subtitle track to the completed Studio edit",
+            reason="Revise graphics while preserving the soundtrack"
+            if studio.get("diagram_revision")
+            else "Add a subtitle track to the completed Studio edit",
         )
     if (
         outcome["kind"] != "studio_material"
