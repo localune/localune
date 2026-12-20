@@ -194,3 +194,11 @@ def test_condense_retains_whole_sentences_in_order_and_topic_anchor():
         "The world is exciting.",
     ]
     assert condense(lines, "A prism splits sunlight", 9) == [lines[0], lines[2]]
+
+
+def test_detect_runaway_list_before_synthesis():
+    from app.studio_longform import check_cadence
+
+    check_cadence("We bend the light. We change the angle. We see a spectrum.")
+    with pytest.raises(ValueError, match="connected natural prose"):
+        check_cadence("We walk. We stroll. We run. We race. We sprint. We stop.")

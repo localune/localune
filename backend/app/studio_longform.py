@@ -117,6 +117,20 @@ def align_passages(paragraphs, slots):
     return lines[::-1]
 
 
+def check_cadence(text):
+    """Catch runaway lists even if every successive sentence changes one word."""
+    last = None
+    repeats = 0
+    for line in re.split(r"(?<=[.!?])\s+", text):
+        words = re.findall(r"\w+", line.casefold())
+        if not words:
+            continue
+        repeats = repeats + 1 if len(words) <= 6 and words[0] == last else 1
+        if repeats >= 6:
+            raise ValueError("Rewrite as connected natural prose without lists of short repeated phrases")
+        last = words[0]
+
+
 def validate_script(text, slots, target, *, strict, draft=False):
     raw = json.loads(text)
     if isinstance(raw, dict) and isinstance(raw.get("paragraphs"), dict):
@@ -148,6 +162,7 @@ def validate_script(text, slots, target, *, strict, draft=False):
     for line in (script.opening, script.closing):
         if not spoken_word_count([line]):
             raise ValueError("Narrate both presenter shots")
+    check_cadence(" ".join(script.paragraphs))
     closing = " ".join(re.findall(r"\w+", script.closing.casefold()))
     for n, (kind, line) in enumerate(zip(slots, script.paragraphs, strict=True), 1):
         if len(closing.split()) >= 4 and closing in " ".join(re.findall(r"\w+", line.casefold())):
@@ -302,7 +317,7 @@ async def draft_sections(request, treatment, slots, targets, language, target):
 
     size = (len(slots) + 4) // 5
     info = await request(
-        f"""Plan the arc of one continuous spoken story. Match each requested chapter to one summary with its factual details. Cover every requested concept, in chronological order. Return only title, opening (exact greeting and a question, about twelve words), closing (short sign-off), and sections (an array of exactly {size} short chapter summaries, no duplication). Keep the brief's chronology and scope. Include every necessary factual anchor and exact phrase in its own chapter summary. One forward journey. Only the opening may greet listeners. Only the closing may invite them back.""",
+        f"""Plan the arc of one continuous spoken story. Match each requested chapter to one summary with its factual details. Cover every requested concept, in chronological order. Return only title, opening (exact greeting and a question, about twelve words), closing (short, verbatim sign-off to be spoken directly to the listener), and sections (an array of exactly {size} short chapter summaries, no duplication). Keep the brief's chronology and scope. Include every necessary factual anchor and exact phrase in its own chapter summary. One forward journey. Only the opening may greet listeners. Only the closing may invite them back.""",
         {"language": language, "requirements": treatment.story},
         plan,
     )
@@ -319,8 +334,9 @@ async def draft_sections(request, treatment, slots, targets, language, target):
             passage = data.get("narration") if isinstance(data, dict) else None
             if not isinstance(passage, str):
                 raise ValueError("Provide one complete spoken passage under narration")
+            check_cadence(passage)
             actual = spoken_word_count([passage])
-            if actual < 0.55 * goal or (not attempt and not 0.9 * goal <= actual <= 1.08 * goal):
+            if actual < (0.77 if not attempt else 0.55) * goal:
                 raise ValueError(
                     f"Measured {actual} words in total. Rewrite as one passage of {goal} words, each idea only once."
                 )
@@ -331,7 +347,7 @@ async def draft_sections(request, treatment, slots, targets, language, target):
 
         paragraphs.extend(
             await request(
-                f"""Write ONE continuous passage of about {goal} words total. Return exactly {{"narration":"one cohesive spoken passage"}}. You are teaching one curious listener. Write for the ear using conversational language, clear explanations and concrete examples. Make the listener try something in their head. Use varied, short sentences. Follow the previous line without repeating it. Develop the current section only. Preserve every fact assigned to it. Do not cover the other sections, greet or sign off. No grand claims, filler, lists of alternatives, directions or production terms.""",
+                f"""Write ONE continuous passage of about {goal} words total. Return exactly {{"narration":"one cohesive spoken passage"}}. You are teaching one curious listener. Write for the ear using conversational language, clear explanations and concrete examples. Make the listener try something in their head. Mix short sentences with longer ones that connect ideas, and use contractions. Never pad length by repeating words. Follow the previous line without repeating it. Develop the current section only. Preserve every fact assigned to it. Do not cover the other sections, greet or sign off. No grand claims, filler, lists of alternatives, directions or production terms.""",
                 {
                     "language": language,
                     "chapter_number": i + 1,
@@ -372,7 +388,9 @@ async def generate(frozen, ask, progress):
             except ValueError as exc:
                 if attempt == 2:
                     raise
-                data = {**data, "correction": str(exc)[:480], "previous_attempt": response[:8000]}
+                data = {**data, "correction": str(exc)[:480]}
+                if "total_words" not in data:
+                    data["previous_attempt"] = response[:8000]
 
     treatment = await request(
         """Separate what should be said from how to film it. Return {"story":"detailed spoken content requirements including every factual anchor, question, name, exact quoted opening, ending and tone","look":"art direction, visual treatment, palette, composition, on-screen requests","images":0,"videos":0}. Story is a writer's brief, with no staging, camera, cut, wardrobe, graphics, lighting, subtitle or production instructions. Preserve the requested chronology, timing, running example, meaning and accuracy constraints. Distribute the story over the entire runtime. Images and videos are integers counting standalone photographic inserts and moving inserts respectively. Exclude talking presenter, diagrams and animated graphics. Use the requested quantities; for unspecified quantities choose sparingly. Preserve explicit restrictions.""",
