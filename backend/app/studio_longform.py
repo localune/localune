@@ -249,6 +249,65 @@ async def expand_short_script(script, slots, target, request):
     )
 
 
+async def draft_sections(request, treatment, slots, targets, language, target):
+    """Plan a single narrative arc before expanding its consecutive sections."""
+
+    def plan(payload, attempt):
+        values = json.loads(payload)
+        if not isinstance(values, dict) or set(values) != {"title", "opening", "closing", "sections"}:
+            raise ValueError("Provide the three strings and the ordered sections")
+        if (
+            not isinstance(values["sections"], list)
+            or len(values["sections"]) != size
+            or not all(isinstance(v, str) and v.strip() for v in values["sections"])
+        ):
+            raise ValueError(f"Plan exactly {size} sections")
+        return values
+
+    size = (len(slots) + 4) // 5
+    info = await request(
+        f"""Plan the arc of one continuous spoken story. Return only title, opening (exact greeting and a question, about twelve words), closing (short sign-off), and sections (an array of exactly {size} short chapter summaries, no duplication). Keep the brief's chronology and scope. Include every necessary factual anchor and exact phrase in its own chapter summary. One forward journey. Only the opening may greet listeners. Only the closing may invite them back.""",
+        {"language": language, "requirements": treatment.story},
+        plan,
+    )
+    sections = info.pop("sections")
+    paragraphs = []
+    for i, topic in enumerate(sections):
+        keys = list(targets)[i * 5 : (i + 1) * 5]
+        goals = {k: targets[k] for k in keys}
+
+        def parse(payload, attempt):
+            lines = json.loads(payload)
+            if (
+                not isinstance(lines, dict)
+                or set(lines) != set(keys)
+                or not all(isinstance(x, str) and x.strip() for x in lines.values())
+            ):
+                raise ValueError("Return just the requested numbered passages")
+            actual = spoken_word_count(lines.values())
+            goal = sum(goals.values())
+            if (not attempt and not goal * 0.9 <= actual <= goal * 1.1) or actual > goal * 1.35:
+                raise ValueError(f"Measured {actual} words, target {goal} words for this section.")
+            return [lines[k] for k in keys]
+
+        paragraphs.extend(
+            await request(
+                """Write only this section of the spoken story. Return a JSON object with the keys in target_words and one complete spoken string per key. Write for the ear using conversational language, clear explanations and concrete examples. Use direct questions and vivid comparisons. Write for someone new to this subject. Refer to the listener as you. Every line must make sense to a listener with eyes closed. No descriptions of the production. Stay on the current topic and do not teach future topics yet. No greeting, invitation, stage directions, titles or sign-off. Respect word targets. Avoid unsupported claims.""",
+                {
+                    "language": language,
+                    "sequence": sections,
+                    "preceding": paragraphs[-1] if paragraphs else info["opening"],
+                    "current": topic,
+                    "target_words": goals,
+                },
+                parse,
+            )
+        )
+    return validate_script(
+        json.dumps({**info, "paragraphs": paragraphs}), slots, target, strict=False, draft=True
+    )
+
+
 async def generate(frozen, ask, progress):
     seconds = frozen["options"]["duration_seconds"]
     count = min(54, round(seconds / 12))
@@ -284,17 +343,8 @@ async def generate(frozen, ask, progress):
     short = [i + 1 for i, k in enumerate(slots) if k == "video"]
     words = round((target - 22 - 8 * len(short)) / (count - len(short)))
     await progress("outline", 0, count + 2)
-    script = await request(
-        f"""Write a complete spoken story as if you were talking to a curious friend. Return {{"title":"short editorial title","opening":"exact requested greeting and hook, 10-13 words","paragraphs":{{"1":"spoken passage","2":"next passage"}},"closing":"one short invitation, 9-12 words"}}. Supply EXACTLY {count} middle paragraphs, a JSON object of numbered strings from 1 to {count}. Target {target} total spoken words. Each middle paragraph should be around {words} words in two natural sentences, except the brief interludes listed in short_paragraphs (one-based), each about eight words.
-Use the required language. Write only words for the ear. No directions or descriptions of a production. Everything must make sense to a listener with eyes closed. Allocate one contiguous stretch of the runtime to each topic, in order. Never summarize the story first and retell it. No farewell, sign-off or invitation in any numbered paragraph. Reach the final topic only in the final fifth. Keep one evolving example alive throughout, show a specific problem and let the listener try it. Connect ideas causally. Use vivid, varied sentences. Avoid lists of slogans or dramatic fragments. Avoid sweeping claims, shortcuts and references to unseen diagrams. Verify terminology, dates and logic. Distinguish a general field from a particular practice, an invention from popularization. Preserve every factual detail from the brief. Place the payoff before the closing.""",
-        {
-            "language": brief["narration_language"],
-            "story": treatment.story,
-            "short_paragraphs": short,
-            "paragraph_word_targets": {str(i + 1): 8 if i + 1 in short else words for i in range(count)},
-        },
-        lambda text, attempt: validate_script(text, slots, target, strict=attempt == 0, draft=True),
-    )
+    targets = {str(i + 1): 8 if i + 1 in short else words for i in range(count)}
+    script = await draft_sections(request, treatment, slots, targets, brief["narration_language"], target)
     script = await expand_short_script(script, slots, target, request)
     # The editor sees words only. Keep the same indexed beats, including
     # short windows for footage, and validate the entire corrected script.
@@ -370,11 +420,16 @@ async def write_program(director, session, run, database):
             )
         )
 
-    board = await generate(
-        run.parameters["frozen"],
-        lambda messages, **kw: director.consume(session, run, messages, database, **kw),
-        progress,
-    )
+    async def ask(messages, **kw):
+        text = await director.consume(session, run, messages, database, **kw)
+
+        def record_proposal():
+            run.parameters = {**run.parameters, "studio_last_proposal": text}
+
+        await database(record_proposal)
+        return text
+
+    board = await generate(run.parameters["frozen"], ask, progress)
 
     def record():
         run.parameters = {

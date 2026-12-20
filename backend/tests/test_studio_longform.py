@@ -27,16 +27,16 @@ def test_script_and_visual_passes_are_separate_and_timed():
         if "paragraphs" in data:
             assert "look" not in data
             return '{"2":"Here is a replacement sentence for this example."}'
-        if "story" in data:
+        if "target_words" in data:
+            return json.dumps({k: ("word " * n).strip() for k, n in data["target_words"].items()})
+        if "requirements" in data:
             assert "look" not in data and "spotlight" not in str(data)
             return json.dumps(
                 dict(
                     title="Optics",
                     opening="Welcome to this demonstration",
                     closing="Now try it yourself",
-                    paragraphs={
-                        key: ("word " * n).strip() for key, n in data["paragraph_word_targets"].items()
-                    },
+                    sections=["Light", "Prism", "Spectrum", "Colors", "Exercise"],
                 )
             )
         if "batch" not in data:
@@ -60,7 +60,7 @@ def test_script_and_visual_passes_are_separate_and_timed():
         stages.append(args)
 
     plan = asyncio.run(generate(frozen, ask, progress))
-    assert len(calls) == 13 and stages[-1] == ("design", 26, 27)
+    assert len(calls) == 18 and stages[-1] == ("design", 26, 27)
     assert plan.frames == 9000 and plan.scenes[13].duration_frames <= 120
     assert plan.scenes[0].layout == "title" and plan.scenes[-1].layout == "closing"
     assert plan.scenes[4].title == "Optical waves"
@@ -156,3 +156,29 @@ def test_alignment_respects_short_footage_and_preserves_every_word():
     assert " ".join(result).split() == " ".join(source).split()
     assert 0 < len(result[1].split()) <= 12
     assert all(result)
+
+
+def test_segmented_recovery_only_writes_the_current_section():
+    from app.studio_longform import Treatment, draft_sections
+
+    treatment = Treatment(story="How a prism works", look="Daylight", images=0, videos=0)
+
+    async def request(direction, data, read):
+        if "target_words" not in data:
+            return read(
+                json.dumps(
+                    dict(
+                        title="Optics",
+                        opening="Come and see",
+                        closing="Now try it",
+                        sections=["Incoming ray", "Split beam"],
+                    )
+                ),
+                0,
+            )
+        return read(json.dumps({key: data["current"] for key in data["target_words"]}), 0)
+
+    script = asyncio.run(
+        draft_sections(request, treatment, ["graphics"] * 7, {str(n + 1): 2 for n in range(7)}, "en", 20)
+    )
+    assert script.paragraphs == ["Incoming ray"] * 5 + ["Split beam"] * 2
