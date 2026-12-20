@@ -2,10 +2,10 @@ import asyncio
 import json
 
 import pytest
-from app.studio_longform import eligible, generate, parse_outline
+from app.studio_longform import eligible, generate, validate_script
 
 
-def test_longform_budget_retries_each_batch_and_keeps_visual_sources_closed():
+def test_script_and_visual_passes_are_separate_and_timed():
     frozen = dict(
         options={"duration_seconds": 300, "audio": "voice"},
         original_narration=True,
@@ -24,49 +24,56 @@ def test_longform_budget_retries_each_batch_and_keeps_visual_sources_closed():
     async def ask(messages, **kw):
         data = json.loads(messages[1]["content"])
         calls.append(data)
-        if "batch" not in data:
+        if "story" in data:
+            assert "look" not in data and "spotlight" not in str(data)
             return json.dumps(
                 dict(
                     title="Optics",
-                    throughline="A beam and a prism",
-                    beats=[
-                        {
-                            "kind": "image" if i == 3 else "video" if i == 9 else "graphics",
-                            "label": "Optical waves",
-                            "idea": f"Chapter {i}",
-                        }
-                        for i in range(27)
-                    ],
+                    opening="Welcome to this demonstration",
+                    closing="Now try it yourself",
+                    paragraphs={
+                        key: ("word " * n).strip() for key, n in data["paragraph_word_targets"].items()
+                    },
+                )
+            )
+        if "batch" not in data:
+            return json.dumps(
+                dict(
+                    story="A ray of light through glass", look="A spotlight on the table", images=4, videos=1
                 )
             )
         if not data.get("correction"):
             return "{}"
+        assert data["look"] == "A spotlight on the table"
         value = {}
         for i, slot in data["batch"].items():
-            page = {"narration": ("word " * slot["target_words"]).strip()}
             if slot["kind"] in {"image", "video"}:
-                page["visual_brief"] = "A clear prism in sunlight"
-            if slot["kind"] == "graphics":
-                page.update(illustration="waveform")
-            value[i] = page
+                value[i] = {"visual_brief": "A clear prism in sunlight"}
+            else:
+                value[i] = dict(title="Optical waves", illustration="waveform")
         return json.dumps(value)
 
     async def progress(*args):
         stages.append(args)
 
     plan = asyncio.run(generate(frozen, ask, progress))
-    assert len(calls) == 11 and stages[-1] == ("script", 27, 27)
-    assert plan.frames == 9000 and plan.scenes[9].duration_frames <= 120
+    assert len(calls) == 12 and stages[-1] == ("design", 26, 27)
+    assert plan.frames == 9000 and plan.scenes[13].duration_frames <= 120
     assert plan.scenes[0].layout == "title" and plan.scenes[-1].layout == "closing"
     assert plan.scenes[4].title == "Optical waves"
     assert plan.scenes[3].visual_kind == "image" and plan.scenes[4].illustration == "waveform"
-    assert 620 < sum(len(s.narration.split()) for s in plan.scenes) < 670
-    assert all(not s.source_artifact_id for s in plan.scenes)
+    assert 605 < sum(len(s.narration.split()) for s in plan.scenes) < 670
+    assert all(not s.source_artifact_id and "spotlight" not in s.narration for s in plan.scenes)
 
 
-def test_outline_rejects_missing_footage_or_unknown_source():
-    beats = [{"label": "An idea", "idea": "A question"} for i in range(10)]
-    for extra in ({}, {"kind": "library", "source_artifact_id": "unknown"}):
-        beats[2].update(extra)
+def test_script_rejects_missing_passages_and_overrides():
+    for paragraphs in [{"1": "test", "3": "other"}, ["short"] * 3]:
         with pytest.raises(ValueError):
-            parse_outline(json.dumps(dict(title="Light", throughline="A prism", beats=beats)), 10, "video")
+            validate_script(
+                json.dumps(
+                    dict(title="Light", opening="A prism", paragraphs=paragraphs, closing="See the result")
+                ),
+                ["graphics"] * 4,
+                50,
+                strict=True,
+            )
