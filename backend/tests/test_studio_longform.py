@@ -202,3 +202,13 @@ def test_detect_runaway_list_before_synthesis():
     check_cadence("We bend the light. We change the angle. We see a spectrum.")
     with pytest.raises(ValueError, match="connected natural prose"):
         check_cadence("We walk. We stroll. We run. We race. We sprint. We stop.")
+
+
+def test_numbered_outline_preserves_exact_source_per_section_only_when_unambiguous():
+    from app.studio_longform import numbered_outline
+
+    brief = "A short talk.\n\n1. Refraction in glass\n2. Explain Snell’s law.\n\nUse a dark palette."
+    assert numbered_outline(brief, 2) == ["Refraction in glass", "Explain Snell’s law."]
+    assert not numbered_outline(brief, 3)
+    assert not numbered_outline(brief.replace("2.", "3."), 2)
+    assert not numbered_outline(brief + "\n\n" + brief, 2)

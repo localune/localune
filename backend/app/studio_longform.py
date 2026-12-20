@@ -300,7 +300,22 @@ def condense(sentences, topic, goal):
     return [sentences[i] for i in indices]
 
 
-async def draft_sections(request, treatment, slots, targets, language, target):
+def numbered_outline(brief, count):
+    """Recognize an explicit run of one numbered paragraph per section.
+
+    If the structure is ambiguous, keep the director's generated plan.
+    """
+    if count < 2:
+        return []
+    matches = []
+    for block in re.split(r"\n[ \t]*\n", brief):
+        rows = [re.fullmatch(r"(\d+)[.)]\s+(.+)", line.strip()) for line in block.strip().splitlines()]
+        if [m[1] for m in rows if m] == [str(i + 1) for i in range(count)] and len(rows) == count:
+            matches.append([row[2] for row in rows])
+    return matches[0] if len(matches) == 1 else []
+
+
+async def draft_sections(request, treatment, slots, targets, language, target, *, outline=()):
     """Plan a single narrative arc before expanding its consecutive sections."""
 
     def plan(payload, attempt):
@@ -322,6 +337,8 @@ async def draft_sections(request, treatment, slots, targets, language, target):
         plan,
     )
     sections = info.pop("sections")
+    if outline:
+        sections = outline
     paragraphs = []
     for i, topic in enumerate(sections):
         keys = list(targets)[i * 5 : (i + 1) * 5]
@@ -347,11 +364,11 @@ async def draft_sections(request, treatment, slots, targets, language, target):
 
         paragraphs.extend(
             await request(
-                f"""Write ONE continuous passage of about {goal} words total. Return exactly {{"narration":"one cohesive spoken passage"}}. You are teaching one curious listener. Write for the ear using conversational language, clear explanations and concrete examples. Make the listener try something in their head. Mix short sentences with longer ones that connect ideas, and use contractions. Never pad length by repeating words. Follow the previous line without repeating it. Develop the current section only. Preserve every fact assigned to it. Do not cover the other sections, greet or sign off. No grand claims, filler, lists of alternatives, directions or production terms.""",
+                f"""Write ONE continuous passage of about {goal} words total. Return exactly {{"narration":"one cohesive spoken passage"}}. You are teaching one curious listener. Write for the ear using conversational language, clear explanations and concrete examples. Make the listener try something in their head. Mix short sentences with longer ones that connect ideas, and use contractions. Never pad length by repeating words. Follow the previous line without repeating it. Develop the current section only. Preserve every assigned name, date, exact title, mechanism and technical distinction. Never substitute hype for a causal explanation. Do not cover the other sections, greet or sign off. No grand claims, filler, lists of alternatives, directions or production terms.""",
                 {
                     "language": language,
                     "chapter_number": i + 1,
-                    "plan": sections,
+                    "plan": sections if not outline else [],
                     "preceding": paragraphs[-1] if paragraphs else info["opening"],
                     "current": topic,
                     "total_words": goal,
@@ -402,7 +419,10 @@ async def generate(frozen, ask, progress):
     words = round((target - 22 - 8 * len(short)) / (count - len(short)))
     await progress("outline", 0, count + 2)
     targets = {str(i + 1): 8 if i + 1 in short else words for i in range(count)}
-    script = await draft_sections(request, treatment, slots, targets, brief["narration_language"], target)
+    outline = numbered_outline(brief.get("brief", ""), (count + 4) // 5)
+    script = await draft_sections(
+        request, treatment, slots, targets, brief["narration_language"], target, outline=outline
+    )
     script = await expand_short_script(script, slots, target, request)
     # The editor sees words only. Keep the same indexed beats, including
     # short windows for footage, and validate the entire corrected script.
@@ -424,7 +444,7 @@ async def generate(frozen, ask, progress):
     script = await request(
         """You are a meticulous subject expert and spoken-word editor. Return a JSON object mapping only paragraph numbers needing changes to complete replacement strings. Return {} if none. The listener is new to the subject. Correct factual errors, exaggerated time or scale claims, vague generalizations and imprecise causal explanations. Check the arc of the entire piece. Ensure the continuity of the argument, reconnect incomplete references, restore missing factual anchors from the requirements, and remove redundant claims. Remove premature endings, repeated material and restarts. Prefer grounded, lively demonstrations over promotion or conclusions about the field. Turn passive descriptions into a vivid challenge and a concrete payoff. Avoid filler, grand claims, technical notation and awkward phrases. Make examples idiomatic. Keep each paragraph close to its original length, preserving spoken language and every factual anchor in the brief. No other keys, new dates, statistics, scenes or commentary.""",
         {
-            "requirements": treatment.story,
+            "requirements": outline or treatment.story,
             "opening": script.opening,
             "paragraphs": lines,
             "closing": script.closing,
@@ -448,7 +468,7 @@ async def generate(frozen, ask, progress):
         shots.extend(
             await request(
                 """Create a different editorial visual for each spoken passage. Return a JSON object with the exact numbered keys in the batch, each value a JSON object with only the following fields. Never include narration.
-For graphics supply title (a short display title, under 38 characters), body (a single insight, contrast or illustrative phrase, under 70 characters) and optionally illustration (processor, waveform, conversation, layers, orbit, branch). Vary the illustrations. Use only facts in the corresponding spoken passage. Never add numbers, statistics, equations, formulas, ratios, invented comparisons, scores, units, arrows or symbols. Preserve a date only when explicitly stated in that passage. Prefer plain words and useful visual contrasts to labels. Use the spoken language for the display copy. Avoid repeating the spoken sentences verbatim.
+For graphics supply title (a short display title, under 38 characters), body (a single insight, contrast or illustrative phrase, under 70 characters) and optionally illustration (processor, waveform, conversation, layers, orbit, branch). Vary the illustrations. Use only facts in the corresponding spoken passage. Never add numbers, statistics, equations, formulas, ratios, invented comparisons, scores, units, arrows or symbols. Preserve a date only when explicitly stated in that passage. Prefer plain words and useful visual contrasts to labels. Use the spoken language for the display copy. Where the narrator names a specific book, work or paper, show its exact title. Avoid repeating the spoken sentences verbatim.
 For image or video supply visual_brief (English description of an original photoreal moment illustrating the spoken idea. Realistic material, light, framing, one clear action. No text, letters, screens, logos or presenter. No identifiable public figures. Keep the focal subject centered).""",
                 {"look": treatment.look, "language": brief["narration_language"], "batch": group},
                 parse,
