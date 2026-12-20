@@ -112,7 +112,12 @@ def create_plan(session, material_id, body: PlanRequest, *, frozen=None, provide
         parameters={
             **provider,
             "model": body.model,
-            "execution_deadline_at": (utcnow() + timedelta(minutes=20)).isoformat(),
+            "execution_deadline_at": (
+                utcnow()
+                + timedelta(
+                    minutes=45 if (frozen or {}).get("options", {}).get("duration_seconds", 0) >= 100 else 20
+                )
+            ).isoformat(),
             "studio_material_id": row.id,
             "client_request_id": str(body.client_request_id),
             "request_sha256": fingerprint,
@@ -329,6 +334,10 @@ class StudioDirector:
         # execution authority. Source bytes and final native timing remain checked.
         catalog = await database(source_catalog)
         frozen = params["frozen"]
+        from app.studio_longform import eligible, write_program
+
+        if eligible(frozen, params["sources"]) and not params["parent_revision_id"]:
+            return await write_program(self, session, run, database)
         direction = INSTRUCTIONS + (CUTAWAY_DIRECTION if frozen.get("cutaways") else "")
         cast_target = None
         fallback = None
