@@ -9,6 +9,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.assistant_action_contracts import readable_artifact
 from app.chat_providers import completion_stream, require_external_permission
 from app.db import utcnow
 from app.events import append_event
@@ -225,6 +226,8 @@ def scoped_context(context, outcomes):
         ):
             # The only authorized content is the selected film. Search results,
             # page excerpts and the voice reference cannot stand in for its speech.
+            continue
+        if name == "artifact.read" and not any(map(readable_artifact, context.get("inputs_and_results", []))):
             continue
         if name == "image.describe" and (not has_image or not pending):
             continue
@@ -746,6 +749,8 @@ class AssistantDecisionExecutor:
                     entries = catalog(session, root)
                     if any(alias not in entries for alias in value.arguments["artifacts"]):
                         raise ValueError("Choose a supplied owned artifact alias")
+                    if any(not readable_artifact(entries[alias]) for alias in value.arguments["artifacts"]):
+                        raise ValueError("Choose only a text, JSON or PDF artifact for this reader")
                 elif value.tool == "podcast.adapt":
                     from app.podcast_adaptation import request_parameters
 

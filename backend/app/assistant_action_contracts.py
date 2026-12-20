@@ -63,6 +63,14 @@ def _controls_clause(item, mode, required, *, bind_images=False):
     return clause
 
 
+def readable_artifact(entry):
+    """The text reader accepts only formats it can decode or extract."""
+    mime = entry.get("mime_type")
+    return isinstance(mime, str) and (
+        mime.startswith("text/") or mime in {"application/json", "application/pdf"}
+    )
+
+
 def parameter_schema(context, name, base):
     schema = deepcopy(base.model_json_schema())
     # Advertise only currently resolvable inputs. This is guidance for the
@@ -72,7 +80,9 @@ def parameter_schema(context, name, base):
     if name in ("web.read", "web.image_import", "artifact.read"):
         field = "artifacts" if name == "artifact.read" else "sources"
         keys = (
-            [item["alias"] for item in inputs] if field == "artifacts" else list(context.get("sources", {}))
+            [item["alias"] for item in inputs if readable_artifact(item)]
+            if field == "artifacts"
+            else list(context.get("sources", {}))
         )
         if keys and field in properties:
             properties[field]["items"]["enum"] = keys

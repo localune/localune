@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from fastapi import HTTPException
 from sqlalchemy import select
 
+from app.assistant_action_contracts import readable_artifact
 from app.assistant_controller_tools import (
     TOOLS,
     available_tools,
@@ -1662,7 +1663,7 @@ class AssistantArtifactExecutor:
         results, public_sources = [], []
         for item in run.parameters["inputs"]:
             mime = item["mime_type"]
-            if not (mime.startswith("text/") or mime in {"application/json", "application/pdf"}):
+            if not readable_artifact(item):
                 raise ValueError("Use image inspection or reviewed data tools for this artifact format")
             snapshot = item["snapshot"]
             validate_relative(snapshot["relative_path"])
