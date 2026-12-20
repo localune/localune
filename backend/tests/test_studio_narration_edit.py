@@ -186,7 +186,14 @@ def test_local_speech_review_keeps_the_closer_take(monkeypatch, old, new, expect
         "first": {"speech": "original", "transcript": "prior"},
     }
     assert not review.advance_review(
-        None, SimpleNamespace(id="test"), None, plan(), None, voices, None, pending
+        None,
+        SimpleNamespace(id="test"),
+        SimpleNamespace(metadata_json={"voice_retries": 1}),
+        plan(),
+        None,
+        voices,
+        None,
+        pending,
     )
     assert voices == {"0": expected}
 
