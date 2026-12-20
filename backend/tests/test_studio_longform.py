@@ -128,3 +128,17 @@ def test_short_draft_expands_from_existing_text_and_keeps_fixed_footage():
     result = asyncio.run(expand_short_script(original, ["graphics"] * 5 + ["video"], 54, request))
     assert result.opening == original.opening and result.closing == original.closing
     assert result.paragraphs[-1] == original.paragraphs[-1] and result.paragraphs[0] != original.paragraphs[0]
+
+
+def test_valid_addresses_are_not_rejected_for_exceeding_a_pacing_suggestion():
+    opening = (
+        "Welcome to a short course on colour. How many different colours can you see in a drop of water?"
+    )
+    data = dict(
+        title="Colour",
+        opening=opening,
+        paragraphs=["A ray crosses the glass.", "Follow it through.", "Now try it at home."],
+        closing="Thanks!",
+    )
+    script = validate_script(json.dumps(data), ["graphics"] * 3, 34, strict=False)
+    assert script.opening == opening

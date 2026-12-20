@@ -81,8 +81,8 @@ def validate_script(text, slots, target, *, strict, draft=False):
             f"Measured {count} words. Aim for {target}. Refine the concrete example, avoid filler."
         )
     for line in (script.opening, script.closing):
-        if not 2 <= spoken_word_count([line]) <= 17:
-            raise ValueError("Keep both addresses brief, under 16 words each")
+        if not spoken_word_count([line]):
+            raise ValueError("Narrate both presenter shots")
     closing = " ".join(re.findall(r"\w+", script.closing.casefold()))
     for n, (kind, line) in enumerate(zip(slots, script.paragraphs, strict=True), 1):
         if len(closing.split()) >= 4 and closing in " ".join(re.findall(r"\w+", line.casefold())):
@@ -132,7 +132,7 @@ def address(title, line, layout):
         visual_kind="graphics",
         layout=layout,
         title=title,
-        duration_frames=round(30 * spoken_word_count([line]) / 2.15),
+        duration_frames=max(30, round(30 * spoken_word_count([line]) / 2.15)),
     )
 
 
