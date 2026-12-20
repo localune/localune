@@ -280,3 +280,15 @@ def test_single_wrong_opening_word_gets_another_take_and_ties_consider_the_whole
     one = discrepancy(script, "Walking to the gallery. Find your first painting here.")
     two = discrepancy(script, "Walking to the gallery. Find your last painting here.")
     assert RETRY_THRESHOLD < one < two
+
+
+def test_spoken_initials_preserve_the_editorial_copy_and_check_missing_letters():
+    from app.studio_voice_review import RETRY_THRESHOLD, discrepancy, pronounce_initials
+
+    line = "Welcome to the XR workshop on CPUs and data."
+    assert pronounce_initials(line, "en") == "Welcome to the X-R workshop on C-P-Us and data."
+    assert pronounce_initials(line, "pl") == line
+    assert pronounce_initials("THIS IS A TITLE", "en") == "THIS IS A TITLE"
+    assert pronounce_initials("A visit to NASA and Paris.", "en") == "A visit to NASA and Paris."
+    assert discrepancy(line, "Welcome to the X workshop on CPUs and data.") > RETRY_THRESHOLD
+    assert discrepancy(line, "Welcome to the X. R. workshop on CPUs and data.") == 0

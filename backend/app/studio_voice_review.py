@@ -11,6 +11,25 @@ RETRY_THRESHOLD = 0.26
 MAX_RETAKES = 2
 
 
+INITIALS = re.compile(r"\b([A-Z]{2,5})(s?)\b")
+
+
+def pronounce_initials(text, language):
+    """Cue a letter-by-letter read on the English cast without editing the transcript."""
+    if language != "en" or text.isupper():
+        return text
+
+    def spell(match):
+        letters, plural = match.groups()
+        # Prefer natural pronunciation for longer word-like acronyms.
+        if len(letters) > 2 and re.search("[AEIOUY]", letters[:-1]):
+            return match.group()
+        return "-".join(letters) + plural
+
+    result = INITIALS.sub(spell, text)
+    return result if len(result) <= 1000 else text
+
+
 def words(text):
     return re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", text).casefold())
 
@@ -22,6 +41,15 @@ def discrepancy(script, heard):
         return 0.0
     if not actual:
         return 1.0
+
+    # A missing initial can change the name even when every surrounding
+    # word is correct. Spaced or dotted initials are equivalent in ASR.
+    if not script.isupper():
+        for match in INITIALS.finditer(script):
+            letters = match[1].casefold()
+            pattern = r"[\W_]*".join(letters)
+            if not re.search(r"\b" + pattern + r"s?\b", heard.casefold()):
+                return max(0.5, 1 - SequenceMatcher(None, expected, actual, autojunk=False).ratio())
 
     # ASR often splits one word in two, which otherwise moves a matching
     # word outside a three-token boundary. Preserve actual word/number changes.
@@ -93,7 +121,8 @@ def advance_review(session, run, root, plan, voice, voices, reference, pending):
         # Keep the actual speaker. A new reference conditions the first line,
         # later takes keep the opening voice but drop phrase directions.
         anchor = voice.reference_artifact_id or reference or next(iter(voices.values()), selected)
-        request = voice.request(line, anchor)
+        spoken = pronounce_initials(line, voice.language) if root.parameters.get("studio_cast") else line
+        request = voice.request(spoken, anchor)
         prior = session.get(Run, pending["speech"])
         if voice.engine == "chatterbox":
             from app.audio_schema import SpeechDelivery
