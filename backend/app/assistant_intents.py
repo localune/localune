@@ -432,6 +432,9 @@ def conversation_check(context, provider, controller):
         or "mcp_capabilities" in controller
         or any(controller.get(key) for key in ("coding", "data", "effects"))
         or not plain_conversation(context)
+        # Long briefs need the outcome schema and full set of production tools.
+        # The compact route can mistake instructions inside a deliverable for chat.
+        or len(context["instruction"]) > 1024
     ):
         return None
     data = {"instruction": context["instruction"]}
@@ -562,7 +565,10 @@ def planning_messages(context):
                         "(independent, provided, sequential or web) for images. Use source_inputs only "
                         "for existing aliases. A generated input needs sequential and no invented ID. "
                         "Use audio for recorded speech or composed music, text for writing only, "
-                        "video for animation without speech. Automation media_kind is null for text tasks."
+                        "video for animation without speech. For a finished edited film, use studio_material "
+                        "with studio options, including generated_presenter and subtitle_language when requested. "
+                        "Writing the script is an internal step for this outcome. Reserve text for a script requested on its own. "
+                        "Automation media_kind is null for text tasks."
                     ),
                     "instruction": context["instruction"],
                 },

@@ -1,0 +1,248 @@
+import asyncio
+import json
+
+import pytest
+from app.studio_longform import Script, eligible, expand_short_script, generate, validate_script
+
+
+def test_script_and_visual_passes_are_separate_and_timed():
+    frozen = dict(
+        options={"duration_seconds": 300, "audio": "voice"},
+        original_narration=True,
+        cutaways=True,
+        timed_cast=True,
+        presenter_pace="natural",
+        narration_language="en",
+        cinematic_insert="video",
+    )
+    assert eligible(frozen, {})
+    assert not eligible(frozen, {"asset": {}})
+    assert not eligible({**frozen, "options": {**frozen["options"], "narration_words": {"maximum": 50}}}, {})
+    calls = []
+    stages = []
+
+    async def ask(messages, **kw):
+        data = json.loads(messages[1]["content"])
+        calls.append(data)
+        if "paragraphs" in data:
+            assert "look" not in data
+            return '{"2":"Here is a replacement sentence for this example."}'
+        if "total_words" in data:
+            return json.dumps({"narration": "word " * data["total_words"]})
+        if "requirements" in data:
+            assert "look" not in data and "spotlight" not in str(data)
+            return json.dumps(
+                dict(
+                    title="Optics",
+                    opening="Welcome to this demonstration",
+                    closing="Now try it yourself",
+                    sections=["Light", "Prism", "Spectrum", "Colors", "Exercise"],
+                )
+            )
+        if "batch" not in data:
+            return json.dumps(
+                dict(
+                    story="A ray of light through glass", look="A spotlight on the table", images=4, videos=1
+                )
+            )
+        if not data.get("correction"):
+            return "{}"
+        assert data["look"] == "A spotlight on the table"
+        value = {}
+        for i, slot in data["batch"].items():
+            if slot["kind"] in {"image", "video"}:
+                value[i] = {"visual_brief": "A clear prism in sunlight"}
+            else:
+                value[i] = dict(title="Optical waves", illustration="waveform")
+        return json.dumps(value)
+
+    async def progress(*args):
+        stages.append(args)
+
+    plan = asyncio.run(generate(frozen, ask, progress))
+    assert len(calls) == 18 and stages[-1] == ("design", 26, 27)
+    assert plan.frames == 9000 and plan.scenes[13].duration_frames <= 120
+    assert plan.scenes[0].layout == "title" and plan.scenes[-1].layout == "closing"
+    assert plan.scenes[4].title == "Optical waves"
+    assert plan.scenes[3].visual_kind == "image" and plan.scenes[4].illustration == "waveform"
+    assert 680 < sum(len(s.narration.split()) for s in plan.scenes) < 760
+    assert all(not s.source_artifact_id and "spotlight" not in s.narration for s in plan.scenes)
+
+
+def test_script_rejects_missing_passages_and_overrides():
+    for paragraphs in [{"1": "test", "3": "other"}, ["short"] * 3]:
+        with pytest.raises(ValueError):
+            validate_script(
+                json.dumps(
+                    dict(title="Light", opening="A prism", paragraphs=paragraphs, closing="See the result")
+                ),
+                ["graphics"] * 4,
+                50,
+                strict=True,
+            )
+
+
+@pytest.mark.parametrize("invented", ["An accuracy of 15.3%", "Width × depth = skill", "It takes 2012% more"])
+def test_graphics_cannot_add_statistics_or_formulas(invented):
+    from app.studio_longform import page
+
+    with pytest.raises(ValueError, match="numbers"):
+        page({"title": "In 2012", "body": invented}, "graphics", "In 2012 the results improved.", 1)
+    assert (
+        page(
+            {"title": "2012", "body": "Better results"}, "graphics", "In 2012 the results improved.", 1
+        ).title
+        == "2012"
+    )
+
+
+def test_repeated_farewell_cannot_split_a_lesson():
+    payload = dict(
+        title="A lens",
+        opening="Let's begin",
+        paragraphs=[
+            "A ray crosses the glass. See you next time.",
+            "Follow the ray through the lens.",
+            "Now try it at home.",
+        ],
+        closing="See you next time!",
+    )
+    with pytest.raises(ValueError, match="ending already appears"):
+        validate_script(json.dumps(payload), ["graphics"] * 3, 26, strict=False)
+
+
+def test_short_draft_expands_from_existing_text_and_keeps_fixed_footage():
+    original = Script(
+        title="Glass",
+        opening="Come and see",
+        paragraphs=["Light travels." for _ in range(6)],
+        closing="Try it for yourself",
+    )
+
+    async def request(direction, data, read):
+        assert all(t == "Light travels." for t in data["passages"].values())
+        return read(
+            json.dumps({k: "A ray of light travels through a glass plate." for k in data["passages"]}), 0
+        )
+
+    result = asyncio.run(expand_short_script(original, ["graphics"] * 5 + ["video"], 54, request))
+    assert result.opening == original.opening and result.closing == original.closing
+    assert result.paragraphs[-1] == original.paragraphs[-1] and result.paragraphs[0] != original.paragraphs[0]
+
+
+def test_valid_addresses_are_not_rejected_for_exceeding_a_pacing_suggestion():
+    opening = (
+        "Welcome to a short course on colour. How many different colours can you see in a drop of water?"
+    )
+    data = dict(
+        title="Colour",
+        opening=opening,
+        paragraphs=["A ray crosses the glass.", "Follow it through.", "Now try it at home."],
+        closing="Thanks!",
+    )
+    script = validate_script(json.dumps(data), ["graphics"] * 3, 34, strict=False)
+    assert script.opening == opening
+
+
+def test_alignment_respects_short_footage_and_preserves_every_word():
+    from app.studio_longform import align_passages
+
+    source = [
+        "A glass prism separates sunlight into a spectrum. Look carefully.",
+        "The resulting colors have different wavelengths. Each one bends by a slightly different amount. Try turning the prism.",
+        "",
+    ]
+    result = align_passages(source, ["graphics", "video", "image"])
+    assert " ".join(result).split() == " ".join(source).split()
+    assert 0 < len(result[1].split()) <= 12
+    assert all(result)
+
+
+def test_segmented_recovery_only_writes_the_current_section():
+    from app.studio_longform import Treatment, draft_sections
+
+    treatment = Treatment(story="How a prism works", look="Daylight", images=0, videos=0)
+
+    async def request(direction, data, read):
+        if "total_words" not in data:
+            return read(
+                json.dumps(
+                    dict(
+                        title="Optics",
+                        opening="Come and see",
+                        closing="Now try it",
+                        sections=["Incoming ray", "Split beam"],
+                    )
+                ),
+                0,
+            )
+        return read(json.dumps({"narration": (data["current"] + " ") * (data["total_words"] // 2)}), 0)
+
+    script = asyncio.run(
+        draft_sections(request, treatment, ["graphics"] * 7, {str(n + 1): 2 for n in range(7)}, "en", 20)
+    )
+    assert " ".join(script.paragraphs).split() == ("Incoming ray " * 5 + "Split beam " * 2).split()
+
+
+def test_condense_retains_whole_sentences_in_order_and_topic_anchor():
+    from app.studio_longform import condense
+
+    lines = [
+        "Have you seen light?",
+        "The world is exciting.",
+        "A glass prism splits sunlight.",
+        "The world is exciting.",
+    ]
+    assert condense(lines, "A prism splits sunlight", 9) == [lines[0], lines[2]]
+
+
+def test_detect_runaway_list_before_synthesis():
+    from app.studio_longform import check_cadence
+
+    check_cadence("We bend the light. We change the angle. We see a spectrum.")
+    with pytest.raises(ValueError, match="connected natural prose"):
+        check_cadence("We walk. We stroll. We run. We race. We sprint. We stop.")
+
+
+def test_numbered_outline_preserves_exact_source_per_section_only_when_unambiguous():
+    from app.studio_longform import numbered_outline
+
+    brief = "A short talk.\n\n1. Refraction in glass\n2. Explain Snell’s law.\n\nUse a dark palette."
+    assert numbered_outline(brief, 2) == ["Refraction in glass", "Explain Snell’s law."]
+    assert not numbered_outline(brief, 3)
+    assert not numbered_outline(brief.replace("2.", "3."), 2)
+    assert not numbered_outline(brief + "\n\n" + brief, 2)
+
+
+def test_diagram_replaces_generated_image_but_cannot_change_script_or_clock():
+    from app.studio_diagrams import apply_plots
+    from app.studio_revision_reuse import storyboard_audio_contract
+    from app.studio_schema import Shot, Storyboard
+
+    photo = Shot(
+        purpose="An array of coins",
+        visual_kind="image",
+        visual_brief="A close-up with coins",
+        duration_frames=150,
+        narration="Count them.",
+    )
+    board = Storyboard(
+        title="Sorting",
+        concept="Sort by color",
+        hook="Look closely",
+        audio="voice",
+        scenes=[photo, photo, photo],
+    )
+    plot = {"plot": {"arrangement": "grid", "count": 8, "color": "orange"}, "title": "How many?"}
+    updated = apply_plots(board, json.dumps({"2": plot}), {"2"})
+    assert updated.scenes[1].illustration.count == 8
+    assert updated.scenes[1].visual_kind == "graphics"
+    assert board.scenes[1].visual_kind == "image"
+    assert storyboard_audio_contract(board) == storyboard_audio_contract(updated)
+    for bad in [
+        {"1": plot},
+        {"2": {**plot, "narration": "new"}},
+        {"2": {**plot, "source_artifact_id": "id"}},
+    ]:
+        with pytest.raises(ValueError):
+            apply_plots(board, json.dumps(bad), {"2"})

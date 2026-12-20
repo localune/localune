@@ -444,6 +444,7 @@ def artifact_response(artifact: Artifact, *, thumbnail=False):
         filename=artifact.original_filename or path.name,
         content_disposition_type="inline"
         if is_image
+        or (artifact.mime_type == "text/vtt" and artifact.metadata_json.get("subtitle_language"))
         or (artifact.artifact_type == "audio" and artifact.mime_type == "audio/wav")
         or (artifact.artifact_type == "video" and artifact.mime_type == "video/mp4")
         else "attachment",

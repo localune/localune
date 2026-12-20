@@ -6,10 +6,61 @@ numbers and static drawing commands enter the timeline.
 
 import math
 
+from ai_station_runner.motion_contract import MarkerPlot
+
+COLORS = dict(
+    red="#ff595e",
+    orange="#ff9b52",
+    yellow="#ffd541",
+    green="#92e468",
+    teal="#51dfcc",
+    blue="#4295ff",
+    purple="#be92ff",
+    white="#fcfcff",
+)
+
+
+def markers(plot):
+    count = plot.count
+    shapes = []
+    if plot.arrangement == "ring":
+        angles = [i * math.tau / count - math.pi / 2 for i in range(count)]
+        positions = [(180 + 84 * math.cos(a), 100 + 84 * math.sin(a)) for a in angles]
+        radius = min(13, 184 / count)
+        if plot.center:
+            shapes.append(f'<circle cx="180" cy="100" r="13" fill="{COLORS[plot.center]}"/>')
+        if plot.boundary == "line":
+            shapes.append('<path class="divider" d="M92 162L306 38"/>')
+        elif plot.boundary == "circle":
+            shapes.append('<circle class="divider" cx="180" cy="100" r="46"/>')
+    else:
+        columns = count if plot.arrangement == "row" else math.ceil(math.sqrt(count * 1.6))
+        rows = math.ceil(count / columns)
+        spacing = min(60, 320 / columns, 180 / rows)
+        radius = spacing * 0.32
+        positions = [
+            (
+                180 + (i % columns - (min(columns, count - i // columns * columns) - 1) / 2) * spacing,
+                100 + (i // columns - (rows - 1) / 2) * spacing,
+            )
+            for i in range(count)
+        ]
+    shapes.extend(
+        f'<circle class="beat" cx="{x:.3f}" cy="{y:.3f}" r="{radius:.3f}" fill="{COLORS[plot.color]}"/>'
+        for x, y in positions
+    )
+    return (
+        '<svg class="motif reveal markers" viewBox="0 0 360 200" aria-hidden="true">'
+        + "".join(shapes)
+        + "</svg>"
+    )
+
 
 def illustration(kind):
     if not kind:
         return ""
+    if isinstance(kind, MarkerPlot):
+        return markers(kind)
     if kind == "waveform":
         shapes = "".join(
             f'<rect class="beat" x="{20 + i * 10}" y="{100 - height / 2}" width="6" height="{height}" rx="3"/>'
@@ -68,7 +119,16 @@ def animate(sid, scene, start):
         commands.append(
             f'tl.fromTo("#{sid} .motif",{{rotation:-12}},{{rotation:20,duration:{seconds},ease:"sine.inOut",immediateRender:false}},{start});'
         )
-    if scene.illustration:
+    if isinstance(scene.illustration, MarkerPlot):
+        span = seconds * 0.46
+        commands.append(
+            f'tl.fromTo("#{sid} .beat",{{opacity:.68}},{{opacity:1,duration:{span},stagger:{{amount:{seconds * 0.5 - span}}},repeat:1,yoyo:true,ease:"sine.inOut",immediateRender:false}},{start});'
+        )
+        if scene.illustration.boundary != "none":
+            commands.append(
+                f'tl.fromTo("#{sid} .divider",{{strokeDashoffset:320}},{{strokeDashoffset:0,duration:{min(2, seconds)},ease:"power2.out",immediateRender:false}},{start});'
+            )
+    elif scene.illustration:
         waveform = scene.illustration == "waveform"
         cycles = max(1, round(seconds * (3 if waveform else 0.6)))
         period = seconds / cycles
@@ -104,13 +164,13 @@ CSS = """
 .ribbon{position:absolute;inset:-10%;width:120%;height:120%;fill:none;stroke:var(--accent);opacity:.47;stroke-width:1.2}
 .ribbon .lower{stroke:color-mix(in srgb,#74ceff 65%,var(--accent))}
 .insert .title{text-shadow:0 4px 24px var(--bg)}
-.insert .progress{position:absolute;bottom:0;left:8%;width:84%;height:5px;border-radius:4px;
+.insert .progress{transform:scaleX(0);position:absolute;bottom:0;left:8%;width:84%;height:5px;border-radius:4px;
  transform-origin:left;background:linear-gradient(90deg,var(--accent),#77d9fb);box-shadow:0 -4px 18px var(--accent)}
 .insert li:nth-child(even) .progress{background:linear-gradient(90deg,#ffbb82,var(--accent))}
 .insert .scene-inner,.film .insert .scene-inner{inset:8% 9%;gap:52px;align-items:center;text-align:center}
 .insert .scene-copy{flex-shrink:0;width:100%}
 .insert .title{font-size:82px;letter-spacing:-.05em;line-height:1.13;margin:0;text-wrap:balance}
-.insert .eyebrow{margin-bottom:20px;font-weight:650}
+.insert .eyebrow{margin-bottom:20px;font-size:30px;letter-spacing:.08em;font-weight:700}
 .insert .body{font-size:36px;margin:22px auto 0;max-width:32em}
 .insert .points{gap:20px;max-width:960px;margin:44px auto 0}
 .insert .points li{opacity:0;position:relative;align-items:center;text-align:left;border-radius:32px;padding:24px 32px;
@@ -122,6 +182,7 @@ CSS = """
 .insert.layout-split li:nth-child(even){border-color:var(--accent-ink)}
 .insert.layout-quote .title{background:color-mix(in srgb,var(--accent) 14%,var(--bg));border-radius:48px 48px 48px 0;padding:52px;font-weight:550;font-size:65px;font-style:normal}
 .motif{display:block;width:100%;height:30%;flex:none;fill:var(--accent-ink);filter:drop-shadow(0 0 18px color-mix(in srgb,var(--accent) 42%,transparent));overflow:visible}
+.markers .divider{fill:none;stroke:var(--ink);stroke-width:2;stroke-linecap:round;stroke-dasharray:320;stroke-dashoffset:320}
 .motif .glass{fill:color-mix(in srgb,var(--accent) 23%,var(--bg));stroke:var(--accent-ink);stroke-width:2}
 .motif .wire,.motif .answer{fill:none;stroke:var(--accent-ink);stroke-width:4;stroke-linecap:round}
 .motif .answer{stroke:var(--bg)}
@@ -130,6 +191,13 @@ CSS = """
 .wide .insert.with-motif .motif{width:39%;height:100%}
 .wide .insert.with-motif .scene-copy{width:55%}
 .wide .insert .title{font-size:96px}
+.wide .insert.reverse.with-motif .scene-inner{flex-direction:row-reverse}
+.insert.alternate{background:radial-gradient(ellipse at 86% 30%,#148c8d66,transparent 58%),var(--bg)}
+.insert.alternate .ribbon{stroke:#51dfcc;opacity:.29}
+.insert.alternate .title{color:var(--ink)}
+.insert.alternate .motif{--accent-ink:#69ece0;--accent:#51dfcc}
+.insert.alternate .body{font-size:42px}
+.insert.alternate .eyebrow{color:#ffcb90}
 .tall .insert .scene-inner,.film.tall .insert .scene-inner{gap:76px;inset:11% 8%}
 .tall .insert .title{font-size:90px}
 .tall .insert .points li{padding:36px 32px;font-size:42px}

@@ -112,7 +112,12 @@ def create_plan(session, material_id, body: PlanRequest, *, frozen=None, provide
         parameters={
             **provider,
             "model": body.model,
-            "execution_deadline_at": (utcnow() + timedelta(minutes=20)).isoformat(),
+            "execution_deadline_at": (
+                utcnow()
+                + timedelta(
+                    minutes=45 if (frozen or {}).get("options", {}).get("duration_seconds", 0) >= 100 else 20
+                )
+            ).isoformat(),
             "studio_material_id": row.id,
             "client_request_id": str(body.client_request_id),
             "request_sha256": fingerprint,
@@ -329,6 +334,14 @@ class StudioDirector:
         # execution authority. Source bytes and final native timing remain checked.
         catalog = await database(source_catalog)
         frozen = params["frozen"]
+        from app.studio_longform import eligible, write_program
+
+        if frozen.get("diagram_revision"):
+            from app.studio_diagrams import revise
+
+            return await revise(self, session, run, database, catalog)
+        if eligible(frozen, params["sources"]) and not params["parent_revision_id"]:
+            return await write_program(self, session, run, database)
         direction = INSTRUCTIONS + (CUTAWAY_DIRECTION if frozen.get("cutaways") else "")
         cast_target = None
         fallback = None
@@ -344,6 +357,18 @@ class StudioDirector:
                 goal = cast_target = round(seconds * 2.25)
                 direction += "\nFor this cast, write about 2.25 words per second of each shot, including the filmed insert. Vary shots every few seconds. Keep both camera addresses tight, around four seconds each. Give the middle of the film a concrete example rather than a list of claims."
             direction += f"\nThis edit lasts {seconds} seconds. For a natural performance, aim for roughly {goal} words total in space-delimited languages. Reserve breathing space. Avoid long paragraphs. Split explanations into short beats with different visuals. Plan a short reaction or reveal, then a direct invitation to the viewer. Keep brand spelling exact. Respect explicit user instructions first."
+        if cast_target and seconds >= 100:
+            beats = min(50, round(seconds / 12) + 2)
+            words = round((cast_target - 22) / (beats - 2))
+            direction += (
+                f"\nLong-form edit. Plan about {beats} scenes. Each middle explanation needs about {words} spoken words in two or three short, related sentences. "
+                "Let viewers predict an outcome, see a concrete demonstration and then explain the reason. Carry examples through the film. "
+                "Vary scale, visual metaphor, layout and illustration. Make each graphic meaningful on its own. "
+                "Keep talking opening and closing near 11 words each, and a moving video insert at 8 words or fewer. "
+                "Protect the output budget. Use compact JSON. Omit all empty and default fields. Omit narration_segments. "
+                "For graphics include only purpose (two words), duration_frames, visual_kind, layout, illustration if useful, concise editorial copy and narration. "
+                "Use visual_brief only for new images or footage. Do not copy the schema or add commentary."
+            )
         messages = [
             {
                 "role": "system",

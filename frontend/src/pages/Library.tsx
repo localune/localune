@@ -1,3 +1,4 @@
+import { FilmTrack, FilmDownloads } from "../components/media/FilmSubtitles";
 import { artifactUrl } from "../lib/artifact-url";
 import VoiceVolumeAction from "../components/media/VoiceVolumeAction";
 import ArtifactThumbnail from "../components/media/ArtifactThumbnail";
@@ -524,7 +525,9 @@ export function ArtifactDetail() {
                       src={artifactUrl(a.id, "file")}
                       aria-label="Generated video"
                       style={{ maxWidth: "100%" }}
-                    />
+                    >
+                      <FilmTrack film={a} />
+                    </video>
                   )}
                   {a.type === "audio" && (
                     <audio
@@ -534,6 +537,7 @@ export function ArtifactDetail() {
                       aria-label="Generated audio"
                     />
                   )}
+                  <FilmDownloads film={a} />
                   <a
                     href={artifactUrl(a.id, "file")}
                     target="_blank"

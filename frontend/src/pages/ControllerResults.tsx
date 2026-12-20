@@ -1,3 +1,4 @@
+import { FilmTrack, FilmDownloads } from "../components/media/FilmSubtitles";
 import { artifactUrl } from "../lib/artifact-url";
 import { useId, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
@@ -172,7 +173,9 @@ export default function ControllerResults({
                     studio ? "Generated Studio film" : "Generated avatar video"
                   }
                   tabIndex={active ? 0 : -1}
-                />
+                >
+                  <FilmTrack film={artifact} />
+                </video>
               )}
               {artifact.type === "audio" && (
                 <audio
@@ -194,6 +197,7 @@ export default function ControllerResults({
                   {artifact.title ||
                     `${artifact.type.charAt(0).toUpperCase()}${artifact.type.slice(1)} ${index + 1}`}
                 </Link>
+                <FilmDownloads film={artifact} active={active} />
                 {artifact.type === "audio" &&
                   artifact.metadata?.operation === "podcast.adapt" && (
                     <a

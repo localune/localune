@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 
 from ai_station_runner.motion_assets import asset_names, container_limits, request_digest, stage_assets
-from ai_station_runner.motion_codec import check_source, probe
+from ai_station_runner.motion_codec import check_source, probe, smooth_cutaway
 from ai_station_runner.motion_contract import MotionRequest
 from ai_station_runner.motion_document import document
 
@@ -26,6 +26,7 @@ def main():
     root = Path("/work/project")
     names = asset_names(request)
     installed = {"ffprobe": "/usr/bin/ffprobe", "ffmpeg": "/usr/bin/ffmpeg"}
+    smoothed = 0
     for source in request.sources:
         target = root / names[str(source.artifact_id)]
         if target.is_symlink() or target.resolve() != target:
@@ -41,6 +42,7 @@ def main():
             ):
                 raise ValueError("Motion source bytes changed")
         check_source(installed, source, target, request)
+        smoothed += int(smooth_cutaway(installed, source, target, request))
     stage_assets("/opt/sdk", root)
     html, compilation = document(request.composition, names, audio=request.audio_artifact_id is not None)
     (root / "index.html").write_text(html)
@@ -154,6 +156,7 @@ def main():
         "layout": qc["layout"],
         **({"presenter": qc["presenter"]} if qc.get("presenter") else {}),
         "bounds": bounds,
+        "interpolated_presenter_clips": smoothed,
     }
     (output / "report.json").write_text(json.dumps(report))
     print("motion.export.verified", flush=True)

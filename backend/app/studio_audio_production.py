@@ -523,8 +523,13 @@ class StudioAudioStepExecutor:
                 )
                 continuation(session, run, root, voices, child, "reference")
             else:
+                line = script or plan.scenes[next_scene].narration
+                if root.parameters.get("studio_cast"):
+                    from app.studio_voice_review import pronounce_initials
+
+                    line = pronounce_initials(line, body.voice.language)
                 request = body.voice.request(
-                    script or plan.scenes[next_scene].narration,
+                    line,
                     reference,
                     segments=None if script else plan.scenes[next_scene].narration_segments,
                 )

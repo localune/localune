@@ -250,6 +250,31 @@ This is a conversation workflow. The manual presenter placement controls
 still create a continuous overlay. The director picks from built-in motion
 graphics and cannot write arbitrary animation code.
 
+Studio smooths eligible low-frame-rate presenter clips individually before
+the cuts. It preserves the timing of the master and keeps motion estimation
+within each clip. Fast motion and occlusion can still produce interpolation
+artifacts. Check the mouth, hands and hair at full size.
+
+### Add a subtitle language
+
+Ask for a narrated Studio film with a separate language for subtitles.
+For example, “Make a three-minute film in English about ocean currents
+with French subtitles.” Omit the subtitle request for a clean master.
+
+In the same conversation, try “Add Spanish subtitles to that finished
+film. Keep the edit and sound unchanged.” Studio translates the saved
+narration locally and uses the existing cut times and measured voice lengths.
+It copies the master audio and video packets and adds a selectable text
+track in a new MP4. The master stays in the Library. Chat and Library
+offer the original and separate SRT and WebVTT downloads. Some players
+require manually selecting the embedded track.
+
+This workflow needs an available narrated Studio export and its saved
+storyboard. It does not transcribe arbitrary video uploads. Subtitle
+accuracy depends on the selected local language model. Within a shot,
+cue times are estimated by text length. Review wording, technical terms
+and synchronization before publication.
+
 ## Unified assistant production
 
 A complete edited reel, presentation or film can be selected semantically by the
@@ -324,3 +349,12 @@ and the original mixed soundtrack, with one audio stream, verified source hashes
 and complete decoding. Six sampled frames retained a coherent presenter identity
 and reserved story space. This does not replace longer-film and full audiovisual
 quality acceptance.
+
+### Exact diagrams for illustrated talks
+
+The local director can replace a generated picture or graphic with a grid,
+row or ring of up to 24 countable markers. The renderer draws the specified
+symbols. The language model still has to interpret their number and color
+correctly. In the film conversation you can also ask to correct a counting
+diagram while keeping the shot times, voice and footage. This produces a new
+edit and requires another video export. Adding subtitles alone skips this step.

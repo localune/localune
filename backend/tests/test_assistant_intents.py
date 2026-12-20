@@ -149,6 +149,7 @@ def test_conversation_check_requires_an_unambiguous_local_turn():
     provider = {"location": "local", "endpoint": "llamacpp:local"}
     context = {"tools": {"chat.reply": {}}, "instruction": "Explain gravity"}
     assert conversation_check(context, provider, {})
+    assert conversation_check({**context, "instruction": "a detailed brief " * 90}, provider, {}) is None
     history = [{"role": "assistant", "content": "Earlier text"}]
     step = {"tool": "chat.reply", "status": "succeeded"}
     follow = {**context, "recent_context": history, "recent_work": {"steps": [step]}}
