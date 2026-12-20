@@ -100,6 +100,32 @@ def request_parameters(session, root, raw):
             for alias, entry in entries.items()
             if entry.get("snapshot", {}).get("id") == captured_source["export_artifact_id"]
         }
+        # Recent media may point to a subtitled derivative of the master.
+        # Only the captured master authorizes the operation. Derivatives
+        # can identify that same edit, never provide new media authority.
+        for alias in set(required) | set(args.references):
+            entry = entries.get(alias, {})
+            identity = entry.get("snapshot", {}).get("id")
+            if entry.get("type") != "video" or not identity or alias in composite:
+                continue
+            item = session.get(Artifact, identity)
+            if (
+                item
+                and item.owner_id == root.owner_id
+                and item.metadata_json.get("clean_video_id") == captured_source["export_artifact_id"]
+                and item.metadata_json.get("studio_revision_id") == captured_source["revision_id"]
+                and item.run_id
+            ):
+                origin = session.get(Run, item.run_id)
+                if (
+                    origin
+                    and origin.owner_id == root.owner_id
+                    and origin.status == "succeeded"
+                    and origin.executor_type == "studio_subtitles"
+                    and origin.parameters.get("source", {}).get("artifact_id")
+                    == captured_source["export_artifact_id"]
+                ):
+                    composite.add(alias)
         required = [alias for alias in required if alias not in composite]
         if composite.intersection(args.references):
             raise ValueError(

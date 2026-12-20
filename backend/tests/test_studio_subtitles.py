@@ -84,6 +84,7 @@ def test_add_another_language_without_new_production(accounts, director, movie, 
         assert bob.get("/api/artifacts/" + video["metadata"]["vtt_id"] + "/file").status_code == 404
         assert alice.get("/api/artifacts/" + video["metadata"]["vtt_id"] + "/file").text.startswith("WEBVTT")
         if language == "es":
+            director["outcome"] = {"source_inputs": ["previous:video:1"]}
             director["studio"] = dict(
                 source_material=alias,
                 project_resolution="inherit",
@@ -98,3 +99,46 @@ def test_add_another_language_without_new_production(accounts, director, movie, 
                 expected_settings_version=version,
             )
     assert len(director["plans"]) == 1
+
+
+def test_mux_keeps_each_media_packet_and_adds_selectable_utf8(tmp_path):
+    import av
+    import numpy as np
+    from app.studio_caption_track import mux
+
+    raw = tmp_path / "input.mp4"
+    out = tmp_path / "output.mp4"
+    with av.open(str(raw), "w") as w:
+        video = w.add_stream("mpeg4", rate=30)
+        video.width = video.height = 32
+        audio = w.add_stream("aac", rate=48000)
+        audio.layout = "mono"
+        for i in range(30):
+            image = av.VideoFrame.from_ndarray(np.full((32, 32, 3), i, dtype="uint8"), format="rgb24")
+            image.pts = i
+            w.mux(video.encode(image))
+            frame = av.AudioFrame.from_ndarray(
+                np.zeros((1, 1600), dtype="float32"), format="fltp", layout="mono"
+            )
+            frame.sample_rate = 48000
+            frame.pts = i * 1600
+            w.mux(audio.encode(frame))
+        w.mux(video.encode())
+        w.mux(audio.encode())
+    with raw.open("rb") as stream:
+        mux(stream, str(out), "pl", [(50, 420, "Zażółć"), (600, 930, "Druga linia")])
+
+    def packets(path):
+        with av.open(str(path)) as src:
+            if path == out:
+                (sub,) = src.streams.subtitles
+                assert sub.metadata["language"] == "pol" and sub.disposition & 1
+            by_type = {"video": [], "audio": [], "subtitle": []}
+            for p in src.demux():
+                if p.dts is not None:
+                    by_type[p.stream.type].append(bytes(p))
+            return by_type
+
+    before, after = packets(raw), packets(out)
+    assert [b[2:].decode() for b in after.pop("subtitle") if len(b) > 2] == ["Zażółć", "Druga linia"]
+    assert before["video"] == after["video"] and before["audio"] == after["audio"]

@@ -314,7 +314,7 @@ def stopped_studio_outcomes(observations):
 
 
 def ready_studio_action(context):
-    """Advance a fully bound original film. Leave open choices and recovery to ReAct."""
+    """Advance a fully bound film or subtitle request. Leave recovery to ReAct."""
     pending = context.get("missing_outcomes", [])
     if (
         len(pending) != 1
@@ -325,6 +325,26 @@ def ready_studio_action(context):
         return None
     outcome = pending[0]
     studio = outcome.get("studio") or {}
+    if (
+        outcome["kind"] == "studio_material"
+        and studio.get("subtitles_only")
+        and studio.get("subtitle_language")
+        and studio.get("source_material") in context.get("studio_materials", {})
+        and not outcome.get("studio_planning_exhausted")
+        and not context.get("observations")
+        and not context.get("sources")
+        and len(context["instruction"]) <= 8000
+    ):
+        return dict(
+            kind="tool",
+            tool="studio.produce",
+            arguments={
+                "instruction": context["instruction"],
+                "title": outcome["description"][:120],
+                "outcome_index": 0,
+            },
+            reason="Add a subtitle track to the completed Studio edit",
+        )
     if (
         outcome["kind"] != "studio_material"
         or not studio.get("generated_presenter")
