@@ -336,3 +336,19 @@ def test_counted_markers_are_bounded_and_drawn_exactly():
             illustration(MarkerPlot(arrangement=arrangement, count=11, color="red")).count('class="beat"')
             == 11
         )
+
+
+def test_marker_motion_cannot_displace_the_symbols_across_a_boundary():
+    from ai_station_runner.motion_contract import MarkerPlot, Scene
+    from ai_station_runner.motion_illustrations import animate
+
+    scene = Scene(
+        duration_frames=315,
+        title="Classify",
+        illustration=MarkerPlot(
+            arrangement="ring", count=10, color="teal", center="white", boundary="circle"
+        ),
+    )
+    animation = animate("s1", scene, 0)
+    pulse = next(cmd for cmd in animation.split("tl.") if ".beat" in cmd)
+    assert "opacity" in pulse and "scale" not in pulse

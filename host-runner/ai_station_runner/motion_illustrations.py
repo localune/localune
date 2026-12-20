@@ -122,7 +122,7 @@ def animate(sid, scene, start):
     if isinstance(scene.illustration, MarkerPlot):
         span = seconds * 0.46
         commands.append(
-            f'tl.fromTo("#{sid} .beat",{{opacity:.76,scale:1}},{{opacity:1,scale:1.15,duration:{span},stagger:{{amount:{seconds * 0.5 - span}}},repeat:1,yoyo:true,ease:"sine.inOut",immediateRender:false}},{start});'
+            f'tl.fromTo("#{sid} .beat",{{opacity:.68}},{{opacity:1,duration:{span},stagger:{{amount:{seconds * 0.5 - span}}},repeat:1,yoyo:true,ease:"sine.inOut",immediateRender:false}},{start});'
         )
         if scene.illustration.boundary != "none":
             commands.append(
