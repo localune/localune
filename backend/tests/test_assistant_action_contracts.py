@@ -301,7 +301,7 @@ def test_scoped_schema_projects_real_evidence_and_film_inputs_without_leaking_to
     result = "step:1:json:1"
     state = {
         "sources": {source: "https://reports.example"},
-        "inputs_and_results": [dict(alias=result, type="json")],
+        "inputs_and_results": [dict(alias=result, type="json", mime_type="application/json")],
         "missing_outcomes": [host],
     }
 
@@ -330,3 +330,20 @@ def test_scoped_schema_projects_real_evidence_and_film_inputs_without_leaking_to
     assert props["presenter_reference"]["enum"] == [None, photo]
     assert props["references"]["items"]["enum"] == [photo]
     assert "presenter_placement" in props
+
+
+def test_text_reader_never_offers_a_movie_as_a_readable_result():
+    from app.assistant_controller_tools import ArtifactRead
+
+    entries = [{"alias": "step:1:video:1", "type": "video", "mime_type": "video/mp4"}]
+    state = {
+        "tools": {"artifact.read": {}, "chat.reply": {}},
+        "argument_types": {},
+        "inputs_and_results": entries,
+    }
+    outcomes = [{"kind": "text", "count": 1}]
+    assert "artifact.read" not in scoped_context(state, outcomes)["tools"]
+    entries.append({"alias": "input:document:1", "type": "document", "mime_type": "text/vtt"})
+    assert "artifact.read" in scoped_context(state, outcomes)["tools"]
+    schema = parameter_schema(state, "artifact.read", ArtifactRead)
+    assert schema["properties"]["artifacts"]["items"]["enum"] == ["input:document:1"]
