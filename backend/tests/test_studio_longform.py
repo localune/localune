@@ -182,3 +182,15 @@ def test_segmented_recovery_only_writes_the_current_section():
         draft_sections(request, treatment, ["graphics"] * 7, {str(n + 1): 2 for n in range(7)}, "en", 20)
     )
     assert " ".join(script.paragraphs).split() == ("Incoming ray " * 5 + "Split beam " * 2).split()
+
+
+def test_condense_retains_whole_sentences_in_order_and_topic_anchor():
+    from app.studio_longform import condense
+
+    lines = [
+        "Have you seen light?",
+        "The world is exciting.",
+        "A glass prism splits sunlight.",
+        "The world is exciting.",
+    ]
+    assert condense(lines, "A prism splits sunlight", 9) == [lines[0], lines[2]]

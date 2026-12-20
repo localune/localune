@@ -249,6 +249,42 @@ async def expand_short_script(script, slots, target, request):
     )
 
 
+def condense(sentences, topic, goal):
+    """Select complete sentences from a generated draft, keeping their original order.
+
+    Favor the outline's factual anchors, new information, and connected
+    sentences. This operates before editorial review, never on supplied copy.
+    """
+
+    def terms(text):
+        return {word for word in re.findall(r"\w+", text.casefold()) if len(word) >= 4 or word.isnumeric()}
+
+    anchors = terms(topic)
+    seen = set()
+    # (word count, preceding sentence retained) -> (score, sentence indices)
+    scores = {(0, False): (0, ())}
+    for i, line in enumerate(sentences):
+        words = terms(line)
+        cost = spoken_word_count([line])
+        if not cost:
+            continue
+        value = 4 * len(words & anchors - seen) + len(words - seen) + 0.1 * min(cost, 10)
+        value += int(i == 0) * 10 + int("?" in line) * 2
+        seen.update(words)
+        new = {}
+        for (total, keep), (score, ids) in scores.items():
+            skip = (total, False)
+            if skip not in new or new[skip][0] < score:
+                new[skip] = (score, ids)
+            if total + cost <= goal:
+                new[(total + cost, True)] = max(
+                    new.get((total + cost, True), (-1, ())), (score + value + int(keep) * 3, ids + (i,))
+                )
+        scores = new
+    _, indices = max(scores.values())
+    return [sentences[i] for i in indices]
+
+
 async def draft_sections(request, treatment, slots, targets, language, target):
     """Plan a single narrative arc before expanding its consecutive sections."""
 
@@ -284,11 +320,13 @@ async def draft_sections(request, treatment, slots, targets, language, target):
             if not isinstance(passage, str):
                 raise ValueError("Provide one complete spoken passage under narration")
             actual = spoken_word_count([passage])
-            if not (0.91 if not attempt else 0.72) * goal <= actual <= (1.07 if not attempt else 1.24) * goal:
+            if actual < 0.55 * goal or (not attempt and not 0.9 * goal <= actual <= 1.08 * goal):
                 raise ValueError(
                     f"Measured {actual} words in total. Rewrite as one passage of {goal} words, each idea only once."
                 )
             sentences = re.split(r"(?<=[.!?])\s+", passage.strip())
+            if actual > goal * 1.07:
+                sentences = condense(sentences, topic, goal)
             return align_passages(sentences, slots[i * 5 : (i + 1) * 5])
 
         paragraphs.extend(
@@ -366,7 +404,7 @@ async def generate(frozen, ask, progress):
         return revised
 
     script = await request(
-        """You are a meticulous subject expert and spoken-word editor. Return a JSON object mapping only paragraph numbers needing changes to complete replacement strings. Return {} if none. The listener is new to the subject. Correct factual errors, exaggerated time or scale claims, vague generalizations and imprecise causal explanations. Check the arc of the entire piece. Remove premature endings, repeated material and restarts. Prefer grounded, lively demonstrations over promotion or conclusions about the field. Turn passive descriptions into a vivid challenge and a concrete payoff. Avoid filler, grand claims, technical notation and awkward phrases. Make examples idiomatic. Keep each paragraph close to its original length, preserving spoken language and every factual anchor in the brief. No other keys, new dates, statistics, scenes or commentary.""",
+        """You are a meticulous subject expert and spoken-word editor. Return a JSON object mapping only paragraph numbers needing changes to complete replacement strings. Return {} if none. The listener is new to the subject. Correct factual errors, exaggerated time or scale claims, vague generalizations and imprecise causal explanations. Check the arc of the entire piece. Ensure the continuity of the argument, reconnect incomplete references, restore missing factual anchors from the requirements, and remove redundant claims. Remove premature endings, repeated material and restarts. Prefer grounded, lively demonstrations over promotion or conclusions about the field. Turn passive descriptions into a vivid challenge and a concrete payoff. Avoid filler, grand claims, technical notation and awkward phrases. Make examples idiomatic. Keep each paragraph close to its original length, preserving spoken language and every factual anchor in the brief. No other keys, new dates, statistics, scenes or commentary.""",
         {
             "requirements": treatment.story,
             "opening": script.opening,
