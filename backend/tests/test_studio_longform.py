@@ -24,6 +24,9 @@ def test_script_and_visual_passes_are_separate_and_timed():
     async def ask(messages, **kw):
         data = json.loads(messages[1]["content"])
         calls.append(data)
+        if "paragraphs" in data:
+            assert "look" not in data
+            return '{"2":"Here is a replacement sentence for this example."}'
         if "story" in data:
             assert "look" not in data and "spotlight" not in str(data)
             return json.dumps(
@@ -57,12 +60,12 @@ def test_script_and_visual_passes_are_separate_and_timed():
         stages.append(args)
 
     plan = asyncio.run(generate(frozen, ask, progress))
-    assert len(calls) == 12 and stages[-1] == ("design", 26, 27)
+    assert len(calls) == 13 and stages[-1] == ("design", 26, 27)
     assert plan.frames == 9000 and plan.scenes[13].duration_frames <= 120
     assert plan.scenes[0].layout == "title" and plan.scenes[-1].layout == "closing"
     assert plan.scenes[4].title == "Optical waves"
     assert plan.scenes[3].visual_kind == "image" and plan.scenes[4].illustration == "waveform"
-    assert 605 < sum(len(s.narration.split()) for s in plan.scenes) < 670
+    assert 580 < sum(len(s.narration.split()) for s in plan.scenes) < 670
     assert all(not s.source_artifact_id and "spotlight" not in s.narration for s in plan.scenes)
 
 
@@ -77,3 +80,17 @@ def test_script_rejects_missing_passages_and_overrides():
                 50,
                 strict=True,
             )
+
+
+@pytest.mark.parametrize("invented", ["An accuracy of 15.3%", "Width × depth = skill", "It takes 2012% more"])
+def test_graphics_cannot_add_statistics_or_formulas(invented):
+    from app.studio_longform import page
+
+    with pytest.raises(ValueError, match="numbers"):
+        page({"title": "In 2012", "body": invented}, "graphics", "In 2012 the results improved.", 1)
+    assert (
+        page(
+            {"title": "2012", "body": "Better results"}, "graphics", "In 2012 the results improved.", 1
+        ).title
+        == "2012"
+    )

@@ -1,6 +1,7 @@
 """Write the spoken story first. Art direction can illustrate it but cannot change the lines."""
 
 import json
+import re
 
 from pydantic import Field
 
@@ -96,6 +97,14 @@ def page(text, kind, line, index):
     frames = round(30 * min(55, max(3, spoken_word_count([line]))) / 2.15)
     shot = dict(purpose=design.title or line[:120], narration=line, duration_frames=frames, visual_kind=kind)
     if kind == "graphics":
+        # Art direction has no authority to invent measurements or formulas.
+        # Compare whole numeric tokens (including decimal parts and units).
+        copy = f"{design.title} {design.body}"
+        tokens = r"\d+(?:[.,]\d+)?(?:\s*[%‰]|[a-zA-Z]+)?|[=×÷∝≈±<>∑∫∂ΔΣ]"
+        if set(re.findall(tokens, copy)) - set(re.findall(tokens, line)):
+            raise ValueError(
+                f"Graphic {index} adds numbers, units or equations absent from its spoken passage. Use words only."
+            )
         shot.update(
             title=design.title,
             body=design.body,
@@ -168,6 +177,27 @@ Use the required language. Write only words for the ear. No directions or descri
         },
         lambda text, attempt: validate_script(text, slots, target, strict=attempt == 0),
     )
+    # The editor sees words only. Keep the same indexed beats, including
+    # short windows for footage, and validate the entire corrected script.
+    lines = {str(i + 1): line for i, line in enumerate(script.paragraphs)}
+
+    def edit(text, attempt):
+        changes = json.loads(text)
+        if not isinstance(changes, dict) or not set(changes) <= set(lines):
+            raise ValueError("Only replace existing numbered passages")
+        updated = {**script.model_dump(), "paragraphs": {**lines, **changes}}
+        return validate_script(json.dumps(updated), slots, target, strict=False)
+
+    script = await request(
+        """You are a meticulous subject expert and spoken-word editor. Return a JSON object mapping only paragraph numbers needing changes to complete replacement strings. Return {} if none. The listener is new to the subject. Correct factual errors, exaggerated time or scale claims, vague generalizations and imprecise causal explanations. Prefer grounded, lively demonstrations over promotion or conclusions about the field. Turn passive descriptions into a vivid challenge and a concrete payoff. Avoid filler, grand claims, technical notation and awkward phrases. Make examples idiomatic. Keep each paragraph close to its original length, preserving spoken language and every factual anchor in the brief. No other keys, new dates, statistics, scenes or commentary.""",
+        {
+            "requirements": treatment.story,
+            "opening": script.opening,
+            "paragraphs": lines,
+            "closing": script.closing,
+        },
+        edit,
+    )
     shots = [address(script.title, script.opening, "title")]
     await progress("script", 1, count + 2)
     for start in range(0, count, 6):
@@ -185,7 +215,7 @@ Use the required language. Write only words for the ear. No directions or descri
         shots.extend(
             await request(
                 """Create a different editorial visual for each spoken passage. Return a JSON object with the exact numbered keys in the batch, each value a JSON object with only the following fields. Never include narration.
-For graphics supply title (a short display title, under 42 characters), body (one concrete example, two contrasting short sentences, relationship or formula, under 90 characters) and optionally illustration (processor, waveform, conversation, layers, orbit, branch). Vary the illustrations. Preserve precise names and dates. Use the spoken language for the display copy. Avoid repeating the spoken sentences verbatim.
+For graphics supply title (a short display title, under 38 characters), body (a single insight, contrast or illustrative phrase, under 70 characters) and optionally illustration (processor, waveform, conversation, layers, orbit, branch). Vary the illustrations. Use only facts in the corresponding spoken passage. Never add numbers, statistics, equations, formulas, ratios, invented comparisons, scores, units, arrows or symbols. Preserve a date only when explicitly stated in that passage. Prefer plain words and useful visual contrasts to labels. Use the spoken language for the display copy. Avoid repeating the spoken sentences verbatim.
 For image or video supply visual_brief (English description of an original photoreal moment illustrating the spoken idea. Realistic material, light, framing, one clear action. No text, letters, screens, logos or presenter. No identifiable public figures. Keep the focal subject centered).""",
                 {"look": treatment.look, "language": brief["narration_language"], "batch": group},
                 parse,
