@@ -56,6 +56,8 @@ def director(monkeypatch):
                     "automations": [],
                 }
             )
+        elif first.startswith("Translate these spoken lines"):
+            yield messages[1]["content"]
         elif first.startswith("You are the director"):
             context = json.loads(messages[1]["content"])
             state["plans"].append(context)

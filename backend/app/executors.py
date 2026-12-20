@@ -103,6 +103,7 @@ from app.studio_narration import StudioNarrationExecutor
 from app.studio_production import StudioProductionExecutor
 from app.studio_render import StudioRenderExecutor
 from app.studio_soundtrack import StudioSoundtrackExecutor
+from app.studio_subtitles import StudioSubtitles
 from app.summary_executor import SummaryExecutor
 from app.svi_executor import SviExecutor
 from app.svi_setup_job import SviSetupExecutor
@@ -430,6 +431,7 @@ EXECUTORS = {
     "wan_svi_video": SviExecutor(),
     CompositionExecutor.name: CompositionExecutor(),
     StudioDirector.name: StudioDirector(),
+    StudioSubtitles.name: StudioSubtitles(),
     StudioRenderExecutor.name: StudioRenderExecutor(),
     StudioSoundtrackExecutor.name: StudioSoundtrackExecutor(),
     StudioNarrationExecutor.name: StudioNarrationExecutor(),

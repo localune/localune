@@ -150,8 +150,10 @@ def request_parameters(session, root, raw):
         presenter = {"image_artifact_id": image, "placement": args.presenter_placement or "auto"}
         if args.presenter_quality:
             presenter["generation_profile"] = profiles[args.presenter_quality]
+    if intent.subtitles_only and (voice or presenter or references or args.voice_language):
+        raise ValueError("Use the existing film alone for a subtitle-only export")
     inherited_voice = None
-    if not voice and source and root.parameters.get("mcp_capabilities") is None:
+    if not intent.subtitles_only and not voice and source and root.parameters.get("mcp_capabilities") is None:
         old = session.get(Run, captured_source["wrapper_id"])
         prior = old.metadata_json.get("original_voice") or old.parameters
         if prior.get("voice_sample") and chosen["options"]["audio"] in {"voice", "voice_music"}:
@@ -164,6 +166,7 @@ def request_parameters(session, root, raw):
     inherited_presenter = False
     if (
         presenter is None
+        and not intent.subtitles_only
         and source
         and (source[2].parameters.get("presenter") or source[2].parameters.get("cutaways"))
     ):
@@ -180,6 +183,8 @@ def request_parameters(session, root, raw):
     return {
         "controller_parent_id": root.id,
         "instruction": args.instruction,
+        **({"subtitle_language": intent.subtitle_language} if intent.subtitle_language else {}),
+        **({"subtitles_only": True} if intent.subtitles_only else {}),
         **portrait,
         **({"research": research} if research else {}),
         **({"narration_language": args.voice_language} if args.voice_language and not voice else {}),
@@ -241,6 +246,10 @@ def child_tasks(session, wrapper):
     """Closed ordered stage receipt, also used by Stop; no model-chosen traversal."""
     receipts = wrapper.metadata_json.get("studio_assistant_children", [])
     stages = ["plan", *(["portrait"] if wrapper.parameters.get("portrait_prompt") else []), "production"]
+    if wrapper.parameters.get("subtitles_only"):
+        stages = []
+    if wrapper.parameters.get("subtitle_language"):
+        stages.append("subtitles")
     if [r["kind"] for r in receipts] != stages[: len(receipts)]:
         raise ValueError("Studio assistant child registry changed")
     result = []
@@ -248,6 +257,7 @@ def child_tasks(session, wrapper):
         primary = session.get(Run, receipt["run_id"])
         expected = {
             "plan": "studio_director",
+            "subtitles": "studio_subtitles",
             "portrait": "photo_pipe",
             "production": "studio_production_step",
         }.get(receipt["kind"])
@@ -389,7 +399,7 @@ def stage_runs(session, kind, primary):
     return rows
 
 
-def recorded_final_output(session, wrapper):
+def recorded_final_output(session, wrapper, *, clean=False):
     """Find a registered, completed export, including an unavailable Library record."""
     from app.assistant_controller import verify_wrapper
     from app.studio_production import registered_export_run
@@ -401,15 +411,26 @@ def recorded_final_output(session, wrapper):
     ):
         raise ValueError("Invalid Studio controller binding")
     verify_wrapper(session, wrapper)
-    production = next((p for k, p in child_tasks(session, wrapper) if k == "production"), None)
-    if production is None:
-        return None
-    rows = stage_runs(session, "production", production)
-    if any(r.status != "succeeded" for r in rows):
-        return None
-    render = registered_export_run(production, rows)
-    if render is None:
-        return None
+    children = child_tasks(session, wrapper)
+    if not clean and wrapper.parameters.get("subtitle_language"):
+        if not children or children[-1][0] != "subtitles":
+            return None
+        render = children[-1][1]
+        if (
+            render.status != "succeeded"
+            or render.parameters.get("subtitle_language") != wrapper.parameters["subtitle_language"]
+        ):
+            return None
+    else:
+        production = next((p for k, p in children if k == "production"), None)
+        if production is None:
+            return None
+        rows = stage_runs(session, "production", production)
+        if any(r.status != "succeeded" for r in rows):
+            return None
+        render = registered_export_run(production, rows)
+        if render is None:
+            return None
     query = select(Artifact).where(
         Artifact.run_id == render.id, Artifact.artifact_type == "video", Artifact.mime_type == "video/mp4"
     )
@@ -442,8 +463,8 @@ def available_final_output(session, output):
     return output
 
 
-def final_output(session, wrapper):
-    return available_final_output(session, recorded_final_output(session, wrapper))
+def final_output(session, wrapper, *, clean=False):
+    return available_final_output(session, recorded_final_output(session, wrapper, clean=clean))
 
 
 def studio_result_data(session, wrapper, output):
@@ -460,6 +481,17 @@ def studio_result_data(session, wrapper, output):
         if isinstance(output.metadata_json.get("frames"), int) and output.metadata_json.get("fps") == 30
         else None,
     }
+
+
+def enqueue_subtitles(session, wrapper, source):
+    from app.assistant_controller import wait_for
+    from app.studio_subtitles import create_subtitles
+
+    task = create_subtitles(session, wrapper, source)
+    attach(session, wrapper, task, "subtitles")
+    wait_for(session, wrapper, stage_runs(session, "subtitles", task))
+    session.commit()
+    return "done"
 
 
 class AssistantStudioExecutor:
@@ -550,6 +582,17 @@ class AssistantStudioExecutor:
                 != params["reference_artifact_ids"]
             ):
                 raise ValueError("The frozen Studio references changed")
+            if params.get("subtitles_only"):
+                if (
+                    not source
+                    or not intent.subtitles_only
+                    or intent.subtitle_language != params.get("subtitle_language")
+                ):
+                    raise ValueError("Choose a captured film and subtitle language")
+                run.metadata_json = {**run.metadata_json, "studio_material_id": source[0].id}
+                return enqueue_subtitles(
+                    session, run, session.get(Artifact, params["source_material"]["export_artifact_id"])
+                )
             # One transaction publishes material, planning Task and the receipt.
             from app.studio_revision_reuse import audio_contract
 
@@ -826,6 +869,8 @@ class AssistantStudioExecutor:
                 attach(session, run, production, "production")
                 wait_for(session, run, stage_runs(session, "production", production))
             else:
+                if kind == "production" and params.get("subtitle_language"):
+                    return enqueue_subtitles(session, run, final_output(session, run, clean=True))
                 output = final_output(session, run)
                 if output is None:
                     raise ValueError("Studio production has no complete final film")
@@ -995,6 +1040,7 @@ def observed_result(session, root, step):
         **(
             {"studio_attempt_exhausted": True}
             if wrapper.error_type == "StudioSourceUnavailable"
+            or (not succeeded and any(kind == "subtitles" for kind, _ in children))
             or any(
                 kind == "plan"
                 and child.status == "failed"
