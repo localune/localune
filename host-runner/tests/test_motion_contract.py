@@ -312,3 +312,27 @@ def test_smoothing_only_changes_low_rate_presenter_staging_after_output_checks(t
     source.artifact_id = uuid4()
     assert not codec.smooth_cutaway({}, source, path, request)
     assert len(calls) == 2
+
+
+def test_counted_markers_are_bounded_and_drawn_exactly():
+    from ai_station_runner.motion_contract import MarkerPlot
+    from ai_station_runner.motion_illustrations import illustration
+
+    plot = MarkerPlot(arrangement="ring", count=9, color="teal", center="yellow", boundary="circle")
+    svg = illustration(plot)
+    assert svg.count('class="beat"') == 9
+    assert svg.count('fill="#ffd541"') == 1
+    assert 'class="divider"' in svg
+    for invalid in [
+        dict(count=25),
+        dict(color="url(file:secret)"),
+        dict(count=True),
+        dict(arrangement="grid"),
+    ]:
+        with pytest.raises(ValueError):
+            MarkerPlot.model_validate({**plot.model_dump(), **invalid})
+    for arrangement in ["row", "grid"]:
+        assert (
+            illustration(MarkerPlot(arrangement=arrangement, count=11, color="red")).count('class="beat"')
+            == 11
+        )

@@ -126,6 +126,16 @@ def document(composition: Composition, assets=None, *, audio=False):
         # until their individual delay. Keep them hidden even on a cold seek.
         if reveal:
             classes += " entering"
+        if (
+            composition.cutaways
+            and len(composition.scenes) >= 10
+            and insert
+            and palette["background"].upper() == "#100E2B"
+        ):
+            if index % 2:
+                classes += " reverse"
+            if index % 4 in (1, 2):
+                classes += " alternate"
         if scene.media:
             path = owned_asset(assets, scene.media)
             if path.endswith(".mp4"):
