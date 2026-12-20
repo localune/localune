@@ -266,7 +266,7 @@ async def draft_sections(request, treatment, slots, targets, language, target):
 
     size = (len(slots) + 4) // 5
     info = await request(
-        f"""Plan the arc of one continuous spoken story. Return only title, opening (exact greeting and a question, about twelve words), closing (short sign-off), and sections (an array of exactly {size} short chapter summaries, no duplication). Keep the brief's chronology and scope. Include every necessary factual anchor and exact phrase in its own chapter summary. One forward journey. Only the opening may greet listeners. Only the closing may invite them back.""",
+        f"""Plan the arc of one continuous spoken story. Match each requested chapter to one summary with its factual details. Cover every requested concept, in chronological order. Return only title, opening (exact greeting and a question, about twelve words), closing (short sign-off), and sections (an array of exactly {size} short chapter summaries, no duplication). Keep the brief's chronology and scope. Include every necessary factual anchor and exact phrase in its own chapter summary. One forward journey. Only the opening may greet listeners. Only the closing may invite them back.""",
         {"language": language, "requirements": treatment.story},
         plan,
     )
@@ -276,29 +276,31 @@ async def draft_sections(request, treatment, slots, targets, language, target):
         keys = list(targets)[i * 5 : (i + 1) * 5]
         goals = {k: targets[k] for k in keys}
 
+        goal = sum(goals.values())
+
         def parse(payload, attempt):
-            lines = json.loads(payload)
-            if (
-                not isinstance(lines, dict)
-                or set(lines) != set(keys)
-                or not all(isinstance(x, str) and x.strip() for x in lines.values())
-            ):
-                raise ValueError("Return just the requested numbered passages")
-            actual = spoken_word_count(lines.values())
-            goal = sum(goals.values())
-            if (not attempt and not goal * 0.9 <= actual <= goal * 1.1) or actual > goal * 1.35:
-                raise ValueError(f"Measured {actual} words, target {goal} words for this section.")
-            return [lines[k] for k in keys]
+            data = json.loads(payload)
+            passage = data.get("narration") if isinstance(data, dict) else None
+            if not isinstance(passage, str):
+                raise ValueError("Provide one complete spoken passage under narration")
+            actual = spoken_word_count([passage])
+            if not (0.91 if not attempt else 0.72) * goal <= actual <= (1.07 if not attempt else 1.24) * goal:
+                raise ValueError(
+                    f"Measured {actual} words in total. Rewrite as one passage of {goal} words, each idea only once."
+                )
+            sentences = re.split(r"(?<=[.!?])\s+", passage.strip())
+            return align_passages(sentences, slots[i * 5 : (i + 1) * 5])
 
         paragraphs.extend(
             await request(
-                """Write only this section of the spoken story. Return a JSON object with the keys in target_words and one complete spoken string per key. Write for the ear using conversational language, clear explanations and concrete examples. Use direct questions and vivid comparisons. Write for someone new to this subject. Refer to the listener as you. Every line must make sense to a listener with eyes closed. No descriptions of the production. Stay on the current topic and do not teach future topics yet. No greeting, invitation, stage directions, titles or sign-off. Respect word targets. Avoid unsupported claims.""",
+                f"""Write ONE continuous passage of about {goal} words total. Return exactly {{"narration":"one cohesive spoken passage"}}. You are teaching one curious listener. Write for the ear using conversational language, clear explanations and concrete examples. Make the listener try something in their head. Use varied, short sentences. Follow the previous line without repeating it. Develop the current section only. Preserve every fact assigned to it. Do not cover the other sections, greet or sign off. No grand claims, filler, lists of alternatives, directions or production terms.""",
                 {
                     "language": language,
-                    "sequence": sections,
+                    "chapter_number": i + 1,
+                    "plan": sections,
                     "preceding": paragraphs[-1] if paragraphs else info["opening"],
                     "current": topic,
-                    "target_words": goals,
+                    "total_words": goal,
                 },
                 parse,
             )

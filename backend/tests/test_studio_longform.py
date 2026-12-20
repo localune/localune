@@ -27,8 +27,8 @@ def test_script_and_visual_passes_are_separate_and_timed():
         if "paragraphs" in data:
             assert "look" not in data
             return '{"2":"Here is a replacement sentence for this example."}'
-        if "target_words" in data:
-            return json.dumps({k: ("word " * n).strip() for k, n in data["target_words"].items()})
+        if "total_words" in data:
+            return json.dumps({"narration": "word " * data["total_words"]})
         if "requirements" in data:
             assert "look" not in data and "spotlight" not in str(data)
             return json.dumps(
@@ -164,7 +164,7 @@ def test_segmented_recovery_only_writes_the_current_section():
     treatment = Treatment(story="How a prism works", look="Daylight", images=0, videos=0)
 
     async def request(direction, data, read):
-        if "target_words" not in data:
+        if "total_words" not in data:
             return read(
                 json.dumps(
                     dict(
@@ -176,9 +176,9 @@ def test_segmented_recovery_only_writes_the_current_section():
                 ),
                 0,
             )
-        return read(json.dumps({key: data["current"] for key in data["target_words"]}), 0)
+        return read(json.dumps({"narration": (data["current"] + " ") * (data["total_words"] // 2)}), 0)
 
     script = asyncio.run(
         draft_sections(request, treatment, ["graphics"] * 7, {str(n + 1): 2 for n in range(7)}, "en", 20)
     )
-    assert script.paragraphs == ["Incoming ray"] * 5 + ["Split beam"] * 2
+    assert " ".join(script.paragraphs).split() == ("Incoming ray " * 5 + "Split beam " * 2).split()
