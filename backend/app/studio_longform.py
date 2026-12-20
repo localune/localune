@@ -13,6 +13,7 @@ from app.studio_storyboard import fit_source_timing
 
 
 class Beat(Fields):
+    label: str = Field(min_length=1, max_length=65)
     idea: str = Field(min_length=1, max_length=300)
     kind: Literal["graphics", "image", "video"] = "graphics"
 
@@ -92,22 +93,22 @@ def read_pages(text, slots, plan, *, strict):
             duration_frames=max(30, round(min(count, 50) * 30 / 2.15)),
         )
         if kind == "presenter":
-            if count > 16:
+            if count > (16 if strict else 23):
                 raise ValueError("Use a single short line on camera, under 16 words")
             shot.update(visual_kind="graphics", layout="title" if not index else "closing", title=plan.title)
         elif kind in {"image", "video"}:
-            if kind == "video" and count > 10:
+            if kind == "video" and count > (10 if strict else 14):
                 raise ValueError("Keep moving footage to one short phrase of at most ten words")
             shot.update(
                 visual_kind=kind,
-                visual_brief=page.visual_brief,
+                visual_brief=page.visual_brief or plan.beats[index].idea,
                 layout="full_bleed",
                 media_motion="hold" if kind == "video" else "push_in" if index % 2 else "pull_out",
             )
         else:
             shot.update(
                 visual_kind="graphics",
-                title=page.title,
+                title=page.title or plan.beats[index].label,
                 body=page.body,
                 illustration=page.illustration,
                 layout="split" if page.illustration else "statement",
@@ -133,8 +134,8 @@ async def generate(frozen, ask, progress):
     past = None
     for attempt in range(2):
         direction = f"""Outline one original professional film as exactly {count} consecutive beats for {seconds} seconds. Decide on a vivid running example and a payoff. Keep the requested facts precise and demonstrate them. Do not draft the script yet.
-The first and last are very brief on-camera addresses (kind graphics). Interior illustrated explanations are graphics. Use kind image for distinct cinematic photographs where useful, respecting the brief. Moving shots are kind video, each 3-4s. Include a middle graphic and honor required_insert. Plan actual visuals in each idea. Preserve exact requested phrases.
-Shape: {{"title":"short name","throughline":"one concrete example carried through the edit","beats":[{{"idea":"one short specific sentence","kind":"graphics"}}]}}."""
+The first and last are very brief on-camera addresses (kind graphics). No other speaker appears. All interior shots are illustrations, photos or video of the example itself. Interior illustrated explanations are graphics. Every beat needs a concise display-ready label in the spoken language. For photos and video write the idea as an English nonverbal shot description. Use kind image for distinct cinematic photographs where useful, respecting the brief. Moving shots are kind video, each 3-4s. Include a middle graphic and honor required_insert. Plan actual visuals in each idea. Preserve exact requested phrases.
+Shape: {{"title":"short name","throughline":"one concrete example carried through the edit","beats":[{{"label":"Short display title","idea":"one short specific sentence","kind":"graphics"}}]}}."""
         response = await ask(
             [
                 {"role": "system", "content": common + direction},
@@ -160,7 +161,7 @@ Shape: {{"title":"short name","throughline":"one concrete example carried throug
     shots = []
     for start in range(0, len(timing), 6):
         slots = {
-            str(i + 1): dict(kind=k, target_words=n, idea=outline.beats[i].idea)
+            str(i + 1): dict(kind=k, target_words=n, idea=outline.beats[i].idea, label=outline.beats[i].label)
             for i, (k, n) in enumerate(timing)
             if start <= i < start + 6
         }
@@ -178,7 +179,7 @@ No other fields or commentary. Never return beats outside this batch."""
             "previous": [s.narration for s in shots[-2:]],
             "batch": slots,
         }
-        for attempt in range(2):
+        for attempt in range(3):
             text = await ask(
                 [
                     {"role": "system", "content": common + direction},
@@ -190,7 +191,7 @@ No other fields or commentary. Never return beats outside this batch."""
                 pages = read_pages(text, slots, outline, strict=not attempt)
                 break
             except ValueError as exc:
-                if attempt:
+                if attempt == 2:
                     raise
                 data["correction"] = str(exc)[:500]
         shots.extend(pages)
@@ -219,8 +220,18 @@ async def write_program(director, session, run, database):
             )
         )
 
-    return await generate(
+    board = await generate(
         run.parameters["frozen"],
         lambda messages, **kw: director.consume(session, run, messages, database, **kw),
         progress,
     )
+
+    def record():
+        run.parameters = {
+            **run.parameters,
+            "studio_last_proposal": board.model_dump_json(),
+            "director_schema_version": 1,
+        }
+
+    await database(record)
+    return board
