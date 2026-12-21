@@ -516,3 +516,39 @@ def test_continuity_review_can_correct_facts_but_cannot_replace_the_production()
     assert (
         result.music_brief == "Piano" and result.look == "Fog" and result.videos == 1 and result.images == 2
     )
+
+
+def test_local_word_overrun_keeps_closest_complete_passage_and_rebalances_later_sections():
+    from app.studio_longform import CorrectionsExhausted, Treatment, draft_sections
+
+    targets = []
+
+    async def request(direction, data, read):
+        if "passage" in data:
+            for i, size in enumerate([6, 12, 15]):
+                with pytest.raises(ValueError):
+                    read(json.dumps({"narration": "source " * size}), i)
+            raise CorrectionsExhausted("Too long")
+        if "total_words" in data:
+            targets.append(data["total_words"])
+            return read(json.dumps({"narration": "source " * 16 if len(targets) == 1 else "after " * 8}), 0)
+        return read(
+            json.dumps(
+                dict(
+                    title="Optics",
+                    opening="Come and see",
+                    closing="Now try it",
+                    sections=["Incoming ray", "Split beam"],
+                )
+            ),
+            0,
+        )
+
+    treatment = Treatment(
+        story="How a prism works", continuity="One prism", look="Daylight", images=0, videos=0
+    )
+    script = asyncio.run(
+        draft_sections(request, treatment, ["graphics"] * 10, {str(i + 1): 2 for i in range(10)}, "en", 26)
+    )
+    assert targets == [10, 8]
+    assert " ".join(script.paragraphs).split() == ["source"] * 12 + ["after"] * 8

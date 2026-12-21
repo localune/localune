@@ -405,25 +405,35 @@ async def expand_short_script(script, slots, target, request, *, continuity=""):
 async def condense(passage, topic, goal, request):
     """Shorten the whole explanation. Dropping isolated sentences can remove evidence."""
 
+    best = passage
+
     def read(payload, attempt):
+        nonlocal best
         data = json.loads(payload)
         short = data.get("narration") if isinstance(data, dict) else None
         if not isinstance(short, str):
             raise ValueError("Provide the complete shorter narration")
         check_cadence(short)
         words = spoken_word_count([short])
-        if not (0.8 if attempt < 2 else 0.65) * goal <= words <= goal * (1.07 if not attempt else 1.14):
+        if words >= 0.75 * goal and abs(words - goal) < abs(spoken_word_count([best]) - goal):
+            best = short
+        if not 0.8 * goal <= words <= goal * 1.07:
             raise ValueError(f"Measured {words} words. Rewrite in about {goal} words.")
         return short
 
-    return await request(
-        """Tighten this spoken passage in its original language to the requested word count.
+    try:
+        return await request(
+            """Tighten this spoken passage in its original language to the requested word count.
 Return only {"narration":"complete shortened text"}. Compress each step, do not delete steps.
 Keep every linked item in order, intact quotations and all evidence needed for later conclusions.
 Cut filler, recaps and encouragement before shortening the explanation. Add no new facts.""",
-        {"passage": passage, "section": topic, "target_words": goal},
-        read,
-    )
+            {"passage": passage, "section": topic, "target_words": goal},
+            read,
+        )
+    except CorrectionsExhausted:
+        # A local word target is advisory. The complete script still has a hard
+        # budget, and each visual window must fit before synthesis.
+        return best
 
 
 def numbered_outline(brief, count):
@@ -470,7 +480,11 @@ async def draft_sections(request, treatment, slots, targets, language, target, *
         keys = list(targets)[i * 5 : (i + 1) * 5]
         goals = {k: targets[k] for k in keys}
 
-        goal = sum(goals.values())
+        # Distribute any overrun across remaining sections without starving
+        # the closing section or padding a concise chapter.
+        remaining = sum(list(targets.values())[i * 5 :])
+        overrun = max(0, spoken_word_count(paragraphs) - (sum(targets.values()) - remaining))
+        goal = max(1, round(sum(goals.values()) * max(0.8, 1 - overrun / remaining)))
 
         def parse(payload, attempt):
             data = json.loads(payload)
