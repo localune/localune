@@ -629,8 +629,8 @@ def test_runaway_draft_keeps_a_continuous_passage_outside_quotations():
     original = 'Try this now. Read "First turn. Then stop."'
     assert bounded_draft(original + " Extra production notes." * 15, 8) == original
     assert bounded_draft(original, 8) == original
-    with pytest.raises(ValueError, match="complete sentences"):
-        bounded_draft('Read "First turn. Then stop. ' + "still a quotation. " * 15, 8)
+    incomplete = 'Read "First turn. Then stop. ' + "still a quotation. " * 15
+    assert bounded_draft(incomplete, 8) == incomplete
 
 
 def test_early_signoff_in_a_draft_is_repaired_before_validation():
@@ -691,3 +691,13 @@ def test_repeat_repair_can_retry_as_prose_without_exposing_other_paragraphs():
     assert result.paragraphs[:2] == script.paragraphs[:2]
     assert result.paragraphs[2].startswith("Compare")
     assert result.paragraphs[3:] == script.paragraphs[3:]
+
+
+def test_runaway_cadence_is_checked_on_the_retained_chapter_only():
+    from app.studio_longform import chapter_candidate
+
+    source = "The ray bends slightly when it enters the water."
+    runaway = "Go. Run. Start. Stop. Begin. Finish. Repeat."
+    assert chapter_candidate(source + " " + runaway, 9) == source
+    with pytest.raises(ValueError, match="connected natural prose"):
+        chapter_candidate(runaway, 9)

@@ -474,8 +474,17 @@ def bounded_draft(passage, goal):
             continue
         choices.append((abs(goal - words), prefix))
     if not choices:
-        raise ValueError(f"Compose a draft of {goal} words with shorter, complete sentences")
+        # Keep this candidate for the full rewrite below. There is no safe cut.
+        return passage
     return min(choices)[1]
+
+
+def chapter_candidate(passage, goal):
+    # A model can append a runaway list beyond the requested chapter. Score the
+    # actual candidate, never the material outside the retained draft.
+    candidate = bounded_draft(passage, goal)
+    check_cadence(candidate)
+    return candidate
 
 
 async def condense(passage, topic, goal, request):
@@ -510,10 +519,10 @@ Cut filler, recaps and encouragement before shortening the explanation. Add no n
     except CorrectionsExhausted:
         # A local word target is advisory. The complete script still has a hard
         # budget, and each visual window must fit before synthesis.
-        try:
-            return bounded_draft(best, goal)
-        except ValueError as exc:
-            raise CorrectionsExhausted(str(exc)) from exc
+        candidate = bounded_draft(best, goal)
+        if spoken_word_count([candidate]) > 1.25 * goal:
+            raise CorrectionsExhausted("Chapter lacks a complete sentence boundary within its budget")
+        return candidate
 
 
 def numbered_outline(brief, count):
@@ -571,7 +580,7 @@ async def draft_sections(request, treatment, slots, targets, language, target, *
             passage = data.get("narration") if isinstance(data, dict) else None
             if not isinstance(passage, str):
                 raise ValueError("Provide one complete spoken passage under narration")
-            check_cadence(passage)
+            passage = chapter_candidate(passage, goal)
             actual = spoken_word_count([passage])
             if actual < (0.77 if not attempt else 0.55) * goal:
                 raise ValueError(
