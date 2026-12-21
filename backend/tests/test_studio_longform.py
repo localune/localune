@@ -28,6 +28,8 @@ def test_script_and_visual_passes_are_separate_and_timed(audio):
         calls.append(data)
         if len(calls) > 1:
             assert data["continuity"] == continuity
+        if "original_brief" in data:
+            return "{}"
         if "paragraphs" in data:
             assert "look" not in data
             if not data.get("correction"):
@@ -75,7 +77,7 @@ def test_script_and_visual_passes_are_separate_and_timed(audio):
     assert plan.scenes[2].narration == "Here is a replacement sentence for this example."
     assert plan.audio == audio
     assert plan.music_brief == ("Quiet piano" if audio == "voice_music" else "")
-    assert len(calls) == 19 and stages[-1] == ("design", 26, 27)
+    assert len(calls) == 20 and stages[-1] == ("design", 26, 27)
     assert plan.frames == 9000 and plan.scenes[13].duration_frames <= 120
     assert plan.scenes[0].layout == "title" and plan.scenes[-1].layout == "closing"
     assert plan.scenes[4].title == "Optical waves"
@@ -370,6 +372,8 @@ def test_output_limit_retries_only_the_current_stage_within_the_same_budget():
     async def ask(messages, **kw):
         data = json.loads(messages[1]["content"])
         messages_seen.append(data)
+        if "original_brief" in data:
+            return "{}"
         if "requirements" in data:
             raise CompletionLimitReached("interrupted")
         return json.dumps(
@@ -382,8 +386,8 @@ def test_output_limit_retries_only_the_current_stage_within_the_same_budget():
     frozen = dict(options=dict(duration_seconds=270, audio="voice"), narration_language="en")
     with pytest.raises(CorrectionsExhausted, match="output limit"):
         asyncio.run(generate(frozen, ask, progress))
-    assert len(messages_seen) == 4
-    for data in messages_seen[2:]:
+    assert len(messages_seen) == 5
+    for data in messages_seen[3:]:
         assert data["requirements"] == "Ray through glass"
         assert "compact JSON" in data["correction"] and "previous_attempt" not in data
 
@@ -429,3 +433,54 @@ def test_step_graphics_reveal_concrete_entries_without_new_claims():
         page({**graphic, "points": ["a", ""]}, "graphics", line, 7)
     spoken = page(graphic, "graphics", f'Say this: "{line}"', 7)
     assert spoken.layout == "quote" and spoken.body == f'"{line}"' and not spoken.points
+
+
+def test_cadence_rejects_successive_slogans_even_with_different_first_words():
+    from app.studio_longform import check_cadence
+
+    with pytest.raises(ValueError, match="connected natural"):
+        check_cadence("Try. Make it. Build more. Trust yourself. Right now. Never stop.")
+    check_cadence("Wait. Look closer. The glass is not where it seemed to be. Why?")
+
+
+def test_quote_continuation_does_not_invent_or_repeat_display_text():
+    from app.studio_longform import page, split_quotations
+
+    lines = [
+        'Consider this. "Take the paper',
+        "and hold it up",
+        'against the light." What happens?',
+        "The glass glows.",
+    ]
+    assert not split_quotations(['Here is "one example." See it?', 'Next is "another example."'])
+    excerpts = split_quotations(lines)
+    assert list(excerpts.values()) == ['"Take the paper', "and hold it up", 'against the light."']
+    for i, words in excerpts.items():
+        card = page(dict(title="Try this"), "graphics", lines[i - 1], i, excerpt=words)
+        assert card.body == words and card.layout == "quote" and card.narration == lines[i - 1]
+    assert not split_quotations(['"One small lens."', '"Another small lens."'])
+
+
+def test_continuity_review_can_correct_facts_but_cannot_replace_the_production():
+    from app.studio_longform import ScoredTreatment, review_continuity
+
+    draft = ScoredTreatment(
+        story="The vessel sails on Monday.",
+        continuity="Monday?",
+        look="Fog",
+        images=2,
+        videos=1,
+        music_brief="Piano",
+    )
+
+    async def request(direction, data, read):
+        assert data["original_brief"] == {"brief": "Explain what we know."}
+        with pytest.raises(ValueError):
+            read('{"music_brief":"New music"}', 0)
+        return read('{"story":"The departure is uncertain.","continuity":"Monday is a suggestion."}', 1)
+
+    result = asyncio.run(review_continuity(request, draft, {"brief": "Explain what we know."}))
+    assert result.continuity == "Monday is a suggestion." and result.story == "The departure is uncertain."
+    assert (
+        result.music_brief == "Piano" and result.look == "Fog" and result.videos == 1 and result.images == 2
+    )
