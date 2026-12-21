@@ -14,6 +14,7 @@ from app.studio_storyboard import fit_source_timing
 
 class Treatment(Fields):
     story: str = Field(min_length=5, max_length=4500)
+    continuity: str = Field(min_length=1, max_length=1800)
     look: str = Field(min_length=1, max_length=4500)
     images: int = Field(ge=0, le=60, strict=True)
     videos: int = Field(ge=0, le=60, strict=True)
@@ -135,6 +136,26 @@ def check_cadence(text):
         last = words[0]
 
 
+def check_repetition(passages):
+    """Check continuous speech, even when the editor moves a cut mid-sentence."""
+    seen = {}
+    tokens = []
+    for index, passage in enumerate(passages, 1):
+        for word in re.findall(r"\w+", passage.casefold()):
+            tokens.append((word, index))
+            if len(tokens) < 12:
+                continue
+            phrase = tuple(token for token, _ in tokens[-12:])
+            if len(set(phrase)) < 7:
+                continue
+            start = seen.setdefault(phrase, len(tokens))
+            if len(tokens) - start >= 12:
+                raise ValueError(
+                    f"Passage {tokens[-12][1]} repeats passage {tokens[start - 12][1]} "
+                    f"({' '.join(phrase)}). Say this only once. Rewrite the repeated part."
+                )
+
+
 def validate_script(text, slots, target, *, strict, draft=False):
     raw = json.loads(text)
     if isinstance(raw, dict) and isinstance(raw.get("paragraphs"), dict):
@@ -220,7 +241,7 @@ def address(title, line, layout):
     )
 
 
-async def expand_short_script(script, slots, target, request):
+async def expand_short_script(script, slots, target, request, *, continuity=""):
     """Expand actual deficient passages rather than sampling the entire plan again."""
     actual = spoken_word_count([script.opening, *script.paragraphs, script.closing])
     if actual >= 0.92 * target:
@@ -249,9 +270,10 @@ async def expand_short_script(script, slots, target, request):
             return updated
 
         updated = await request(
-            f"""Edit these consecutive spoken passages in their original language. Each passage should have about {budget} words. Expand short explanations through a brief concrete detail, a contrast or a question. Preserve facts, dates, topic order and continuity. No new claims, filler, directions, opening or sign-off. Return only the same numbered keys as passages, with a complete spoken string for each.""",
+            f"""Edit these consecutive spoken passages in their original language. Each passage should have about {budget} words. Expand short explanations through a brief concrete detail, a contrast or a question. Preserve facts, dates, topic order and the exact example in continuity. Never copy words from adjacent passages. No new claims, filler, directions, opening or sign-off. Return only the same numbered keys as passages, with a complete spoken string for each.""",
             {
                 "passages": group,
+                "continuity": continuity,
                 "preceding": lines[indices[0] - 1] if indices[0] else script.opening,
                 "following": lines[indices[-1] + 1] if indices[-1] + 1 < len(lines) else script.closing,
             },
@@ -336,8 +358,8 @@ async def draft_sections(request, treatment, slots, targets, language, target, *
 
     size = (len(slots) + 4) // 5
     info = await request(
-        f"""Plan the arc of one continuous spoken story. Match each requested chapter to one summary with its factual details. Cover every requested concept, in chronological order. Return only title, opening (exact greeting and a question, about twelve words), closing (short, verbatim sign-off to be spoken directly to the listener), and sections (an array of exactly {size} short chapter summaries, no duplication). Keep the brief's chronology and scope. Include every necessary factual anchor and exact phrase in its own chapter summary. Carry one concrete example forward. When a demonstration is requested, include the actual inputs, the exact output, and a way to check it. Assign each step to a specific section. Never promise a result that cannot be observed from the supplied information. Only the opening may greet listeners. Only the closing may invite them back.""",
-        {"language": language, "requirements": treatment.story},
+        f"""Plan the arc of one continuous spoken story. Match each requested chapter to one summary with its factual details. Cover every requested concept, in chronological order. Return only title, opening (exact greeting and a question, about twelve words), closing (short, verbatim sign-off to be spoken directly to the listener), and sections (an array of exactly {size} short chapter summaries, no duplication). Keep the brief's chronology and scope. Include every necessary factual anchor and exact phrase in its own chapter summary. Use continuity as the single reference throughout. Start with concrete details, not a long introduction. For a worked example, show the raw input in the first section, track the same items through every transformation and preserve the exact before and after values. Do not invent a second scenario. When a demonstration is requested, include the actual inputs, the exact output, and a way to check it. Assign each step to a specific section. Never promise a result that cannot be observed from the supplied information. Only the opening may greet listeners. Only the closing may invite them back.""",
+        {"language": language, "requirements": treatment.story, "continuity": treatment.continuity},
         plan,
     )
     sections = info.pop("sections")
@@ -364,16 +386,20 @@ async def draft_sections(request, treatment, slots, targets, language, target, *
             sentences = re.split(r"(?<=[.!?])\s+", passage.strip())
             if actual > goal * 1.07:
                 sentences = condense(sentences, topic, goal)
-            return align_passages(sentences, slots[i * 5 : (i + 1) * 5])
+            section = align_passages(sentences, slots[i * 5 : (i + 1) * 5])
+            if attempt < 2:  # Give the full-script editor the last chance to repair a repeated quote.
+                check_repetition([*paragraphs, *section])
+            return section
 
         paragraphs.extend(
             await request(
-                f"""Write ONE continuous passage of about {goal} words total. Return exactly {{"narration":"one cohesive spoken passage"}}. You are teaching one curious listener. Write for the ear using conversational language, clear explanations and concrete examples. Make the listener try something in their head. Mix short sentences with longer ones that connect ideas, and use contractions. Never pad length by repeating words. Follow the previous line without repeating it. Develop the current section only. Preserve every assigned name, date, exact title, mechanism and technical distinction. Demonstrate the example aloud. When showing a correction, quote both versions and identify what changed. Avoid relying on information absent from the example. Never substitute hype for a causal explanation. Do not cover the other sections, greet or sign off. No grand claims, filler, lists of alternatives, directions or production terms.""",
+                f"""Write ONE continuous passage of about {goal} words total. Return exactly {{"narration":"one cohesive spoken passage"}}. You are teaching one curious listener. Write for the ear using conversational language, clear explanations and concrete examples. Make the listener try something in their head. Mix short sentences with longer ones that connect ideas, and use contractions. Never pad length by repeating words. Continue the previous narration without recapping. The continuity field fixes the facts across chapters. Use the same names, items, assignments and wording throughout. Respect missing or uncertain information. Quote the relevant source words early enough for the listener to work out the answer. Never switch examples. Develop the current section only. Preserve every assigned name, date, exact title, mechanism and technical distinction. Demonstrate the example aloud. When showing a correction, quote both versions and identify what changed. Avoid relying on information absent from the example. Never substitute hype for a causal explanation. Do not cover the other sections, greet or sign off. No grand claims, filler, lists of alternatives, directions or production terms.""",
                 {
                     "language": language,
                     "chapter_number": i + 1,
                     "plan": sections if not outline else [],
-                    "preceding": paragraphs[-1] if paragraphs else info["opening"],
+                    "continuity": treatment.continuity,
+                    "preceding": " ".join([info["opening"], *paragraphs])[-4200:],
                     "current": topic,
                     "total_words": goal,
                 },
@@ -421,7 +447,7 @@ async def generate(frozen, ask, progress):
         else ""
     )
     treatment = await request(
-        """Separate what should be said from how to film it. Return {"story":"detailed spoken content requirements including every factual anchor, question, name, exact quoted opening, ending and tone","look":"art direction, visual treatment, palette, composition, on-screen requests","images":0,"videos":0}. Story is a writer's brief, with no staging, camera, cut, wardrobe, graphics, lighting, subtitle or production instructions. Preserve the requested chronology, timing, running example, meaning and accuracy constraints. Distribute the story over the entire runtime. Images and videos are integers counting standalone photographic inserts and moving inserts respectively. Exclude talking presenter, diagrams and animated graphics. Use the requested quantities; for unspecified quantities choose sparingly, usually one or two moving shots complemented by stills and animated explanations. Preserve explicit restrictions."""
+        """Separate what should be said from how to film it. Return {"story":"detailed spoken content requirements including every factual anchor, question, name, exact quoted opening, ending and tone","continuity":"one compact reference for all chapters, up to 1800 characters","look":"art direction, visual treatment, palette, composition, on-screen requests","images":0,"videos":0}. Story is a writer's brief, with no staging, camera, cut, wardrobe, graphics, lighting, subtitle or production instructions. Preserve the requested chronology, timing, running example, meaning and accuracy constraints. For continuity capture the fixed facts of the story. When asked for a fictional demonstration, design it here, once. Write out the actual short source text, the transformation, the resulting values, and any requested deliberate mistake and its precise correction with evidence from that same text. Never invent real sources or facts. Distribute the story over the entire runtime. Images and videos are integers counting standalone photographic inserts and moving inserts respectively. Exclude talking presenter, diagrams and animated graphics. Use the requested quantities; for unspecified quantities choose sparingly, usually one or two moving shots complemented by stills and animated explanations. Preserve explicit restrictions."""
         + score_direction,
         brief,
         lambda text, _: schema.model_validate_json(text),
@@ -435,28 +461,32 @@ async def generate(frozen, ask, progress):
     script = await draft_sections(
         request, treatment, slots, targets, brief["narration_language"], target, outline=outline
     )
-    script = await expand_short_script(script, slots, target, request)
+    script = await expand_short_script(script, slots, target, request, continuity=treatment.continuity)
     # The editor sees words only. Keep the same indexed beats, including
     # short windows for footage, and validate the entire corrected script.
     lines = {str(i + 1): line for i, line in enumerate(script.paragraphs)}
 
     def edit(text, attempt):
-        changes = json.loads(text)
-        if not isinstance(changes, dict) or not set(changes) <= set(lines):
-            raise ValueError("Only replace existing numbered passages")
-        updated = {**script.model_dump(), "paragraphs": {**lines, **changes}}
         try:
+            changes = json.loads(text)
+            if not isinstance(changes, dict) or not set(changes) <= set(lines):
+                raise ValueError("Only replace existing numbered passages")
+            updated = {**script.model_dump(), "paragraphs": {**lines, **changes}}
             revised = validate_script(json.dumps(updated), slots, target, strict=False)
+            check_repetition(revised.paragraphs)
+            return revised
         except ValueError:
             if attempt == 2:
-                return script
+                # Reject a destructive edit only when the original itself passes review.
+                check_repetition(script.paragraphs)
+                return validate_script(script.model_dump_json(), slots, target, strict=False)
             raise
-        return revised
 
     script = await request(
-        """You are a meticulous subject expert and spoken-word editor. Return a JSON object mapping only paragraph numbers needing changes to complete replacement strings. Return {} if none. The listener is new to the subject. Correct factual errors, exaggerated time or scale claims, vague generalizations and imprecise causal explanations. Check the arc of the entire piece. Ensure the continuity of the argument, reconnect incomplete references, restore missing factual anchors from the requirements, and remove redundant claims. Remove premature endings, repeated material and restarts. Check whether every requested demonstration actually occurs. Replace descriptions of examples with their actual words. Reject deductions that require evidence the listener did not provide. Prefer grounded, lively demonstrations over promotion or conclusions about the field. Turn passive descriptions into a vivid challenge and a concrete payoff. Avoid filler, grand claims, technical notation and awkward phrases. Make examples idiomatic. Keep each paragraph close to its original length, preserving spoken language and every factual anchor in the brief. No other keys, new dates, statistics, scenes or commentary.""",
+        """You are a meticulous subject expert and spoken-word editor. Return a JSON object mapping only paragraph numbers needing changes to complete replacement strings. Return {} if none. The listener is new to the subject. Correct factual errors, exaggerated time or scale claims, vague generalizations and imprecise causal explanations. Check the arc of the entire piece. Compare every step of the worked example against continuity. Keep the same source, subjects, exact values and outcome. Check both neighbors of every changed passage. Do not complete a quotation if the next passage already continues it. Ensure the continuity of the argument, reconnect incomplete references, restore missing factual anchors from the requirements, and remove redundant claims. Remove premature endings, repeated material and restarts. Check whether every requested demonstration actually occurs. Replace descriptions of examples with their actual words. Reject deductions that require evidence the listener did not provide. Prefer grounded, lively demonstrations over promotion or conclusions about the field. Turn passive descriptions into a vivid challenge and a concrete payoff. Avoid filler, grand claims, technical notation and awkward phrases. Make examples idiomatic. Keep each paragraph close to its original length, preserving spoken language and every factual anchor in the brief. No other keys, new dates, statistics, scenes or commentary.""",
         {
             "requirements": outline or treatment.story,
+            "continuity": treatment.continuity,
             "opening": script.opening,
             "paragraphs": lines,
             "closing": script.closing,
@@ -480,9 +510,14 @@ async def generate(frozen, ask, progress):
         shots.extend(
             await request(
                 """Create a different editorial visual for each spoken passage. Return a JSON object with the exact numbered keys in the batch, each value a JSON object with only the following fields. Never include narration.
-For graphics supply title (a short display title, under 38 characters), body (a single insight, contrast or illustrative phrase, under 70 characters) and optionally illustration (processor, waveform, conversation, layers, orbit, branch). Vary the illustrations. Use only facts in the corresponding spoken passage. Never add numbers, statistics, equations, formulas, ratios, invented comparisons, scores, units, arrows or symbols. Preserve a date only when explicitly stated in that passage. Prefer plain words and useful visual contrasts to labels. Use the spoken language for the display copy. Where the narrator names a specific book, work or paper, show its exact title. Avoid repeating the spoken sentences verbatim.
+For graphics supply title (a short display title, under 38 characters), body (a single insight, contrast or illustrative phrase, under 70 characters) and optionally illustration (processor, waveform, conversation, layers, orbit, branch). Vary the illustrations. Use only facts in the corresponding spoken passage. Never add numbers, statistics, equations, formulas, ratios, invented comparisons, scores, units, arrows or symbols. Preserve a date only when explicitly stated in that passage. Prefer plain words and useful visual contrasts to labels. Use the spoken language for the display copy. Where the narrator names a specific book, work or paper, show its exact title. For a worked example display the actual excerpt or changed value from the passage, preserving spelling and meaning from continuity. Otherwise avoid repeating spoken sentences verbatim.
 For image or video supply visual_brief (English description of an original photoreal moment illustrating the spoken idea. Realistic material, light, framing, one clear action. Respect the shared visual treatment. Prefer objects and details of the actual task over unconnected people or literal depictions of metaphors. No text, letters, screens, logos or presenter. No identifiable public figures. Keep the focal subject centered).""",
-                {"look": treatment.look, "language": brief["narration_language"], "batch": group},
+                {
+                    "look": treatment.look,
+                    "continuity": treatment.continuity,
+                    "language": brief["narration_language"],
+                    "batch": group,
+                },
                 parse,
             )
         )

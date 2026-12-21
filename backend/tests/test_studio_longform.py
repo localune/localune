@@ -19,14 +19,20 @@ def test_script_and_visual_passes_are_separate_and_timed(audio):
     assert eligible(frozen, {})
     assert not eligible(frozen, {"asset": {}})
     assert not eligible({**frozen, "options": {**frozen["options"], "narration_words": {"maximum": 50}}}, {})
+    continuity = "A green ray enters the glass."
     calls = []
     stages = []
 
     async def ask(messages, **kw):
         data = json.loads(messages[1]["content"])
         calls.append(data)
+        if len(calls) > 1:
+            assert data["continuity"] == continuity
         if "paragraphs" in data:
             assert "look" not in data
+            if not data.get("correction"):
+                return json.dumps({"2": (continuity + " Let us follow its path to the exit. ") * 2})
+            assert "repeats passage" in data["correction"]
             return '{"2":"Here is a replacement sentence for this example."}'
         if "total_words" in data:
             return json.dumps({"narration": "word " * data["total_words"]})
@@ -44,6 +50,7 @@ def test_script_and_visual_passes_are_separate_and_timed(audio):
             return json.dumps(
                 dict(
                     story="A ray of light through glass",
+                    continuity=continuity,
                     look="A spotlight on the table",
                     images=4,
                     videos=1,
@@ -65,9 +72,10 @@ def test_script_and_visual_passes_are_separate_and_timed(audio):
         stages.append(args)
 
     plan = asyncio.run(generate(frozen, ask, progress))
+    assert plan.scenes[2].narration == "Here is a replacement sentence for this example."
     assert plan.audio == audio
     assert plan.music_brief == ("Quiet piano" if audio == "voice_music" else "")
-    assert len(calls) == 18 and stages[-1] == ("design", 26, 27)
+    assert len(calls) == 19 and stages[-1] == ("design", 26, 27)
     assert plan.frames == 9000 and plan.scenes[13].duration_frames <= 120
     assert plan.scenes[0].layout == "title" and plan.scenes[-1].layout == "closing"
     assert plan.scenes[4].title == "Optical waves"
@@ -168,7 +176,9 @@ def test_alignment_respects_short_footage_and_preserves_every_word():
 def test_segmented_recovery_only_writes_the_current_section():
     from app.studio_longform import Treatment, draft_sections
 
-    treatment = Treatment(story="How a prism works", look="Daylight", images=0, videos=0)
+    treatment = Treatment(
+        story="How a prism works", continuity="One prism", look="Daylight", images=0, videos=0
+    )
 
     async def request(direction, data, read):
         if "total_words" not in data:
@@ -253,3 +263,19 @@ def test_diagram_replaces_generated_image_but_cannot_change_script_or_clock():
     ]:
         with pytest.raises(ValueError):
             apply_plots(board, json.dumps(bad), {"2"})
+
+
+def test_repetition_check_crosses_different_scene_boundaries():
+    from app.studio_longform import check_repetition
+
+    phrases = [
+        "Watch closely. First I place the key",
+        "inside the box and turn the dial to the left.",
+        "Here the camera follows the key.",
+        "FIRST I place the key inside the box, and turn",
+        "the dial to the left!",
+    ]
+    check_repetition(phrases[:-1])
+    with pytest.raises(ValueError, match="Passage 4 repeats passage 1"):
+        check_repetition(phrases)
+    check_repetition(["Look closely at the key."] * 4)
