@@ -552,3 +552,32 @@ def test_local_word_overrun_keeps_closest_complete_passage_and_rebalances_later_
     )
     assert targets == [10, 8]
     assert " ".join(script.paragraphs).split() == ["source"] * 12 + ["after"] * 8
+
+
+def test_rejected_listener_edits_cannot_break_a_valid_cut_or_admit_a_duplicate():
+    from app.studio_longform import CorrectionsExhausted, check_listener_copy
+
+    quote = "A single beam of light can split into many different colors in a prism."
+    script = Script(
+        title="Light",
+        opening="Watch closely",
+        closing="Now try",
+        paragraphs=[
+            "What happens when sunlight enters a transparent material at a slightly different angle?",
+            quote,
+            "Now move the glass and notice how the spectrum moves across the wall.",
+        ],
+    )
+
+    async def request(direction, data, read):
+        with pytest.raises(ValueError, match="repeats passage"):
+            read(json.dumps({"1": quote}), 2)
+        raise CorrectionsExhausted("repeated")
+
+    def reviewed():
+        return asyncio.run(check_listener_copy(script, ["graphics"] * 3, 45, request, "Experiment"))
+
+    assert reviewed() == script
+    script.paragraphs[0] = quote
+    with pytest.raises(ValueError, match="repeats passage"):
+        reviewed()

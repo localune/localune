@@ -580,8 +580,9 @@ async def check_listener_copy(script, slots, target, request, requirements):
         check_repetition(result.paragraphs)
         return result
 
-    return await request(
-        """Listen to the numbered transcript in order. Only these words reach the listener.
+    try:
+        return await request(
+            """Listen to the numbered transcript in order. Only these words reach the listener.
 Audit it against the original request. Output {} if it works. Otherwise output a JSON object
 mapping just the affected passage numbers to full replacement strings in the same language.
 Trace each conclusion to evidence actually heard earlier. Remove unsupported specifics.
@@ -593,9 +594,19 @@ Keep just one final exercise. Use consistent conversational speech throughout.
 Keep replacements close to their original length. Keep short passages under twelve words.
 Do not repeat surrounding words, change
 the example, rewrite the opening or closing, or add any instructions to the production team.""",
-        {"request": requirements, "opening": script.opening, "transcript": lines, "closing": script.closing},
-        read,
-    )
+            {
+                "request": requirements,
+                "opening": script.opening,
+                "transcript": lines,
+                "closing": script.closing,
+            },
+            read,
+        )
+    except CorrectionsExhausted:
+        # A proposed edit can itself introduce a repeated passage or collapse
+        # several scenes into one. Keep only a fully validated earlier cut.
+        check_repetition(script.paragraphs)
+        return validate_script(script.model_dump_json(), slots, target, strict=False)
 
 
 async def generate(frozen, ask, progress):
