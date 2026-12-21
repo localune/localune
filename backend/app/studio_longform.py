@@ -411,11 +411,21 @@ async def draft_sections(request, treatment, slots, targets, language, target, *
     )
 
 
+def passage_targets(slots, target):
+    """Reserve two camera addresses and keep rounding local to each cut."""
+    flexible = len(slots) - slots.count("video")
+    words, extra = divmod(target - 22 - 8 * slots.count("video"), flexible)
+    sizes = iter(words + (i < extra) for i in range(flexible))
+    return {str(i + 1): 8 if kind == "video" else next(sizes) for i, kind in enumerate(slots)}
+
+
 async def generate(frozen, ask, progress):
     seconds = frozen["options"]["duration_seconds"]
     count = min(54, round(seconds / 12))
     insert = frozen.get("cinematic_insert")
-    target = round(seconds * (2.45 if frozen.get("narration_language") == "en" else 2.15))
+    # Natural English takes average about 140 wpm including the inter-scene pauses.
+    # This is a writing budget only. The measured soundtrack retains every sample.
+    target = round(seconds * (2.32 if frozen.get("narration_language") == "en" else 2.15))
     brief = {
         k: frozen[k] for k in ("brief", "narration_language", "project_snapshot", "research") if k in frozen
     }
@@ -453,10 +463,8 @@ async def generate(frozen, ask, progress):
         lambda text, _: schema.model_validate_json(text),
     )
     slots = shot_types(count, treatment, insert)
-    short = [i + 1 for i, k in enumerate(slots) if k == "video"]
-    words = round((target - 22 - 8 * len(short)) / (count - len(short)))
     await progress("outline", 0, count + 2)
-    targets = {str(i + 1): 8 if i + 1 in short else words for i in range(count)}
+    targets = passage_targets(slots, target)
     outline = numbered_outline(brief.get("brief", ""), (count + 4) // 5)
     script = await draft_sections(
         request, treatment, slots, targets, brief["narration_language"], target, outline=outline
@@ -474,6 +482,11 @@ async def generate(frozen, ask, progress):
             updated = {**script.model_dump(), "paragraphs": {**lines, **changes}}
             revised = validate_script(json.dumps(updated), slots, target, strict=False)
             check_repetition(revised.paragraphs)
+            count = spoken_word_count([revised.opening, *revised.paragraphs, revised.closing])
+            if attempt < 2 and count > target * 1.02:
+                raise ValueError(
+                    f"Measured {count} words. Tighten the longest passages to reach {target} total."
+                )
             return revised
         except ValueError:
             if attempt == 2:
@@ -483,9 +496,10 @@ async def generate(frozen, ask, progress):
             raise
 
     script = await request(
-        """You are a meticulous subject expert and spoken-word editor. Return a JSON object mapping only paragraph numbers needing changes to complete replacement strings. Return {} if none. The listener is new to the subject. Correct factual errors, exaggerated time or scale claims, vague generalizations and imprecise causal explanations. Check the arc of the entire piece. Compare every step of the worked example against continuity. Keep the same source, subjects, exact values and outcome. Check both neighbors of every changed passage. Do not complete a quotation if the next passage already continues it. Ensure the continuity of the argument, reconnect incomplete references, restore missing factual anchors from the requirements, and remove redundant claims. Remove premature endings, repeated material and restarts. Check whether every requested demonstration actually occurs. Replace descriptions of examples with their actual words. Reject deductions that require evidence the listener did not provide. Prefer grounded, lively demonstrations over promotion or conclusions about the field. Turn passive descriptions into a vivid challenge and a concrete payoff. Avoid filler, grand claims, technical notation and awkward phrases. Make examples idiomatic. Keep each paragraph close to its original length, preserving spoken language and every factual anchor in the brief. No other keys, new dates, statistics, scenes or commentary.""",
+        """You are a meticulous subject expert and spoken-word editor. Return a JSON object mapping only paragraph numbers needing changes to complete replacement strings. Return {} if none. The listener is new to the subject. Correct factual errors, exaggerated time or scale claims, vague generalizations and imprecise causal explanations. Check the arc of the entire piece. Compare every step of the worked example against continuity. Keep the same source, subjects, exact values and outcome. Check both neighbors of every changed passage. Do not complete a quotation if the next passage already continues it. Ensure the continuity of the argument, reconnect incomplete references, restore missing factual anchors from the requirements, and remove redundant claims. Remove premature endings, repeated material and restarts. Check whether every requested demonstration actually occurs. Replace descriptions of examples with their actual words. Reject deductions that require evidence the listener did not provide. Prefer grounded, lively demonstrations over promotion or conclusions about the field. Turn passive descriptions into a vivid challenge and a concrete payoff. Avoid filler, grand claims, technical notation and awkward phrases. Make examples idiomatic. Aim for target_words including opening and closing. Trim excess filler first. Keep each paragraph close to its original length, preserving spoken language and every factual anchor in the brief. No other keys, new dates, statistics, scenes or commentary.""",
         {
             "requirements": outline or treatment.story,
+            "target_words": target,
             "continuity": treatment.continuity,
             "opening": script.opening,
             "paragraphs": lines,

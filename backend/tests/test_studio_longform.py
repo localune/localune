@@ -80,7 +80,7 @@ def test_script_and_visual_passes_are_separate_and_timed(audio):
     assert plan.scenes[0].layout == "title" and plan.scenes[-1].layout == "closing"
     assert plan.scenes[4].title == "Optical waves"
     assert plan.scenes[3].visual_kind == "image" and plan.scenes[4].illustration == "waveform"
-    assert 680 < sum(len(s.narration.split()) for s in plan.scenes) < 760
+    assert 660 < sum(len(s.narration.split()) for s in plan.scenes) < 710
     assert all(not s.source_artifact_id and "spotlight" not in s.narration for s in plan.scenes)
 
 
@@ -279,3 +279,13 @@ def test_repetition_check_crosses_different_scene_boundaries():
     with pytest.raises(ValueError, match="Passage 4 repeats passage 1"):
         check_repetition(phrases)
     check_repetition(["Look closely at the key."] * 4)
+
+
+def test_budget_does_not_accumulate_rounding_drift_or_expand_video_slots():
+    from app.studio_longform import passage_targets
+
+    slots = ["video", "graphics", "image", "graphics", "graphics"] * 5
+    targets = passage_targets(slots, 696)
+    assert sum(targets.values()) + 22 == 696
+    for i, kind in enumerate(slots, 1):
+        assert targets[str(i)] in ({8} if kind == "video" else {31, 32})
