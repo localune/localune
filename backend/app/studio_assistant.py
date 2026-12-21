@@ -48,7 +48,7 @@ def request_parameters(session, root, raw):
         raise ValueError("This Studio outcome was stopped in this turn. A new instruction can resume work.")
     if index in exhausted_studio_outcomes(observations):
         raise ValueError(
-            "This Studio outcome exhausted its bounded planning corrections. Preserve the failed draft and explain the actual failure; a new instruction may revise it. Do not recreate the whole workflow with a paraphrase."
+            "This Studio outcome exhausted its automatic attempts. Preserve completed work and explain the failed stage. Do not recreate the whole workflow with a paraphrase."
         )
     if not any(p.get("outcome_index") == index for p in missing_outcomes(observations, outcomes)):
         raise ValueError("This Studio outcome is already fulfilled")
@@ -765,6 +765,14 @@ class AssistantStudioExecutor:
                     if failure
                     else "A required Run did not finish successfully"
                 )
+                if failure and failure.executor_type == "motion_render":
+                    # The isolated renderer has already handled eligible retries.
+                    # Never send a native traceback to a planner as a new brief.
+                    reason = (
+                        "The final export could not extract video frames"
+                        if "VIDEO_EXTRACTION_FAILED" in failure.error_message
+                        else "The final export did not finish"
+                    ) + ". Preserve the takes and soundtrack. Retry the export in Studio"
                 error = (
                     StudioSourceUnavailable
                     if failure and failure.error_type == "StudioSourceUnavailable"
@@ -1069,7 +1077,13 @@ def observed_result(session, root, step):
         **(
             {"studio_attempt_exhausted": True}
             if wrapper.error_type == "StudioSourceUnavailable"
-            or (not succeeded and any(kind == "subtitles" for kind, _ in children))
+            or (
+                not succeeded
+                and any(
+                    kind == "subtitles" or (kind == "production" and child.metadata_json.get("render_run_id"))
+                    for kind, child in children
+                )
+            )
             or any(
                 kind == "plan"
                 and child.status == "failed"

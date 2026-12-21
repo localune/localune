@@ -539,3 +539,27 @@ def test_exhausted_plan_does_not_block_a_separately_requested_material(accounts,
         assert [
             o["outcome_index"] for o in missing_outcomes(attempts, root.metadata_json["controller_outcomes"])
         ] == [0]
+
+
+def test_failed_export_does_not_restart_the_whole_movie(accounts, director, movie, monkeypatch):
+    _, alice, _ = accounts
+
+    def fail(session, run):
+        raise ValueError("VIDEO_EXTRACTION_FAILED " + "native diagnostics")
+
+    monkeypatch.setattr(movie["motion_render"], "execute", fail)
+    director["studio_retry_title"] = "New title for same film"
+    result = submit(alice, "Produce a finished film")
+    advance(movie)
+    with owned(alice) as db:
+        root = db.get(Run, result["run"]["id"])
+        attempts = [s for s in root.metadata_json["controller_steps"] if s["tool"] == "studio.produce"]
+        assert len(attempts) == 1
+        observation = attempts[0]["observation"]
+        assert observation["studio_attempt_exhausted"] is True
+        assert "extract video frames" in observation["errors"][0]["error"]
+        assert "native diagnostics" not in observation["errors"][0]["error"]
+        assert len(list(db.scalars(select(StudioMaterial)))) == 1
+        assert len(list(db.scalars(select(Run).where(Run.executor_type == "motion_render")))) == 1
+        assert controller_results(db, root)["artifacts"] == []
+    assert len(director["plans"]) == 1

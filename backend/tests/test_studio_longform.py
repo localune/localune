@@ -5,9 +5,10 @@ import pytest
 from app.studio_longform import Script, eligible, expand_short_script, generate, validate_script
 
 
-def test_script_and_visual_passes_are_separate_and_timed():
+@pytest.mark.parametrize("audio", ["voice", "voice_music"])
+def test_script_and_visual_passes_are_separate_and_timed(audio):
     frozen = dict(
-        options={"duration_seconds": 300, "audio": "voice"},
+        options={"duration_seconds": 300, "audio": audio},
         original_narration=True,
         cutaways=True,
         timed_cast=True,
@@ -42,7 +43,11 @@ def test_script_and_visual_passes_are_separate_and_timed():
         if "batch" not in data:
             return json.dumps(
                 dict(
-                    story="A ray of light through glass", look="A spotlight on the table", images=4, videos=1
+                    story="A ray of light through glass",
+                    look="A spotlight on the table",
+                    images=4,
+                    videos=1,
+                    **({"music_brief": "Quiet piano"} if audio == "voice_music" else {}),
                 )
             )
         if not data.get("correction"):
@@ -60,6 +65,8 @@ def test_script_and_visual_passes_are_separate_and_timed():
         stages.append(args)
 
     plan = asyncio.run(generate(frozen, ask, progress))
+    assert plan.audio == audio
+    assert plan.music_brief == ("Quiet piano" if audio == "voice_music" else "")
     assert len(calls) == 18 and stages[-1] == ("design", 26, 27)
     assert plan.frames == 9000 and plan.scenes[13].duration_frames <= 120
     assert plan.scenes[0].layout == "title" and plan.scenes[-1].layout == "closing"
