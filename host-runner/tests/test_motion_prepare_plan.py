@@ -104,7 +104,12 @@ def test_packaged_archives_are_finite_and_readable_without_host_uid_authority():
         with tarfile.open(fileobj=io.BytesIO(source_archive(stage))) as archive:
             files = archive.getmembers()
             assert files and all(item.isfile() for item in files)
-            assert all(item.uid == item.gid == 0 and item.mode == 0o644 for item in files)
+            assert all(
+                item.uid == item.gid == 0
+                and item.mode
+                == (0o555 if item.name == "opt/ai-station/ai_station_runner/motion_ffmpeg.sh" else 0o644)
+                for item in files
+            )
             assert all(item.name.startswith("opt/") and ".." not in item.name.split("/") for item in files)
             assert sum(item.size for item in files) <= 4 * 1024**2
             assert not any("secret" in item.name or "env" in item.name for item in files)
