@@ -39,6 +39,7 @@ class Script(Fields):
 class Design(Fields):
     title: str = Field(default="", max_length=65)
     body: str = Field(default="", max_length=140)
+    points: list[str] = Field(default_factory=list, max_length=4)
     illustration: Illustration | None = None
     visual_brief: str = Field(default="", max_length=1000)
 
@@ -276,24 +277,35 @@ def page(text, kind, line, index):
         # A self-contained spoken example is more useful on screen than a
         # paraphrase. Never clip a quote or copy material from a different shot.
         parts = re.split(r'(["“„”])', line)
-        if (
+        quote = (
             len(parts) == 5
             and parts[1] + parts[3] in ('""', "“”", "„”", "„“")
             and len(parts[2]) <= 138
             and spoken_word_count([parts[2]]) >= 4
-        ):
+        )
+        points = [point.strip() for point in design.points]
+        if quote:
             design.body = "".join(parts[1:4])
-        copy = f"{design.title} {design.body}"
+            points = []
+        if points and (len(points) < 2 or not all(0 < len(point) <= 48 for point in points)):
+            raise ValueError(f"Graphic {index} needs two to four short points of at most 48 characters each")
+        copy = " ".join([design.title, design.body, *points])
         tokens = r"\d+(?:[.,]\d+)?(?:\s*[%‰]|[a-zA-Z]+)?|[=×÷∝≈±<>∑∫∂ΔΣ]"
         if set(re.findall(tokens, copy)) - set(re.findall(tokens, line)):
             raise ValueError(
                 f"Graphic {index} adds numbers, units or equations absent from its spoken passage. Use words only."
             )
+        layout = "split" if design.illustration else "statement"
+        if quote:
+            layout = "quote"
+        elif points:
+            layout = "steps"
         shot.update(
             title=design.title,
-            body=design.body,
-            illustration=design.illustration,
-            layout="split" if design.illustration else "statement",
+            body="" if points else design.body,
+            points=points,
+            illustration=None if points or quote else design.illustration,
+            layout=layout,
         )
     else:
         shot.update(
@@ -617,7 +629,7 @@ async def generate(frozen, ask, progress):
         shots.extend(
             await request(
                 """Create a different editorial visual for each spoken passage. Return a JSON object with the exact numbered keys in the batch, each value a JSON object with only the following fields. Never include narration.
-For graphics supply title (a short display title, under 38 characters), body (a single insight or contrast, under 70 characters unless quoting an excerpt) and optionally illustration (processor, waveform, conversation, layers, orbit, branch). Vary the illustrations. Use only facts in the corresponding spoken passage. Never add numbers, statistics, equations, formulas, ratios, invented comparisons, scores, units, arrows or symbols. Preserve a date only when explicitly stated in that passage. Prefer plain words and useful visual contrasts to labels. Use the spoken language for the display copy. Where the narrator names a specific book, work or paper, show its exact title. For a worked example display the actual excerpt or changed value from the passage verbatim (up to 130 characters). Never paraphrase a command or merely describe a demonstration. Make the title explain what the excerpt is. Otherwise avoid repeating spoken sentences verbatim.
+For graphics supply title (a short display title, under 38 characters), body (a single insight or contrast, under 70 characters unless quoting an excerpt) and optionally illustration (processor, waveform, conversation, layers, orbit, branch). Use a mixture of layouts within each batch. When the speaker gives multiple items, steps or choices, supply points (an array of two to four concise strings under 36 characters, revealed one by one in spoken order) instead of body and illustration. Use real entries from the example. For other graphics choose a relevant illustration or a literal quote, reserving plain text for a single key insight. Vary the illustrations. Use only facts in the corresponding spoken passage. Never add numbers, statistics, equations, formulas, ratios, invented comparisons, scores, units, arrows or symbols. Preserve a date only when explicitly stated in that passage. Prefer plain words and useful visual contrasts to labels. Use the spoken language for the display copy. Where the narrator names a specific book, work or paper, show its exact title. For a worked example display the actual excerpt or changed value from the passage verbatim (up to 130 characters). Never paraphrase a command or merely describe a demonstration. Make the title explain what the excerpt is. Otherwise avoid repeating spoken sentences verbatim.
 For image or video supply visual_brief (English description of an original photoreal moment illustrating the spoken idea. Realistic material, light, framing, one clear action. Respect the shared visual treatment. Prefer objects and details of the actual task over unconnected people or literal depictions of metaphors. No text, letters, screens, logos or presenter. No identifiable public figures. Keep the focal subject centered).""",
                 {
                     "look": treatment.look,

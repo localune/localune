@@ -412,3 +412,20 @@ def test_exact_spoken_example_replaces_description_on_same_card(quote):
         'A long fragment "' + "example " * 22 + '"',
     ):
         assert page(design, "graphics", line, 1).body == design["body"]
+
+
+def test_step_graphics_reveal_concrete_entries_without_new_claims():
+    from app.studio_longform import page
+
+    line = "Hold the glass steady. Trace the light. Move the lens."
+    points = ["Hold the glass", "Trace the light", "Move the lens"]
+    graphic = dict(title="Try this", points=points, illustration="orbit")
+    card = page(graphic, "graphics", line, 7)
+    assert card.layout == "steps" and card.points == points
+    assert not card.illustration and not card.body and card.narration == line
+    with pytest.raises(ValueError, match="numbers"):
+        page({**graphic, "points": [*points, "Watch for 50 seconds"]}, "graphics", line, 7)
+    with pytest.raises(ValueError, match="short points"):
+        page({**graphic, "points": ["a", ""]}, "graphics", line, 7)
+    spoken = page(graphic, "graphics", f'Say this: "{line}"', 7)
+    assert spoken.layout == "quote" and spoken.body == f'"{line}"' and not spoken.points
