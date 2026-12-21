@@ -714,3 +714,31 @@ def test_presenter_opening_is_not_spoken_again_on_the_first_card():
     script = validate_script(json.dumps(source), ["graphics"] * 3, 21, strict=True)
     assert script.opening == opening
     assert script.paragraphs == ["Follow this ray.", *source["paragraphs"][1:]]
+
+
+def test_distant_repetitions_do_not_block_each_others_repairs():
+    from app.studio_longform import CorrectionsExhausted, repair_repetitions
+
+    first = "Follow the narrow ray of light through the glass and into the air."
+    second = "The shape of the shadow depends on the distance from the light source."
+    script = Script(
+        title="Light",
+        opening="Watch closely",
+        closing="Now try",
+        paragraphs=[first, second, first, "Turn the lens.", second],
+    )
+    edits = [
+        "What happens at the boundary between two materials with different optical properties?",
+        "Compare your drawing with the outline you can see on the wall.",
+    ]
+
+    async def request(direction, data, read):
+        if "paragraphs" in data:
+            raise CorrectionsExhausted("Incorrect numbering")
+        return read(json.dumps({"narration": edits.pop(0)}), 0)
+
+    result = asyncio.run(repair_repetitions(script, ["graphics"] * 5, 59, request, "Sunlight"))
+    assert not edits
+    assert result.paragraphs[:2] == [first, second]
+    assert result.paragraphs[2].startswith("What happens") and result.paragraphs[4].startswith("Compare")
+    assert result.paragraphs[3] == "Turn the lens."

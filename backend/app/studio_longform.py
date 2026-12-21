@@ -223,33 +223,47 @@ earlier passages. No new examples, greetings, sign-offs, unsupported claims or d
     except CorrectionsExhausted:
         # Some editors respond with a synopsis numbered from 1. Isolate the
         # duplicated speech and use prose, so they cannot overwrite earlier beats.
-        indices = sorted(int(k) - 1 for k in affected)
-        start, stop = indices[0], indices[-1] + 1
-        if stop - start > 5 or stop - start != len(indices):
+        groups = []
+        for index in sorted(int(k) - 1 for k in affected):
+            if not groups or groups[-1][1] != index:
+                groups.append([index, index + 1])
+            else:
+                groups[-1][1] += 1
+        if len(groups) > len(slots) // 5 + 1 or any(stop - start > 5 for start, stop in groups):
             raise
+        repaired = list(script.paragraphs)
+        for start, stop in groups:
+            budget = sum(budgets[str(i + 1)] for i in range(start, stop))
 
-        def prose(payload, attempt):
-            data = json.loads(payload)
-            passage = data.get("narration") if isinstance(data, dict) else None
-            if not isinstance(passage, str):
-                raise ValueError("Provide only the replacement narration")
-            parts = align_passages(re.split(r"(?<=[.!?])\s+", passage.strip()), slots[start:stop])
-            return read(json.dumps({str(start + i + 1): part for i, part in enumerate(parts)}), attempt)
+            def prose(payload, attempt):
+                data = json.loads(payload)
+                passage = data.get("narration") if isinstance(data, dict) else None
+                if not isinstance(passage, str):
+                    raise ValueError("Provide only the replacement narration")
+                count = spoken_word_count([passage])
+                if not 0.65 * budget <= count <= 1.35 * budget:
+                    raise ValueError(f"Measured {count} words. Aim for {budget}.")
+                parts = align_passages(re.split(r"(?<=[.!?])\s+", passage.strip()), slots[start:stop])
+                # Later groups are still drafts and must not invalidate an earlier repair.
+                check_repetition([*repaired[:start], *parts])
+                check_cadence(passage)
+                return parts
 
-        return await request(
-            """The audience has already heard this excerpt. Replace it with one new passage
+            repaired[start:stop] = await request(
+                """The audience has already heard this excerpt. Replace it with one new passage
 of about the requested length. Explain how to interpret it instead of reading it aloud again.
 Continue naturally from the previous sentence and lead into the following one. Keep unique
 facts and the original language. Do not summarize the whole story, greet or sign off.
 Return only {"narration":"replacement passage"}.""",
-            {
-                "excerpt": " ".join(script.paragraphs[start:stop]),
-                "word_budget": sum(budgets.values()),
-                "preceding": script.paragraphs[start - 1] if start else script.opening,
-                "following": script.paragraphs[stop] if stop < len(slots) else script.closing,
-            },
-            prose,
-        )
+                {
+                    "excerpt": " ".join(repaired[start:stop]),
+                    "word_budget": budget,
+                    "preceding": repaired[start - 1] if start else script.opening,
+                    "following": repaired[stop] if stop < len(slots) else script.closing,
+                },
+                prose,
+            )
+        return read(json.dumps({key: repaired[int(key) - 1] for key in affected}), 0)
 
 
 def join_narration_cuts(paragraphs):
@@ -593,13 +607,13 @@ async def draft_sections(request, treatment, slots, targets, language, target, *
             return passage
 
         passage = await request(
-            f"""Write ONE continuous passage of about {goal} words total. Return exactly {{"narration":"one cohesive spoken passage"}}. You are teaching one curious listener. Write for the ear using conversational language, clear explanations and concrete examples. Make the listener try something in their head. Mix short sentences with longer ones that connect ideas, and use contractions. Never pad length by repeating words. Continue the previous narration without recapping. The continuity field fixes the facts across chapters. Use the same names, items, assignments and wording throughout. Respect missing or uncertain information. Write complete flowing sentences. Never fill time with a sequence of short motivational fragments. Quote the relevant source words early enough for the listener to work out the answer. Never switch examples. Develop the current section only. Do not ask the audience to do a final exercise or announce the conclusion before the last chapter. A viewer must hear the complete source before being asked to inspect it. Preserve every assigned name, date, exact title, mechanism and technical distinction. Demonstrate the example aloud. In a demonstration, give the exact text to use in double quotes, short enough to display in one shot (under 130 characters). Choose one definite outcome instead of listing possible variants. Explain the specific decision behind each step. When showing a correction, identify the exact change. Never turn unknown facts into confident assignments. Omit slogans, exaggerated benefits, repeated warnings and unsolicited requests to post or share. Avoid relying on information absent from the example. Never substitute hype for a causal explanation. Do not cover the other sections, greet or sign off. No grand claims, filler, lists of alternatives, directions or production terms.""",
+            f"""Write ONE continuous passage of about {goal} words total. Return exactly {{"narration":"one cohesive spoken passage"}}. You are teaching one curious listener. Write for the ear using conversational language, clear explanations and concrete examples. Make the listener try something in their head. Mix short sentences with longer ones that connect ideas, and use contractions. Never pad length by repeating words. Continue the previous narration without recapping. The continuity field fixes the facts across chapters. Use the same names, items, assignments and wording throughout. Respect missing or uncertain information. Write complete flowing sentences. Never fill time with a sequence of short motivational fragments. Quote the relevant source words early enough for the listener to work out the answer. Never switch examples. Develop only the current section. Treat continuity as a reference, never a list of points to retell. Never read aloud any long passage that the audience has already heard. The preceding context is for a smooth transition only. Do not ask the audience to do a final exercise or announce the conclusion before the last chapter. A viewer must hear the complete source before being asked to inspect it. Preserve every assigned name, date, exact title, mechanism and technical distinction. Demonstrate the example aloud. In a demonstration, give the exact text to use in double quotes, short enough to display in one shot (under 130 characters). Choose one definite outcome instead of listing possible variants. Explain the specific decision behind each step. When showing a correction, identify the exact change. Never turn unknown facts into confident assignments. Omit slogans, exaggerated benefits, repeated warnings and unsolicited requests to post or share. Avoid relying on information absent from the example. Never substitute hype for a causal explanation. Do not cover the other sections, greet or sign off. No grand claims, filler, lists of alternatives, directions or production terms.""",
             {
                 "language": language,
                 "chapter_number": i + 1,
-                "plan": sections if not outline else [],
+                "chapters_total": len(sections),
                 "continuity": treatment.continuity,
-                "preceding": " ".join([info["opening"], *paragraphs])[-4200:],
+                "preceding": " ".join([info["opening"], *paragraphs])[-850:],
                 "current": topic,
                 "total_words": goal,
             },
