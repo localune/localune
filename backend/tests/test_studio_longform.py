@@ -386,3 +386,29 @@ def test_output_limit_retries_only_the_current_stage_within_the_same_budget():
     for data in messages_seen[2:]:
         assert data["requirements"] == "Ray through glass"
         assert "compact JSON" in data["correction"] and "previous_attempt" not in data
+
+
+def test_remove_exact_repeated_bridge_without_erasing_short_shot_or_distinct_claim():
+    from app.studio_longform import join_narration_cuts
+
+    example = ["Look at the exit. Notice the change.", "Notice the change. Now try turning the prism."]
+    assert join_narration_cuts(example) == [example[0], "Now try turning the prism."]
+    for continuation in ("Notice the change.", "Notice a change. Now compare.", "Does it change?"):
+        assert join_narration_cuts([example[0], continuation]) == [example[0], continuation]
+
+
+@pytest.mark.parametrize(
+    "quote", ['"Separate the red and green beams."', "“Separate the red and green beams.”"]
+)
+def test_exact_spoken_example_replaces_description_on_same_card(quote):
+    from app.studio_longform import page
+
+    design = {"title": "Instructions", "body": "Try these instructions."}
+    card = page(design, "graphics", f"Here is the instruction: {quote}", 1)
+    assert card.body == quote
+    for line in (
+        'Two terms: "red" and "green".',
+        'Start "here", then "separate the red and green beams".',
+        'A long fragment "' + "example " * 22 + '"',
+    ):
+        assert page(design, "graphics", line, 1).body == design["body"]

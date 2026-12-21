@@ -201,6 +201,24 @@ earlier passages. No new examples, greetings, sign-offs, unsupported claims or d
     )
 
 
+def join_narration_cuts(paragraphs):
+    """Remove a copied transition only at a cut between two generated passages."""
+    result = []
+    for line in paragraphs:
+        if result:
+            previous = re.split(r"(?<=[.!?])\s+", result[-1])
+            current = re.split(r"(?<=[.!?])\s+", line)
+            shared = previous[-1]
+            if (
+                len(current) > 1
+                and spoken_word_count([shared]) >= 3
+                and shared.casefold() == current[0].casefold()
+            ):
+                line = " ".join(current[1:])
+        result.append(line)
+    return result
+
+
 def validate_script(text, slots, target, *, strict, draft=False):
     raw = json.loads(text)
     if isinstance(raw, dict) and isinstance(raw.get("paragraphs"), dict):
@@ -224,6 +242,7 @@ def validate_script(text, slots, target, *, strict, draft=False):
         raise ValueError(
             f"Got {len(script.paragraphs)} paragraphs. Supply exactly {len(slots)} between the two addresses."
         )
+    script.paragraphs = join_narration_cuts(script.paragraphs)
     count = spoken_word_count([script.opening, *script.paragraphs, script.closing])
     if not draft and not (0.94 if strict else 0.84) * target <= count <= (1.06 if strict else 1.16) * target:
         raise ValueError(
@@ -254,6 +273,16 @@ def page(text, kind, line, index):
     if kind == "graphics":
         # Art direction has no authority to invent measurements or formulas.
         # Compare whole numeric tokens (including decimal parts and units).
+        # A self-contained spoken example is more useful on screen than a
+        # paraphrase. Never clip a quote or copy material from a different shot.
+        parts = re.split(r'(["“„”])', line)
+        if (
+            len(parts) == 5
+            and parts[1] + parts[3] in ('""', "“”", "„”", "„“")
+            and len(parts[2]) <= 138
+            and spoken_word_count([parts[2]]) >= 4
+        ):
+            design.body = "".join(parts[1:4])
         copy = f"{design.title} {design.body}"
         tokens = r"\d+(?:[.,]\d+)?(?:\s*[%‰]|[a-zA-Z]+)?|[=×÷∝≈±<>∑∫∂ΔΣ]"
         if set(re.findall(tokens, copy)) - set(re.findall(tokens, line)):
@@ -403,7 +432,7 @@ async def draft_sections(request, treatment, slots, targets, language, target, *
 
     size = (len(slots) + 4) // 5
     info = await request(
-        f"""Plan the arc of one continuous spoken story. Match each requested chapter to one summary with its factual details. Cover every requested concept, in chronological order. Return only title, opening (exact greeting and a question, about twelve words), closing (short, verbatim sign-off to be spoken directly to the listener), and sections (an array of exactly {size} short chapter summaries, no duplication). Keep the brief's chronology and scope. Include every necessary factual anchor and exact phrase in its own chapter summary. Use continuity as the single reference throughout. Start with concrete details, not a long introduction. For a worked example, show the raw input in the first section, track the same items through every transformation and preserve the exact before and after values. Do not invent a second scenario. When a demonstration is requested, include the actual inputs, the exact output, and a way to check it. Assign each step to a specific section. Never promise a result that cannot be observed from the supplied information. Only the opening may greet listeners. Only the closing may invite them back.""",
+        f"""Plan the arc of one continuous spoken story. Match each requested chapter to one summary with its factual details. Cover every requested concept, in chronological order. Return only title, opening (exact greeting and a question, about twelve words), closing (short, verbatim sign-off to be spoken directly to the listener), and sections (an array of exactly {size} short chapter summaries, no duplication). Keep the brief's chronology and scope. Include every necessary factual anchor and exact phrase in its own chapter summary. Use continuity as the single reference throughout. Start with concrete details, not a long introduction. For a worked example, show the raw input in the first section, track the same items through every transformation and preserve the exact before and after values. Do not invent a second scenario. When a demonstration is requested, include the actual inputs, the exact output, and a way to check it. Assign each step to a specific section. Spend most of the time on the decisions and their consequences. For a practical lesson, include a real choice for the viewer to make, then resolve it with evidence. Reserve only the last few sentences for a requested challenge. Never promise a result that cannot be observed from the supplied information. Only the opening may greet listeners. Only the closing may invite them back.""",
         {"language": language, "requirements": treatment.story, "continuity": treatment.continuity},
         plan,
     )
@@ -438,7 +467,7 @@ async def draft_sections(request, treatment, slots, targets, language, target, *
 
         paragraphs.extend(
             await request(
-                f"""Write ONE continuous passage of about {goal} words total. Return exactly {{"narration":"one cohesive spoken passage"}}. You are teaching one curious listener. Write for the ear using conversational language, clear explanations and concrete examples. Make the listener try something in their head. Mix short sentences with longer ones that connect ideas, and use contractions. Never pad length by repeating words. Continue the previous narration without recapping. The continuity field fixes the facts across chapters. Use the same names, items, assignments and wording throughout. Respect missing or uncertain information. Quote the relevant source words early enough for the listener to work out the answer. Never switch examples. Develop the current section only. Preserve every assigned name, date, exact title, mechanism and technical distinction. Demonstrate the example aloud. When showing a correction, quote both versions and identify what changed. Avoid relying on information absent from the example. Never substitute hype for a causal explanation. Do not cover the other sections, greet or sign off. No grand claims, filler, lists of alternatives, directions or production terms.""",
+                f"""Write ONE continuous passage of about {goal} words total. Return exactly {{"narration":"one cohesive spoken passage"}}. You are teaching one curious listener. Write for the ear using conversational language, clear explanations and concrete examples. Make the listener try something in their head. Mix short sentences with longer ones that connect ideas, and use contractions. Never pad length by repeating words. Continue the previous narration without recapping. The continuity field fixes the facts across chapters. Use the same names, items, assignments and wording throughout. Respect missing or uncertain information. Quote the relevant source words early enough for the listener to work out the answer. Never switch examples. Develop the current section only. Preserve every assigned name, date, exact title, mechanism and technical distinction. Demonstrate the example aloud. In a demonstration, give the exact text to use in double quotes, short enough to display in one shot (under 130 characters). Choose one definite outcome instead of listing possible variants. Explain the specific decision behind each step. When showing a correction, identify the exact change. Never turn unknown facts into confident assignments. Omit slogans, exaggerated benefits, repeated warnings and unsolicited requests to post or share. Avoid relying on information absent from the example. Never substitute hype for a causal explanation. Do not cover the other sections, greet or sign off. No grand claims, filler, lists of alternatives, directions or production terms.""",
                 {
                     "language": language,
                     "chapter_number": i + 1,
@@ -560,7 +589,7 @@ async def generate(frozen, ask, progress):
             raise
 
     script = await request(
-        """You are a meticulous subject expert and spoken-word editor. Return a JSON object mapping only paragraph numbers needing changes to complete replacement strings. Return {} if none. The listener is new to the subject. Correct factual errors, exaggerated time or scale claims, vague generalizations and imprecise causal explanations. Check the arc of the entire piece. Compare every step of the worked example against continuity. Keep the same source, subjects, exact values and outcome. Check both neighbors of every changed passage. Do not complete a quotation if the next passage already continues it. Ensure the continuity of the argument, reconnect incomplete references, restore missing factual anchors from the requirements, and remove redundant claims. Remove premature endings, repeated material and restarts. Check whether every requested demonstration actually occurs. Replace descriptions of examples with their actual words. Reject deductions that require evidence the listener did not provide. Prefer grounded, lively demonstrations over promotion or conclusions about the field. Turn passive descriptions into a vivid challenge and a concrete payoff. Avoid filler, grand claims, technical notation and awkward phrases. Make examples idiomatic. Aim for target_words including opening and closing. Trim excess filler first. Keep each paragraph close to its original length, preserving spoken language and every factual anchor in the brief. No other keys, new dates, statistics, scenes or commentary.""",
+        """You are a meticulous subject expert and spoken-word editor. Return a JSON object mapping only paragraph numbers needing changes to complete replacement strings. Return {} if none. The listener is new to the subject. Correct factual errors, exaggerated time or scale claims, vague generalizations and imprecise causal explanations. Replace generic encouragement with useful detail. Keep short quotes self-contained in one passage. Remove alternative versions of the same example and avoid revealing the answer before the question. Check the arc of the entire piece. Compare every step of the worked example against continuity. Keep the same source, subjects, exact values and outcome. Check both neighbors of every changed passage. Do not complete a quotation if the next passage already continues it. Ensure the continuity of the argument, reconnect incomplete references, restore missing factual anchors from the requirements, and remove redundant claims. Remove premature endings, repeated material and restarts. Check whether every requested demonstration actually occurs. Replace descriptions of examples with their actual words. Reject deductions that require evidence the listener did not provide. Prefer grounded, lively demonstrations over promotion or conclusions about the field. Turn passive descriptions into a vivid challenge and a concrete payoff. Avoid filler, grand claims, technical notation and awkward phrases. Make examples idiomatic. Aim for target_words including opening and closing. Trim excess filler first. Keep each paragraph close to its original length, preserving spoken language and every factual anchor in the brief. No other keys, new dates, statistics, scenes or commentary.""",
         {
             "requirements": outline or treatment.story,
             "target_words": target,
@@ -588,7 +617,7 @@ async def generate(frozen, ask, progress):
         shots.extend(
             await request(
                 """Create a different editorial visual for each spoken passage. Return a JSON object with the exact numbered keys in the batch, each value a JSON object with only the following fields. Never include narration.
-For graphics supply title (a short display title, under 38 characters), body (a single insight, contrast or illustrative phrase, under 70 characters) and optionally illustration (processor, waveform, conversation, layers, orbit, branch). Vary the illustrations. Use only facts in the corresponding spoken passage. Never add numbers, statistics, equations, formulas, ratios, invented comparisons, scores, units, arrows or symbols. Preserve a date only when explicitly stated in that passage. Prefer plain words and useful visual contrasts to labels. Use the spoken language for the display copy. Where the narrator names a specific book, work or paper, show its exact title. For a worked example display the actual excerpt or changed value from the passage, preserving spelling and meaning from continuity. Otherwise avoid repeating spoken sentences verbatim.
+For graphics supply title (a short display title, under 38 characters), body (a single insight or contrast, under 70 characters unless quoting an excerpt) and optionally illustration (processor, waveform, conversation, layers, orbit, branch). Vary the illustrations. Use only facts in the corresponding spoken passage. Never add numbers, statistics, equations, formulas, ratios, invented comparisons, scores, units, arrows or symbols. Preserve a date only when explicitly stated in that passage. Prefer plain words and useful visual contrasts to labels. Use the spoken language for the display copy. Where the narrator names a specific book, work or paper, show its exact title. For a worked example display the actual excerpt or changed value from the passage verbatim (up to 130 characters). Never paraphrase a command or merely describe a demonstration. Make the title explain what the excerpt is. Otherwise avoid repeating spoken sentences verbatim.
 For image or video supply visual_brief (English description of an original photoreal moment illustrating the spoken idea. Realistic material, light, framing, one clear action. Respect the shared visual treatment. Prefer objects and details of the actual task over unconnected people or literal depictions of metaphors. No text, letters, screens, logos or presenter. No identifiable public figures. Keep the focal subject centered).""",
                 {
                     "look": treatment.look,
