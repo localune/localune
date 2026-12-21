@@ -402,40 +402,28 @@ async def expand_short_script(script, slots, target, request, *, continuity=""):
     )
 
 
-def condense(sentences, topic, goal):
-    """Select complete sentences from a generated draft, keeping their original order.
+async def condense(passage, topic, goal, request):
+    """Shorten the whole explanation. Dropping isolated sentences can remove evidence."""
 
-    Favor the outline's factual anchors, new information, and connected
-    sentences. This operates before editorial review, never on supplied copy.
-    """
+    def read(payload, attempt):
+        data = json.loads(payload)
+        short = data.get("narration") if isinstance(data, dict) else None
+        if not isinstance(short, str):
+            raise ValueError("Provide the complete shorter narration")
+        check_cadence(short)
+        words = spoken_word_count([short])
+        if not (0.8 if attempt < 2 else 0.65) * goal <= words <= goal * (1.07 if not attempt else 1.14):
+            raise ValueError(f"Measured {words} words. Rewrite in about {goal} words.")
+        return short
 
-    def terms(text):
-        return {word for word in re.findall(r"\w+", text.casefold()) if len(word) >= 4 or word.isnumeric()}
-
-    anchors = terms(topic)
-    seen = set()
-    # (word count, preceding sentence retained) -> (score, sentence indices)
-    scores = {(0, False): (0, ())}
-    for i, line in enumerate(sentences):
-        words = terms(line)
-        cost = spoken_word_count([line])
-        if not cost:
-            continue
-        value = 4 * len(words & anchors - seen) + len(words - seen) + 0.1 * min(cost, 10)
-        value += int(i == 0) * 10 + int("?" in line) * 2
-        seen.update(words)
-        new = {}
-        for (total, keep), (score, ids) in scores.items():
-            skip = (total, False)
-            if skip not in new or new[skip][0] < score:
-                new[skip] = (score, ids)
-            if total + cost <= goal:
-                new[(total + cost, True)] = max(
-                    new.get((total + cost, True), (-1, ())), (score + value + int(keep) * 3, ids + (i,))
-                )
-        scores = new
-    _, indices = max(scores.values())
-    return [sentences[i] for i in indices]
+    return await request(
+        """Tighten this spoken passage in its original language to the requested word count.
+Return only {"narration":"complete shortened text"}. Compress each step, do not delete steps.
+Keep every linked item in order, intact quotations and all evidence needed for later conclusions.
+Cut filler, recaps and encouragement before shortening the explanation. Add no new facts.""",
+        {"passage": passage, "section": topic, "target_words": goal},
+        read,
+    )
 
 
 def numbered_outline(brief, count):
@@ -495,29 +483,27 @@ async def draft_sections(request, treatment, slots, targets, language, target, *
                 raise ValueError(
                     f"Measured {actual} words in total. Rewrite as one passage of {goal} words, each idea only once."
                 )
-            sentences = re.split(r"(?<=[.!?])\s+", passage.strip())
-            if actual > goal * 1.07:
-                sentences = condense(sentences, topic, goal)
-            section = align_passages(sentences, slots[i * 5 : (i + 1) * 5])
             if attempt < 2:  # The assembled draft gets a targeted repair pass.
-                check_repetition([*paragraphs, *section])
-            return section
+                check_repetition([*paragraphs, passage])
+            return passage
 
-        paragraphs.extend(
-            await request(
-                f"""Write ONE continuous passage of about {goal} words total. Return exactly {{"narration":"one cohesive spoken passage"}}. You are teaching one curious listener. Write for the ear using conversational language, clear explanations and concrete examples. Make the listener try something in their head. Mix short sentences with longer ones that connect ideas, and use contractions. Never pad length by repeating words. Continue the previous narration without recapping. The continuity field fixes the facts across chapters. Use the same names, items, assignments and wording throughout. Respect missing or uncertain information. Write complete flowing sentences. Never fill time with a sequence of short motivational fragments. Quote the relevant source words early enough for the listener to work out the answer. Never switch examples. Develop the current section only. Preserve every assigned name, date, exact title, mechanism and technical distinction. Demonstrate the example aloud. In a demonstration, give the exact text to use in double quotes, short enough to display in one shot (under 130 characters). Choose one definite outcome instead of listing possible variants. Explain the specific decision behind each step. When showing a correction, identify the exact change. Never turn unknown facts into confident assignments. Omit slogans, exaggerated benefits, repeated warnings and unsolicited requests to post or share. Avoid relying on information absent from the example. Never substitute hype for a causal explanation. Do not cover the other sections, greet or sign off. No grand claims, filler, lists of alternatives, directions or production terms.""",
-                {
-                    "language": language,
-                    "chapter_number": i + 1,
-                    "plan": sections if not outline else [],
-                    "continuity": treatment.continuity,
-                    "preceding": " ".join([info["opening"], *paragraphs])[-4200:],
-                    "current": topic,
-                    "total_words": goal,
-                },
-                parse,
-            )
+        passage = await request(
+            f"""Write ONE continuous passage of about {goal} words total. Return exactly {{"narration":"one cohesive spoken passage"}}. You are teaching one curious listener. Write for the ear using conversational language, clear explanations and concrete examples. Make the listener try something in their head. Mix short sentences with longer ones that connect ideas, and use contractions. Never pad length by repeating words. Continue the previous narration without recapping. The continuity field fixes the facts across chapters. Use the same names, items, assignments and wording throughout. Respect missing or uncertain information. Write complete flowing sentences. Never fill time with a sequence of short motivational fragments. Quote the relevant source words early enough for the listener to work out the answer. Never switch examples. Develop the current section only. Do not ask the audience to do a final exercise or announce the conclusion before the last chapter. A viewer must hear the complete source before being asked to inspect it. Preserve every assigned name, date, exact title, mechanism and technical distinction. Demonstrate the example aloud. In a demonstration, give the exact text to use in double quotes, short enough to display in one shot (under 130 characters). Choose one definite outcome instead of listing possible variants. Explain the specific decision behind each step. When showing a correction, identify the exact change. Never turn unknown facts into confident assignments. Omit slogans, exaggerated benefits, repeated warnings and unsolicited requests to post or share. Avoid relying on information absent from the example. Never substitute hype for a causal explanation. Do not cover the other sections, greet or sign off. No grand claims, filler, lists of alternatives, directions or production terms.""",
+            {
+                "language": language,
+                "chapter_number": i + 1,
+                "plan": sections if not outline else [],
+                "continuity": treatment.continuity,
+                "preceding": " ".join([info["opening"], *paragraphs])[-4200:],
+                "current": topic,
+                "total_words": goal,
+            },
+            parse,
         )
+        if spoken_word_count([passage]) > goal * 1.07:
+            passage = await condense(passage, topic, goal, request)
+        sentences = re.split(r"(?<=[.!?])\s+", passage.strip())
+        paragraphs.extend(align_passages(sentences, slots[i * 5 : (i + 1) * 5]))
     return validate_script(
         json.dumps({**info, "paragraphs": paragraphs}), slots, target, strict=False, draft=True
     )
@@ -562,6 +548,40 @@ Keep the reference under 1800 characters. No commentary.""",
     except CorrectionsExhausted:
         # The independent script editor still checks the final spoken claims.
         return treatment
+
+
+async def check_listener_copy(script, slots, target, request, requirements):
+    """The audience cannot see production notes. Audit only the words it will hear."""
+    lines = {str(i): line for i, line in enumerate(script.paragraphs, 1)}
+
+    def read(payload, attempt):
+        edits = json.loads(payload)
+        if not isinstance(edits, dict) or not set(edits) <= set(lines):
+            raise ValueError("Return only existing passage numbers mapped to replacement text")
+        if not edits:
+            return script
+        result = validate_script(
+            json.dumps({**script.model_dump(), "paragraphs": {**lines, **edits}}), slots, target, strict=False
+        )
+        check_repetition(result.paragraphs)
+        return result
+
+    return await request(
+        """Listen to the numbered transcript in order. Only these words reach the listener.
+Audit it against the original request. Output {} if it works. Otherwise output a JSON object
+mapping just the affected passage numbers to full replacement strings in the same language.
+Trace each conclusion to evidence actually heard earlier. Remove unsupported specifics.
+If earlier evidence is tentative or missing, keep the conclusion open. Never backfill the
+evidence to justify a guess. Check complete sequences, missing steps, quotes and who did what.
+Preserve an intentional error only when clearly corrected. Put the source before the question.
+If the ending starts twice, turn the earlier ending into a useful step of the demonstration.
+Keep just one final exercise. Use consistent conversational speech throughout.
+Keep replacements close to their original length. Keep short passages under twelve words.
+Do not repeat surrounding words, change
+the example, rewrite the opening or closing, or add any instructions to the production team.""",
+        {"request": requirements, "opening": script.opening, "transcript": lines, "closing": script.closing},
+        read,
+    )
 
 
 async def generate(frozen, ask, progress):
@@ -615,7 +635,7 @@ async def generate(frozen, ask, progress):
         else ""
     )
     treatment = await request(
-        """Separate what should be said from how to film it. Give one compact proposal in under 400 words total. Do not write the script yet. Return {"story":"detailed spoken content requirements including every factual anchor, question, name, exact quoted opening, ending and tone","continuity":"one compact reference for all chapters, up to 1800 characters","look":"art direction, visual treatment, palette, composition, on-screen requests","images":0,"videos":0}. Story is a writer's brief, with no staging, camera, cut, wardrobe, graphics, lighting, subtitle or production instructions. Preserve the requested chronology, timing, running example, meaning and accuracy constraints. For continuity capture the fixed facts of the story. When asked for a fictional demonstration, design it here, once. Keep it compact enough to show on screen. Every inference in the corrected example must be supported by quoted source words. Keep any deliberate error separate from established facts. Keep verbatim instructions below 120 characters if possible. Write out the actual short source text, the transformation, the resulting values, and any requested deliberate mistake and its precise correction with evidence from that same text. Never invent real sources or facts. Distribute the story over the entire runtime. Images and videos are integers counting standalone photographic inserts and moving inserts respectively. Exclude talking presenter, diagrams and animated graphics. Use the requested quantities; for unspecified quantities choose sparingly, usually one or two moving shots complemented by stills and animated explanations. Preserve explicit restrictions."""
+        """Separate what should be said from how to film it. Give one compact proposal in under 400 words total. Do not write the script yet. Return {"story":"detailed spoken content requirements including every factual anchor, question, name, exact quoted opening, ending and tone","continuity":"one compact reference for all chapters, up to 1800 characters","look":"art direction, visual treatment, palette, composition, on-screen requests","images":0,"videos":0}. Story is a writer's brief, with no staging, camera, cut, wardrobe, graphics, lighting, subtitle or production instructions. Preserve the requested chronology, timing, running example, meaning and accuracy constraints. For continuity capture the fixed facts of the story. When asked for a fictional demonstration, design it here, once. Use the smallest example that teaches the concept. Favor two linked items over a long list unless the brief requires more. Keep it compact enough to show on screen. Every inference in the corrected example must be supported by quoted source words. Keep any deliberate error separate from established facts. Keep verbatim instructions below 120 characters if possible. Write out the actual short source text, the transformation, the resulting values, and any requested deliberate mistake and its precise correction with evidence from that same text. Never invent real sources or facts. Distribute the story over the entire runtime. Images and videos are integers counting standalone photographic inserts and moving inserts respectively. Exclude talking presenter, diagrams and animated graphics. Use the requested quantities; for unspecified quantities choose sparingly, usually one or two moving shots complemented by stills and animated explanations. Preserve explicit restrictions."""
         + score_direction,
         brief,
         lambda text, _: schema.model_validate_json(text),
@@ -672,6 +692,7 @@ async def generate(frozen, ask, progress):
         },
         edit,
     )
+    script = await check_listener_copy(script, slots, target, request, brief.get("brief", ""))
     shots = [address(script.title, script.opening, "title")]
     await progress("script", 1, count + 2)
     excerpts = split_quotations(script.paragraphs)

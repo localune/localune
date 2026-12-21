@@ -26,6 +26,9 @@ def test_script_and_visual_passes_are_separate_and_timed(audio):
     async def ask(messages, **kw):
         data = json.loads(messages[1]["content"])
         calls.append(data)
+        if "transcript" in data:
+            assert "continuity" not in data and "look" not in data
+            return "{}"
         if len(calls) > 1:
             assert data["continuity"] == continuity
         if "original_brief" in data:
@@ -77,7 +80,7 @@ def test_script_and_visual_passes_are_separate_and_timed(audio):
     assert plan.scenes[2].narration == "Here is a replacement sentence for this example."
     assert plan.audio == audio
     assert plan.music_brief == ("Quiet piano" if audio == "voice_music" else "")
-    assert len(calls) == 20 and stages[-1] == ("design", 26, 27)
+    assert len(calls) == 21 and stages[-1] == ("design", 26, 27)
     assert plan.frames == 9000 and plan.scenes[13].duration_frames <= 120
     assert plan.scenes[0].layout == "title" and plan.scenes[-1].layout == "closing"
     assert plan.scenes[4].title == "Optical waves"
@@ -203,16 +206,45 @@ def test_segmented_recovery_only_writes_the_current_section():
     assert " ".join(script.paragraphs).split() == ("Incoming ray " * 5 + "Split beam " * 2).split()
 
 
-def test_condense_retains_whole_sentences_in_order_and_topic_anchor():
+def test_condense_rewrites_the_complete_sequence_instead_of_dropping_steps():
     from app.studio_longform import condense
 
-    lines = [
-        "Have you seen light?",
-        "The world is exciting.",
-        "A glass prism splits sunlight.",
-        "The world is exciting.",
-    ]
-    assert condense(lines, "A prism splits sunlight", 9) == [lines[0], lines[2]]
+    passage = "First turn the tap off. Second remove the old hose. Third fit a new hose."
+
+    async def request(direction, data, read):
+        assert data["passage"] == passage
+        with pytest.raises(ValueError, match="Measured"):
+            read('{"narration":"First and third."}', 0)
+        return read('{"narration":"Stop the water, remove the hose, fit its replacement."}', 1)
+
+    assert (
+        asyncio.run(condense(passage, "Repair", 9, request))
+        == "Stop the water, remove the hose, fit its replacement."
+    )
+
+
+def test_listener_check_uses_only_spoken_evidence_and_respects_video_budget():
+    from app.studio_longform import check_listener_copy
+
+    script = Script(
+        title="An experiment",
+        opening="Try this",
+        closing="Now you know",
+        paragraphs=["Do we know the temperature?", "Check the instrument.", "It was twenty degrees."],
+    )
+
+    async def request(direction, data, read):
+        assert set(data) == {"request", "transcript", "opening", "closing"}
+        with pytest.raises(ValueError, match="existing passage"):
+            read('{"9":"extra"}', 0)
+        with pytest.raises(ValueError, match="paragraph 2"):
+            read(json.dumps({"1": "Start", "2": "look " * 13, "3": "Finish"}), 1)
+        return read('{"3":"The reading is missing."}', 2)
+
+    result = asyncio.run(
+        check_listener_copy(script, ["graphics", "video", "graphics"], 18, request, "Experiment")
+    )
+    assert result.paragraphs == [*script.paragraphs[:2], "The reading is missing."]
 
 
 def test_detect_runaway_list_before_synthesis():
