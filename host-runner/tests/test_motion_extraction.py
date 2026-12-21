@@ -59,3 +59,19 @@ def test_retry_keeps_inputs_budget_and_does_not_publish_partial(tmp_path, monkey
         with pytest.raises(subprocess.CalledProcessError):
             renderer.render_video(*args)
     assert calls == ["2", "1"][: len(codes)]
+
+
+def test_ffmpeg_budget_is_packaged_in_both_image_paths():
+    import io
+    import tarfile
+
+    from ai_station_runner.motion_image import RESOURCE
+    from ai_station_runner.motion_prepare_plan import COMMANDS, source_archive
+
+    name = "opt/ai-station/ai_station_runner/motion_ffmpeg.sh"
+    with tarfile.open(fileobj=io.BytesIO(source_archive("runtime"))) as archive:
+        script = archive.extractfile(name).read()
+    assert b'exec /usr/bin/ffmpeg -cpucount 1 -filter_threads 1 -filter_complex_threads 1 "$@"' in script
+    mode = "chmod 0555 /" + name
+    assert mode in COMMANDS["runtime"][-1]
+    assert mode in (RESOURCE / "Dockerfile").read_text()

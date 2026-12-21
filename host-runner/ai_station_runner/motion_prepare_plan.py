@@ -27,6 +27,7 @@ COMMANDS = {
         "apt-get update && apt-get install -y --no-install-recommends chromium ffmpeg"
         " && rm -rf /var/lib/apt/lists/*"
         " && pip install --no-cache-dir pydantic==2.13.5 pillow==12.3.0"
+        " && chmod 0555 /opt/ai-station/ai_station_runner/motion_ffmpeg.sh"
         " && mkdir -p /opt/ai-station /work",
     ],
 }

@@ -121,7 +121,7 @@ def main():
         "HOME": "/tmp/home",
         "XDG_CACHE_HOME": "/tmp/cache",
         "HYPERFRAMES_BROWSER_PATH": "/usr/bin/chromium",
-        "HYPERFRAMES_FFMPEG_PATH": "/usr/local/bin/studio-ffmpeg",
+        "HYPERFRAMES_FFMPEG_PATH": str(Path(__file__).with_name("motion_ffmpeg.sh")),
         "HYPERFRAMES_FFPROBE_PATH": "/usr/bin/ffprobe",
         "HYPERFRAMES_NO_UPDATE_CHECK": "1",
         "CI": "1",

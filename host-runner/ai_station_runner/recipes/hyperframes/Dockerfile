@@ -9,11 +9,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends chromium ffmpeg
 RUN pip install --no-cache-dir pydantic==2.13.5 pillow==12.3.0
 COPY --from=sdk /usr/local/bin/node /usr/local/bin/node
 COPY --from=sdk /opt/sdk /opt/sdk
-# The SDK extracts several sources concurrently. Bound each child irrespective
-# of the CPU count visible through /proc inside the quota-limited container.
-RUN printf '%s\n' '#!/bin/sh' 'exec /usr/bin/ffmpeg -cpucount 1 -filter_threads 1 -filter_complex_threads 1 "$@"' > /usr/local/bin/studio-ffmpeg \
-    && chmod 0555 /usr/local/bin/studio-ffmpeg
 COPY code/ /opt/ai-station/ai_station_runner/
+RUN chmod 0555 /opt/ai-station/ai_station_runner/motion_ffmpeg.sh
 ARG AI_STATION_MOTION_RECIPE
 LABEL ai-station.motion.protocol="1" ai-station.motion.recipe="${AI_STATION_MOTION_RECIPE}"
 ENV PYTHONPATH=/opt/ai-station PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1

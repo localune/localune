@@ -13,6 +13,7 @@ FILES = (
     "motion_assets.py",
     "motion_codec.py",
     "motion_container.py",
+    "motion_ffmpeg.sh",
     "motion_contract.py",
     "motion_document.py",
     "motion_illustrations.py",
