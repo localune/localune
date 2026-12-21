@@ -581,3 +581,43 @@ def test_rejected_listener_edits_cannot_break_a_valid_cut_or_admit_a_duplicate()
     script.paragraphs[0] = quote
     with pytest.raises(ValueError, match="repeats passage"):
         reviewed()
+
+
+def test_tightening_preserves_the_video_window_and_does_not_change_other_chapters():
+    from app.studio_longform import tighten_script
+
+    script = Script(
+        title="Light",
+        opening="Watch closely",
+        closing="Now try",
+        paragraphs=["beam " * 12 for _ in range(5)] + ["angle " * 8 for _ in range(5)],
+    )
+
+    async def request(direction, data, read):
+        assert data["word_budget"] == 50 and data["previous"] == ""
+        with pytest.raises(ValueError, match="Measured"):
+            read(json.dumps({"narration": "beam " * 60}), 0)
+        return read(json.dumps({"narration": "beam " * 50}), 1)
+
+    result = asyncio.run(
+        tighten_script(script, ["graphics"] * 2 + ["video"] + ["graphics"] * 7, 94, request, "Sunlight")
+    )
+    assert result.paragraphs[5:] == script.paragraphs[5:]
+    assert len(result.paragraphs[2].split()) <= 12
+    assert len(" ".join(result.paragraphs).split()) == 90
+
+
+def test_chapter_overlap_recognizes_rearranged_short_phrases():
+    from app.studio_longform import chapter_overlap
+
+    phrases = [
+        "the light bends here",
+        "glass splits the beam",
+        "turn the crystal slowly",
+        "compare the new angles",
+        "try the other side",
+        "look at the wall",
+        "find the green light",
+    ]
+    assert chapter_overlap(phrases + list(reversed(phrases)), 7, 14)
+    assert not chapter_overlap(phrases + phrases[:1], 7, 8)

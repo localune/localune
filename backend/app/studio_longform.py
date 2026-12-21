@@ -564,6 +564,84 @@ Keep the reference under 1800 characters. No commentary.""",
         return treatment
 
 
+def chapter_overlap(lines, start, stop):
+    """Measure recurring phrases across chapters without requiring verbatim sentences."""
+
+    def phrases(passages):
+        words = re.findall(r"\w+", " ".join(passages).casefold())
+        return set(zip(words, words[1:], words[2:]))
+
+    current = phrases(lines[start:stop])
+    common = current & phrases(lines[:start])
+    return len(common) >= 14 and len(common) >= len(current) / 5
+
+
+async def tighten_script(script, slots, target, request, continuity):
+    """Spend the overrun on whole chapter rewrites before recording any audio."""
+
+    def size(cut):
+        return spoken_word_count([cut.opening, *cut.paragraphs, cut.closing])
+
+    chapters = []
+    for start in range(0, len(slots), 5):
+        stop = min(start + 5, len(slots))
+        count = spoken_word_count(script.paragraphs[start:stop])
+        chapters.append((chapter_overlap(script.paragraphs, start, stop), count, start, stop))
+
+    # Start with redundant chapters. A short insert must keep its visual window.
+    for repeated, count, start, stop in sorted(chapters, reverse=True):
+        excess = size(script) - target
+        if not repeated and excess <= target * 0.01:
+            break
+        if count < 30:
+            continue
+        budget = max(round(count * 0.72), count - max(0, excess))
+        original = script.paragraphs
+
+        def read(payload, attempt):
+            answer = json.loads(payload)
+            text = answer.get("narration") if isinstance(answer, dict) else None
+            if not isinstance(text, str):
+                raise ValueError("Supply the edited narration as one complete passage")
+            measured = spoken_word_count([text])
+            if (
+                not 0.86 * budget <= measured <= min(count, budget * 1.07)
+                or excess > target * 0.01
+                and measured >= count
+            ):
+                raise ValueError(f"Measured {measured} words. Aim for {budget}. Remove redundant commentary.")
+            section = align_passages(re.split(r"(?<=[.!?])\s+", text.strip()), slots[start:stop])
+            lines = [*original[:start], *section, *original[stop:]]
+            if repeated and chapter_overlap(lines, start, stop):
+                raise ValueError("Advance the lesson beyond what the previous sections already established.")
+            revised = validate_script(
+                json.dumps({**script.model_dump(), "paragraphs": lines}), slots, target, strict=False
+            )
+            check_repetition(revised.paragraphs)
+            return revised
+
+        try:
+            script = await request(
+                """Rewrite just the current chapter in the same spoken language. Return only
+{"narration":"one continuous passage"}. Match the given word budget. Preserve every named
+fact, exact instruction, source quotation and unique step. The previous and following passages
+are context only. Replace repeated explanations with a concrete decision the listener can make
+using the same example. Move the story forward. No new facts, second ending, recap or filler.""",
+                {
+                    "current_chapter": " ".join(original[start:stop]),
+                    "word_budget": budget,
+                    "previous": " ".join(original[:start])[-3200:],
+                    "following": " ".join(original[stop : stop + 2]),
+                    "continuity": continuity,
+                },
+                read,
+            )
+        except CorrectionsExhausted:
+            # Try another chapter instead of accepting an incomplete rewrite.
+            continue
+    return script
+
+
 async def check_listener_copy(script, slots, target, request, requirements):
     """The audience cannot see production notes. Audit only the words it will hear."""
     lines = {str(i): line for i, line in enumerate(script.paragraphs, 1)}
@@ -578,6 +656,10 @@ async def check_listener_copy(script, slots, target, request, requirements):
             json.dumps({**script.model_dump(), "paragraphs": {**lines, **edits}}), slots, target, strict=False
         )
         check_repetition(result.paragraphs)
+        if spoken_word_count(result.paragraphs) > max(
+            spoken_word_count(script.paragraphs), target - spoken_word_count([script.opening, script.closing])
+        ):
+            raise ValueError("Keep the recording within its existing word budget.")
         return result
 
     try:
@@ -717,6 +799,7 @@ async def generate(frozen, ask, progress):
         },
         edit,
     )
+    script = await tighten_script(script, slots, target, request, treatment.continuity)
     script = await check_listener_copy(script, slots, target, request, brief.get("brief", ""))
     shots = [address(script.title, script.opening, "title")]
     await progress("script", 1, count + 2)
