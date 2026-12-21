@@ -168,11 +168,24 @@ def check_repetition(passages):
         )
 
 
+def duplicated_closing(script):
+    closing = re.findall(r"\w+", script.closing.casefold())
+    if len(closing) < 4:
+        return set()
+    phrase = " " + " ".join(closing) + " "
+    return {
+        str(n)
+        for n, line in enumerate(script.paragraphs, 1)
+        if phrase in " " + " ".join(re.findall(r"\w+", line.casefold())) + " "
+    }
+
+
 async def repair_repetitions(script, slots, target, request, continuity):
     """Repair only later occurrences, including quotations that straddle two cuts."""
     affected = {
         str(i) for _, first, last, _ in repeated_spans(script.paragraphs) for i in range(first, last + 1)
     }
+    affected.update(duplicated_closing(script))
     if not affected:
         return script
     lines = {str(i): line for i, line in enumerate(script.paragraphs, 1)}
@@ -192,13 +205,18 @@ async def repair_repetitions(script, slots, target, request, continuity):
         return result
 
     return await request(
-        """The later passages listed in rewrite_words repeat earlier speech. Replace ONLY those keys.
+        """The passages listed in rewrite_words repeat earlier speech or the reserved closing. Replace ONLY those keys.
 Return one JSON object with the same keys as rewrite_words and a string of roughly the indicated
 word count per key. Read the neighboring lines as one continuous speech in the original language.
 Keep any unique content and the same facts. Instead of repeating a quotation, show what follows
 from it, why it matters or how the listener could check it. Do not copy any long phrase from the
 earlier passages. No new examples, greetings, sign-offs, unsupported claims or directions.""",
-        {"continuity": continuity, "paragraphs": lines, "rewrite_words": budgets},
+        {
+            "continuity": continuity,
+            "paragraphs": lines,
+            "rewrite_words": budgets,
+            "reserved_closing": script.closing,
+        },
         read,
     )
 
@@ -254,9 +272,10 @@ def validate_script(text, slots, target, *, strict, draft=False):
         if not spoken_word_count([line]):
             raise ValueError("Narrate both presenter shots")
     check_cadence(" ".join(script.paragraphs))
-    closing = " ".join(re.findall(r"\w+", script.closing.casefold()))
+    # Drafts go through scoped repetition repair before final validation.
+    early_closing = set() if draft else duplicated_closing(script)
     for n, (kind, line) in enumerate(zip(slots, script.paragraphs, strict=True), 1):
-        if len(closing.split()) >= 4 and closing in " ".join(re.findall(r"\w+", line.casefold())):
+        if str(n) in early_closing:
             raise ValueError(
                 f"Your ending already appears in passage {n}. Tell the story once. Reserve the payoff and farewell for the very end."
             )
@@ -398,7 +417,7 @@ async def expand_short_script(script, slots, target, request, *, continuity=""):
                 lines[i] = updated[str(i + 1)]
             actual += after - before
     return validate_script(
-        json.dumps({**script.model_dump(), "paragraphs": lines}), slots, target, strict=False
+        json.dumps({**script.model_dump(), "paragraphs": lines}), slots, target, strict=False, draft=True
     )
 
 

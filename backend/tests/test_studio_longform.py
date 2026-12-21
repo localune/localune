@@ -631,3 +631,34 @@ def test_runaway_draft_keeps_a_continuous_passage_outside_quotations():
     assert bounded_draft(original, 8) == original
     with pytest.raises(ValueError, match="complete sentences"):
         bounded_draft('Read "First turn. Then stop. ' + "still a quotation. " * 15, 8)
+
+
+def test_early_signoff_in_a_draft_is_repaired_before_validation():
+    from app.studio_longform import repair_repetitions
+
+    slots = ["graphics"] * 3
+    draft = validate_script(
+        json.dumps(
+            dict(
+                title="Optics",
+                opening="Watch closely",
+                closing="See you next time!",
+                paragraphs=["Here comes the light.", "See you next time.", "Where does it go?"],
+            )
+        ),
+        slots,
+        18,
+        strict=False,
+        draft=True,
+    )
+
+    async def request(direction, data, read):
+        assert data["rewrite_words"] == {"2": 4}
+        assert data["reserved_closing"] == draft.closing
+        with pytest.raises(ValueError, match="ending already appears"):
+            read('{"2":"See you next time."}', 0)
+        return read('{"2":"The ray turns here."}', 1)
+
+    result = asyncio.run(repair_repetitions(draft, slots, 18, request, "One ray"))
+    assert result.paragraphs[1] == "The ray turns here."
+    assert result.closing == draft.closing
