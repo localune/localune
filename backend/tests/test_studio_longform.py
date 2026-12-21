@@ -331,3 +331,31 @@ def test_repair_only_rewrites_later_occurrences_across_different_cuts():
     assert result.paragraphs[2].startswith("Now focus")
     assert result.paragraphs[4] == script.paragraphs[4]
     assert asyncio.run(repair_repetitions(result, slots, target, None, "Three lights")) is result
+
+
+@pytest.mark.parametrize("provider_error", [False, True])
+def test_longform_only_closes_retries_for_exhausted_model_corrections(provider_error):
+    from types import SimpleNamespace
+
+    from app.studio_longform import write_program
+
+    calls = []
+
+    async def consume(*args, **kwargs):
+        calls.append(args)
+        if provider_error:
+            raise ValueError("provider unavailable")
+        return "{}"
+
+    async def database(action):
+        return action()
+
+    frozen = dict(options=dict(duration_seconds=240, audio="voice"), narration_language="en")
+    run = SimpleNamespace(parameters={"frozen": frozen}, metadata_json={"kept": True})
+    with pytest.raises(ValueError, match="provider unavailable" if provider_error else "could not correct"):
+        asyncio.run(write_program(SimpleNamespace(consume=consume), None, run, database))
+    if provider_error:
+        assert len(calls) == 1 and run.metadata_json == {"kept": True}
+    else:
+        assert len(calls) == 3 and run.metadata_json == {"kept": True, "studio_planning_exhausted": True}
+        assert run.parameters["studio_last_proposal"] == "{}"

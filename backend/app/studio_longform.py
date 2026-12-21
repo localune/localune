@@ -12,6 +12,10 @@ from app.studio_schema import Illustration, Shot, Storyboard, spoken_word_count
 from app.studio_storyboard import fit_source_timing
 
 
+class CorrectionsExhausted(ValueError):
+    """The model failed all local attempts to correct one stage of the script."""
+
+
 class Treatment(Fields):
     story: str = Field(min_length=5, max_length=4500)
     continuity: str = Field(min_length=1, max_length=1800)
@@ -484,7 +488,7 @@ async def generate(frozen, ask, progress):
                 return parse(response, attempt)
             except ValueError as exc:
                 if attempt == 2:
-                    raise
+                    raise CorrectionsExhausted(str(exc)[:1000]) from exc
                 data = {**data, "correction": str(exc)[:480]}
                 if "total_words" not in data:
                     data["previous_attempt"] = response[:8000]
@@ -510,7 +514,12 @@ async def generate(frozen, ask, progress):
         request, treatment, slots, targets, brief["narration_language"], target, outline=outline
     )
     script = await expand_short_script(script, slots, target, request, continuity=treatment.continuity)
-    script = await repair_repetitions(script, slots, target, request, treatment.continuity)
+    try:
+        script = await repair_repetitions(script, slots, target, request, treatment.continuity)
+    except CorrectionsExhausted:
+        # The full editor can still redistribute material between adjacent slots.
+        # Neither the edited script nor its fallback may retain the duplication.
+        pass
     # The editor sees words only. Keep the same indexed beats, including
     # short windows for footage, and validate the entire corrected script.
     lines = {str(i + 1): line for i, line in enumerate(script.paragraphs)}
@@ -616,7 +625,15 @@ async def write_program(director, session, run, database):
 
     from app.studio_diagrams import illustrate
 
-    board = await generate(run.parameters["frozen"], ask, progress)
+    try:
+        board = await generate(run.parameters["frozen"], ask, progress)
+    except CorrectionsExhausted as exc:
+
+        def exhausted():
+            run.metadata_json = {**run.metadata_json, "studio_planning_exhausted": True}
+
+        await database(exhausted)
+        raise ValueError(f"The local model could not correct the long-form storyboard. {exc}") from exc
     board = await illustrate(board, ask, run.parameters["frozen"]["brief"])
 
     def record():
