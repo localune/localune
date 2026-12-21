@@ -359,3 +359,30 @@ def test_longform_only_closes_retries_for_exhausted_model_corrections(provider_e
     else:
         assert len(calls) == 3 and run.metadata_json == {"kept": True, "studio_planning_exhausted": True}
         assert run.parameters["studio_last_proposal"] == "{}"
+
+
+def test_output_limit_retries_only_the_current_stage_within_the_same_budget():
+    from app.local_provider import CompletionLimitReached
+    from app.studio_longform import CorrectionsExhausted
+
+    messages_seen = []
+
+    async def ask(messages, **kw):
+        data = json.loads(messages[1]["content"])
+        messages_seen.append(data)
+        if "requirements" in data:
+            raise CompletionLimitReached("interrupted")
+        return json.dumps(
+            dict(story="Ray through glass", continuity="One prism", look="Daylight", images=1, videos=1)
+        )
+
+    async def progress(*args):
+        pass
+
+    frozen = dict(options=dict(duration_seconds=270, audio="voice"), narration_language="en")
+    with pytest.raises(CorrectionsExhausted, match="output limit"):
+        asyncio.run(generate(frozen, ask, progress))
+    assert len(messages_seen) == 4
+    for data in messages_seen[2:]:
+        assert data["requirements"] == "Ray through glass"
+        assert "compact JSON" in data["correction"] and "previous_attempt" not in data

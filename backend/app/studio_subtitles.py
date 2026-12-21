@@ -17,6 +17,7 @@ from app.config import get_settings
 from app.db import utcnow
 from app.events import append_event
 from app.llama import prepare_consumer
+from app.local_provider import CompletionLimitReached
 from app.models import Artifact, Run
 from app.paths import artifact_relative, safe_join
 from app.permissions import require
@@ -156,8 +157,8 @@ class StudioSubtitles(StudioDirector):
                 {"role": "user", "content": json.dumps(group, ensure_ascii=False)},
             ]
             for attempt in range(2):
-                response = await self.consume(session, run, messages, database, max_tokens=4096)
                 try:
+                    response = await self.consume(session, run, messages, database, max_tokens=4096)
                     draft = read_translation(response, group)
                     if len(windows) > 12:
                         draft = await self.polish(
@@ -171,10 +172,12 @@ class StudioSubtitles(StudioDirector):
                         )
                     translated.extend(draft)
                     break
-                except ValueError:
+                except (ValueError, CompletionLimitReached):
                     if attempt:
                         raise
-                    messages[0]["content"] += " Include exactly these keys: " + ", ".join(group)
+                    messages[0]["content"] += " Return compact JSON with exactly these keys: " + ", ".join(
+                        group
+                    )
             await database(
                 lambda: append_event(
                     session,
@@ -207,12 +210,12 @@ Use accessible, idiomatic language. Fix grammar, terminology, mistranslations, a
                 ),
             },
         ]
-        response = await self.consume(session, run, review, database, max_tokens=3500)
         try:
+            response = await self.consume(session, run, review, database, max_tokens=3500)
             edits = json.loads(response)
             if isinstance(edits, dict) and set(edits) <= set(group):
                 return read_translation(json.dumps({**dict(zip(group, draft, strict=True)), **edits}), group)
-        except ValueError:
+        except (ValueError, CompletionLimitReached):
             pass
         return draft
 

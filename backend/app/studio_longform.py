@@ -7,6 +7,7 @@ from pydantic import Field
 
 from app.creative_sessions import Fields
 from app.events import append_event
+from app.local_provider import CompletionLimitReached
 from app.studio_narration_pcm import presenter_intervals
 from app.studio_schema import Illustration, Shot, Storyboard, spoken_word_count
 from app.studio_storyboard import fit_source_timing
@@ -477,13 +478,26 @@ async def generate(frozen, ask, progress):
 
     async def request(direction, data, parse):
         for attempt in range(3):
-            response = await ask(
-                [
-                    {"role": "system", "content": common + direction},
-                    {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
-                ],
-                max_tokens=4096,
-            )
+            try:
+                response = await ask(
+                    [
+                        {"role": "system", "content": common + direction},
+                        {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
+                    ],
+                    max_tokens=4096,
+                )
+            except CompletionLimitReached as exc:
+                if attempt == 2:
+                    raise CorrectionsExhausted(
+                        "The selected model repeatedly exceeded the script output limit."
+                    ) from exc
+                # Discard the partial response. Retain the brief and the current stage only.
+                data = {k: v for k, v in data.items() if k != "previous_attempt"}
+                data["correction"] = (
+                    "The last response exceeded the available tokens. Return only compact JSON. "
+                    "Keep all required keys, use concise fields and avoid restating the input."
+                )
+                continue
             try:
                 return parse(response, attempt)
             except ValueError as exc:
@@ -501,7 +515,7 @@ async def generate(frozen, ask, progress):
         else ""
     )
     treatment = await request(
-        """Separate what should be said from how to film it. Return {"story":"detailed spoken content requirements including every factual anchor, question, name, exact quoted opening, ending and tone","continuity":"one compact reference for all chapters, up to 1800 characters","look":"art direction, visual treatment, palette, composition, on-screen requests","images":0,"videos":0}. Story is a writer's brief, with no staging, camera, cut, wardrobe, graphics, lighting, subtitle or production instructions. Preserve the requested chronology, timing, running example, meaning and accuracy constraints. For continuity capture the fixed facts of the story. When asked for a fictional demonstration, design it here, once. Write out the actual short source text, the transformation, the resulting values, and any requested deliberate mistake and its precise correction with evidence from that same text. Never invent real sources or facts. Distribute the story over the entire runtime. Images and videos are integers counting standalone photographic inserts and moving inserts respectively. Exclude talking presenter, diagrams and animated graphics. Use the requested quantities; for unspecified quantities choose sparingly, usually one or two moving shots complemented by stills and animated explanations. Preserve explicit restrictions."""
+        """Separate what should be said from how to film it. Give one compact proposal in under 400 words total. Do not write the script yet. Return {"story":"detailed spoken content requirements including every factual anchor, question, name, exact quoted opening, ending and tone","continuity":"one compact reference for all chapters, up to 1800 characters","look":"art direction, visual treatment, palette, composition, on-screen requests","images":0,"videos":0}. Story is a writer's brief, with no staging, camera, cut, wardrobe, graphics, lighting, subtitle or production instructions. Preserve the requested chronology, timing, running example, meaning and accuracy constraints. For continuity capture the fixed facts of the story. When asked for a fictional demonstration, design it here, once. Write out the actual short source text, the transformation, the resulting values, and any requested deliberate mistake and its precise correction with evidence from that same text. Never invent real sources or facts. Distribute the story over the entire runtime. Images and videos are integers counting standalone photographic inserts and moving inserts respectively. Exclude talking presenter, diagrams and animated graphics. Use the requested quantities; for unspecified quantities choose sparingly, usually one or two moving shots complemented by stills and animated explanations. Preserve explicit restrictions."""
         + score_direction,
         brief,
         lambda text, _: schema.model_validate_json(text),
