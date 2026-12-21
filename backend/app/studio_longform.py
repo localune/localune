@@ -402,6 +402,32 @@ async def expand_short_script(script, slots, target, request, *, continuity=""):
     )
 
 
+def bounded_draft(passage, goal):
+    """Recover a continuous draft from a runaway generation before editorial review.
+
+    Use only an intact sentence boundary outside quotations. No sentence
+    selection inside an argument, and no edits to user copy or recorded media.
+    """
+    if spoken_word_count([passage]) <= 1.25 * goal:
+        return passage
+    choices = []
+    words = 0
+    for part in re.finditer(r"\S+", passage):
+        word = part[0]
+        words += int(any(c.isalnum() for c in word))
+        if words > goal * 1.08:
+            break
+        if words < goal * 0.72 or not word.rstrip("’”'\")").endswith((".", "?", "!")):
+            continue
+        prefix = passage[: part.end()]
+        if prefix.count('"') % 2 or prefix.count("“") + prefix.count("„") != prefix.count("”"):
+            continue
+        choices.append((abs(goal - words), prefix))
+    if not choices:
+        raise ValueError(f"Compose a draft of {goal} words with shorter, complete sentences")
+    return min(choices)[1]
+
+
 async def condense(passage, topic, goal, request):
     """Shorten the whole explanation. Dropping isolated sentences can remove evidence."""
 
@@ -426,6 +452,7 @@ async def condense(passage, topic, goal, request):
             """Tighten this spoken passage in its original language to the requested word count.
 Return only {"narration":"complete shortened text"}. Compress each step, do not delete steps.
 Keep every linked item in order, intact quotations and all evidence needed for later conclusions.
+Remove production notes, technical delivery requirements and commentary about the script.
 Cut filler, recaps and encouragement before shortening the explanation. Add no new facts.""",
             {"passage": passage, "section": topic, "target_words": goal},
             read,
@@ -433,7 +460,10 @@ Cut filler, recaps and encouragement before shortening the explanation. Add no n
     except CorrectionsExhausted:
         # A local word target is advisory. The complete script still has a hard
         # budget, and each visual window must fit before synthesis.
-        return best
+        try:
+            return bounded_draft(best, goal)
+        except ValueError as exc:
+            raise CorrectionsExhausted(str(exc)) from exc
 
 
 def numbered_outline(brief, count):
@@ -672,7 +702,8 @@ If earlier evidence is tentative or missing, keep the conclusion open. Never bac
 evidence to justify a guess. Check complete sequences, missing steps, quotes and who did what.
 Preserve an intentional error only when clearly corrected. Put the source before the question.
 If the ending starts twice, turn the earlier ending into a useful step of the demonstration.
-Keep just one final exercise. Use consistent conversational speech throughout.
+Keep just one final exercise. Remove production notes, descriptions of the brief, comments
+about compliance and delivery specifications. Use consistent conversational speech throughout.
 Keep replacements close to their original length. Keep short passages under twelve words.
 Do not repeat surrounding words, change
 the example, rewrite the opening or closing, or add any instructions to the production team.""",

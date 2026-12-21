@@ -621,3 +621,13 @@ def test_chapter_overlap_recognizes_rearranged_short_phrases():
     ]
     assert chapter_overlap(phrases + list(reversed(phrases)), 7, 14)
     assert not chapter_overlap(phrases + phrases[:1], 7, 8)
+
+
+def test_runaway_draft_keeps_a_continuous_passage_outside_quotations():
+    from app.studio_longform import bounded_draft
+
+    original = 'Try this now. Read "First turn. Then stop."'
+    assert bounded_draft(original + " Extra production notes." * 15, 8) == original
+    assert bounded_draft(original, 8) == original
+    with pytest.raises(ValueError, match="complete sentences"):
+        bounded_draft('Read "First turn. Then stop. ' + "still a quotation. " * 15, 8)
