@@ -701,3 +701,16 @@ def test_runaway_cadence_is_checked_on_the_retained_chapter_only():
     assert chapter_candidate(source + " " + runaway, 9) == source
     with pytest.raises(ValueError, match="connected natural prose"):
         chapter_candidate(runaway, 9)
+
+
+def test_presenter_opening_is_not_spoken_again_on_the_first_card():
+    opening = "What happens when the light reaches the surface?"
+    source = dict(
+        title="Optics",
+        opening=opening,
+        paragraphs=[opening + " Follow this ray.", "The surface is smooth.", "The beam changes direction."],
+        closing="Try it.",
+    )
+    script = validate_script(json.dumps(source), ["graphics"] * 3, 21, strict=True)
+    assert script.opening == opening
+    assert script.paragraphs == ["Follow this ray.", *source["paragraphs"][1:]]

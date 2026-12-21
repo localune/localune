@@ -293,7 +293,9 @@ def validate_script(text, slots, target, *, strict, draft=False):
         raise ValueError(
             f"Got {len(script.paragraphs)} paragraphs. Supply exactly {len(slots)} between the two addresses."
         )
-    script.paragraphs = join_narration_cuts(script.paragraphs)
+    # The presenter and first card are adjacent in the soundtrack even though
+    # their text lives in separate storyboard fields.
+    script.paragraphs = join_narration_cuts([script.opening, *script.paragraphs])[1:]
     count = spoken_word_count([script.opening, *script.paragraphs, script.closing])
     if not draft and not (0.94 if strict else 0.84) * target <= count <= (1.06 if strict else 1.16) * target:
         raise ValueError(
