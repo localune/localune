@@ -17,9 +17,9 @@ export default function LibraryActions({
   const [action, setAction] = useState<"edit" | "trash" | null>(null);
   const [title, setTitle] = useState("");
   const currentRole =
-    artifact.metadata.library_role === "final" ||
-    artifact.metadata.library_role === "working"
-      ? artifact.metadata.library_role
+    artifact.metadata?.library_role === "final" ||
+    artifact.metadata?.library_role === "working"
+      ? artifact.metadata?.library_role
       : "standard";
   const [role, setRole] = useState("standard");
   const [notes, setNotes] = useState("");
@@ -181,7 +181,7 @@ export default function LibraryActions({
                   {role === "final" &&
                     role !== currentRole &&
                     artifact.type === "video" &&
-                    artifact.metadata.studio_material_id != null && (
+                    artifact.metadata?.studio_material_id != null && (
                       <small>
                         For a film made in chat, saving as final moves its
                         unedited production files to Working files. You can move
