@@ -204,21 +204,52 @@ async def repair_repetitions(script, slots, target, request, continuity):
         check_repetition(result.paragraphs)
         return result
 
-    return await request(
-        """The passages listed in rewrite_words repeat earlier speech or the reserved closing. Replace ONLY those keys.
+    try:
+        return await request(
+            """The passages listed in rewrite_words repeat earlier speech or the reserved closing. Replace ONLY those keys.
 Return one JSON object with the same keys as rewrite_words and a string of roughly the indicated
 word count per key. Read the neighboring lines as one continuous speech in the original language.
 Keep any unique content and the same facts. Instead of repeating a quotation, show what follows
 from it, why it matters or how the listener could check it. Do not copy any long phrase from the
 earlier passages. No new examples, greetings, sign-offs, unsupported claims or directions.""",
-        {
-            "continuity": continuity,
-            "paragraphs": lines,
-            "rewrite_words": budgets,
-            "reserved_closing": script.closing,
-        },
-        read,
-    )
+            {
+                "continuity": continuity,
+                "paragraphs": lines,
+                "rewrite_words": budgets,
+                "reserved_closing": script.closing,
+            },
+            read,
+        )
+    except CorrectionsExhausted:
+        # Some editors respond with a synopsis numbered from 1. Isolate the
+        # duplicated speech and use prose, so they cannot overwrite earlier beats.
+        indices = sorted(int(k) - 1 for k in affected)
+        start, stop = indices[0], indices[-1] + 1
+        if stop - start > 5 or stop - start != len(indices):
+            raise
+
+        def prose(payload, attempt):
+            data = json.loads(payload)
+            passage = data.get("narration") if isinstance(data, dict) else None
+            if not isinstance(passage, str):
+                raise ValueError("Provide only the replacement narration")
+            parts = align_passages(re.split(r"(?<=[.!?])\s+", passage.strip()), slots[start:stop])
+            return read(json.dumps({str(start + i + 1): part for i, part in enumerate(parts)}), attempt)
+
+        return await request(
+            """The audience has already heard this excerpt. Replace it with one new passage
+of about the requested length. Explain how to interpret it instead of reading it aloud again.
+Continue naturally from the previous sentence and lead into the following one. Keep unique
+facts and the original language. Do not summarize the whole story, greet or sign off.
+Return only {"narration":"replacement passage"}.""",
+            {
+                "excerpt": " ".join(script.paragraphs[start:stop]),
+                "word_budget": sum(budgets.values()),
+                "preceding": script.paragraphs[start - 1] if start else script.opening,
+                "following": script.paragraphs[stop] if stop < len(slots) else script.closing,
+            },
+            prose,
+        )
 
 
 def join_narration_cuts(paragraphs):

@@ -662,3 +662,32 @@ def test_early_signoff_in_a_draft_is_repaired_before_validation():
     result = asyncio.run(repair_repetitions(draft, slots, 18, request, "One ray"))
     assert result.paragraphs[1] == "The ray turns here."
     assert result.closing == draft.closing
+
+
+def test_repeat_repair_can_retry_as_prose_without_exposing_other_paragraphs():
+    from app.studio_longform import CorrectionsExhausted, repair_repetitions
+
+    phrase = "Notice the first ray as it travels through the glass and into the air."
+    script = Script(
+        title="Light",
+        opening="Watch closely",
+        closing="Now try",
+        paragraphs=[phrase, "What happened?", phrase, "Try another prism."],
+    )
+
+    async def request(direction, data, read):
+        if "paragraphs" in data:
+            raise CorrectionsExhausted("Incorrect numbering")
+        assert "continuity" not in data and data["excerpt"] == phrase
+        assert data["preceding"] == "What happened?"
+        return read(
+            json.dumps(
+                {"narration": "Compare the two directions of travel on either side of the glass boundary."}
+            ),
+            0,
+        )
+
+    result = asyncio.run(repair_repetitions(script, ["graphics"] * 4, 37, request, "Sunlight"))
+    assert result.paragraphs[:2] == script.paragraphs[:2]
+    assert result.paragraphs[2].startswith("Compare")
+    assert result.paragraphs[3:] == script.paragraphs[3:]
