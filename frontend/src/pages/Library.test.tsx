@@ -520,3 +520,47 @@ it("opens on media while All and Files still expose technical artifacts", async 
     expect(fetch.mock.calls.some(([p]) => p.includes("kind=&"))).toBe(true),
   );
 });
+
+it("shows clip lengths from metadata, frames and older recordings and filters finals", async () => {
+  const fetch = vi.fn(async (path: string) => ({
+    ok: true,
+    json: async () =>
+      path.includes("artifacts?")
+        ? [
+            {
+              ...original,
+              id: "video",
+              type: "video",
+              metadata: { frames: 9000, fps: 30, library_role: "final" },
+            },
+            {
+              ...original,
+              id: "song",
+              type: "audio",
+              metadata: { duration_seconds: 3661.2 },
+            },
+            { ...original, id: "old", type: "audio", metadata: {} },
+          ]
+        : [],
+  }));
+  vi.stubGlobal("fetch", fetch);
+  mount("/library");
+  expect(await screen.findByText("5:00")).toBeTruthy();
+  expect(screen.getByText("1:01:01")).toBeTruthy();
+  const audio = document.querySelector("audio")!;
+  Object.defineProperty(audio, "duration", { value: 12.9 });
+  fireEvent.loadedMetadata(audio);
+  expect(screen.getByText("0:13")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Final" }));
+  await waitFor(() =>
+    expect(fetch.mock.calls.some(([path]) => path.includes("view=final"))).toBe(
+      true,
+    ),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Working files" }));
+  await waitFor(() =>
+    expect(
+      fetch.mock.calls.some(([path]) => path.includes("view=working")),
+    ).toBe(true),
+  );
+});

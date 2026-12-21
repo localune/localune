@@ -16,6 +16,12 @@ export default function LibraryActions({
 }) {
   const [action, setAction] = useState<"edit" | "trash" | null>(null);
   const [title, setTitle] = useState("");
+  const currentRole =
+    artifact.metadata.library_role === "final" ||
+    artifact.metadata.library_role === "working"
+      ? artifact.metadata.library_role
+      : "standard";
+  const [role, setRole] = useState("standard");
   const [notes, setNotes] = useState("");
   const [version, setVersion] = useState<string | null>(null);
   const cache = useQueryClient();
@@ -40,6 +46,9 @@ export default function LibraryActions({
           body: JSON.stringify({
             expected_updated_at: expected,
             ...(operation === "edit" ? { title, notes } : {}),
+            ...(operation === "edit" && role !== currentRole
+              ? { library_role: role }
+              : {}),
           }),
         },
       ),
@@ -61,6 +70,7 @@ export default function LibraryActions({
     mutation.reset();
     setVersion(artifact.library_updated_at ?? null);
     setTitle((artifact.title || artifact.original_filename).slice(0, 200));
+    setRole(currentRole);
     setNotes(artifact.notes ?? "");
     setAction(next);
   }
@@ -155,6 +165,29 @@ export default function LibraryActions({
                       placeholder={artifact.original_filename}
                     />
                   </label>
+                  {!artifact.trashed_at && (
+                    <label>
+                      Collection
+                      <select
+                        value={role}
+                        onChange={(event) => setRole(event.target.value)}
+                      >
+                        <option value="standard">Library</option>
+                        <option value="final">Final</option>
+                        <option value="working">Working files</option>
+                      </select>
+                    </label>
+                  )}
+                  {role === "final" &&
+                    role !== currentRole &&
+                    artifact.type === "video" &&
+                    artifact.metadata.studio_material_id != null && (
+                      <small>
+                        For a film made in chat, saving as final moves its
+                        unedited production files to Working files. You can move
+                        them back individually.
+                      </small>
+                    )}
                   <label>
                     Notes
                     <textarea

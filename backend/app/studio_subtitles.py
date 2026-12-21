@@ -317,6 +317,8 @@ Use accessible, idiomatic language. Fix grammar, terminology, mistranslations, a
                 },
                 parent_artifact_ids=[source.id, *links.values()],
             )
+            title = source.title or source.original_filename
+            video.title = f"{title[:175]} · {lang.upper()} subtitles"
             run.summary = f"Added {count} subtitles ({lang}) without encoding audio or video"
             transition(
                 session,

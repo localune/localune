@@ -9,6 +9,16 @@ pages as you scroll, with a Load more / retry button as a fallback. Compatibilit
 checks still restrict which inputs each operation can use. Image cards are large
 enough to inspect, with whole-image previews rather than cropped 36px icons.
 
+Use **Edit details → Collection → Final** to approve a named deliverable.
+The **Final** filter shows approved versions. **Library** includes those and
+ordinary files. Marking a chat film final also moves untouched outputs of that
+verified Studio production to **Working files**. Uploaded inputs, manually
+edited items and other productions stay in place. To bring a file back,
+choose **Library** in its edit dialog. The file stays on disk throughout.
+Its chat, run, timeline and subtitle downloads remain available.
+
+Audio and video cards show the duration. When stored timing is missing,
+the browser reads media metadata as the thumbnail approaches the viewport.
 Video and avatar cards show a still from the actual stored film, decoded locally
 by the browser only when the card approaches the viewport. They do not autoplay
 or play audio. Existing films need no migration, GPU job or re-generation. The

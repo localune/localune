@@ -335,7 +335,7 @@ def create_render(
             "project_snapshot": revision.project_snapshot,
             "options": revision.options,
             "prompt": revision.brief,
-            "material_title": row.title,
+            "material_title": (revision.storyboard.get("title") or row.title)[:160],
             "storyboard_revision_position": revision.position,
             "revision_sha256": digest(revision.storyboard),
             "request_sha256": fingerprint,

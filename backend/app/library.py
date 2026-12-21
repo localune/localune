@@ -62,7 +62,7 @@ def artifacts(
     offset: int = Query(0, ge=0),
     kind: str = Query("", max_length=40, pattern=r"^[a-z_]*$"),
     search: str = Query("", max_length=200),
-    view: Literal["active", "trash"] = "active",
+    view: Literal["active", "trash", "working", "final"] = "active",
     include_internal: bool = False,
 ):
     statement = select(Artifact)
@@ -83,6 +83,11 @@ def artifacts(
             Artifact.trashed_at.is_not(None) if view == "trash" else Artifact.trashed_at.is_(None)
         )
         statement = statement.where(Artifact.purged_at.is_(None))
+        role = func.coalesce(Artifact.metadata_json["library_role"].as_string(), "standard")
+        if view == "active":
+            statement = statement.where(role != "working")
+        elif view != "trash":
+            statement = statement.where(role == view)
     if not run_id and not include_internal:
         statement = statement.where(Artifact.metadata_json["internal_media"].as_boolean().is_not(True))
         statement = statement.where(Artifact.metadata_json["internal_data_output"].as_boolean().is_not(True))
@@ -127,8 +132,71 @@ class EditArtifact(Version):
     title: str = Field(max_length=200)
     notes: str = Field(default="", max_length=4000)
 
+    library_role: Literal["working", "final", "standard"] | None = None
 
-def mutate(session, artifact_id, expected, values, event):
+
+def organize_production(session: Session, output: Artifact):
+    """Only group products of a verified Studio tool call. Never follow input links."""
+    from app.studio_assistant import child_tasks, recorded_final_output, stage_runs
+
+    if output.artifact_type != "video" or not output.run_id:
+        return
+    wrapper = session.scalar(
+        select(Run).where(
+            Run.owner_id == output.owner_id,
+            Run.executor_type == "assistant_studio",
+            Run.status == "succeeded",
+            Run.metadata_json["controller_tool_result"]["artifact_id"].as_string() == output.id,
+        )
+    )
+    if wrapper is None:
+        return
+    try:
+        if recorded_final_output(session, wrapper) is not output:
+            raise ValueError("Unverified Studio export")
+        generated = [
+            run.id
+            for kind, primary in child_tasks(session, wrapper)
+            for run in stage_runs(session, kind, primary)
+            if run.status == "succeeded"
+        ]
+    except (ValueError, KeyError, TypeError) as exc:
+        raise HTTPException(409, "Studio history changed. No files have been moved.") from exc
+    rows = session.scalars(
+        select(Artifact)
+        .where(
+            Artifact.owner_id == output.owner_id,
+            Artifact.run_id.in_(generated),
+            Artifact.id != output.id,
+            Artifact.library_updated_at.is_(None),
+            Artifact.trashed_at.is_(None),
+            Artifact.purge_run_id.is_(None),
+            Artifact.purged_at.is_(None),
+        )
+        .order_by(Artifact.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    for item in rows:
+        meta = item.metadata_json
+        if (
+            item.notes
+            or meta.get("library_role")
+            or meta.get("internal_media")
+            or meta.get("internal_data_output")
+        ):
+            continue
+        item.metadata_json = {**meta, "library_role": "working"}
+        item.library_updated_at = utcnow()
+        append_event(
+            session,
+            item.run_id,
+            "artifact.library_updated",
+            {"artifact_id": item.id, "final_artifact_id": output.id},
+        )
+
+
+def mutate(session, artifact_id, expected, values, event, *, library_role=None):
     from app.data_access import private_for_update
 
     row = private_for_update(session, Artifact, str(artifact_id))
@@ -138,6 +206,17 @@ def mutate(session, artifact_id, expected, values, event):
         raise HTTPException(409, "This artifact is permanently deleted or deletion has already started")
     if row.library_updated_at != expected:
         raise HTTPException(409, "This artifact changed. Reload it before saving.")
+    if library_role is not None:
+        meta = dict(row.metadata_json)
+        if library_role == "final" and meta.get("library_role") != "final":
+            if row.trashed_at:
+                raise HTTPException(409, "Restore this artifact before marking it final")
+            organize_production(session, row)
+        if library_role == "standard":
+            meta.pop("library_role", None)
+        else:
+            meta["library_role"] = library_role
+        row.metadata_json = meta
     for key, value in values.items():
         setattr(row, key, value)
     row.library_updated_at = utcnow()
@@ -156,6 +235,7 @@ def edit(artifact_id: UUID, body: EditArtifact, session: DB):
         body.expected_updated_at,
         {"title": body.title.strip(), "notes": body.notes.strip()},
         "artifact.library_updated",
+        library_role=body.library_role,
     )
 
 
