@@ -136,7 +136,7 @@ def check_cadence(text):
         last = words[0]
 
 
-def check_repetition(passages):
+def repeated_spans(passages):
     """Check continuous speech, even when the editor moves a cut mid-sentence."""
     seen = {}
     tokens = []
@@ -150,10 +150,50 @@ def check_repetition(passages):
                 continue
             start = seen.setdefault(phrase, len(tokens))
             if len(tokens) - start >= 12:
-                raise ValueError(
-                    f"Passage {tokens[-12][1]} repeats passage {tokens[start - 12][1]} "
-                    f"({' '.join(phrase)}). Say this only once. Rewrite the repeated part."
-                )
+                yield tokens[start - 12][1], tokens[-12][1], index, " ".join(phrase)
+
+
+def check_repetition(passages):
+    for source, first, _, phrase in repeated_spans(passages):
+        raise ValueError(
+            f"Passage {first} repeats passage {source} ({phrase}). "
+            "Say this only once. Rewrite the repeated part."
+        )
+
+
+async def repair_repetitions(script, slots, target, request, continuity):
+    """Repair only later occurrences, including quotations that straddle two cuts."""
+    affected = {
+        str(i) for _, first, last, _ in repeated_spans(script.paragraphs) for i in range(first, last + 1)
+    }
+    if not affected:
+        return script
+    lines = {str(i): line for i, line in enumerate(script.paragraphs, 1)}
+    budgets = {
+        key: min(12 if slots[int(key) - 1] == "video" else 60, spoken_word_count([line]))
+        for key, line in lines.items()
+        if key in affected
+    }
+
+    def read(payload, attempt):
+        edits = json.loads(payload)
+        if not isinstance(edits, dict) or set(edits) != affected:
+            raise ValueError("Return exactly the replacement keys from rewrite_words")
+        revised = {**script.model_dump(), "paragraphs": {**lines, **edits}}
+        result = validate_script(json.dumps(revised), slots, target, strict=False)
+        check_repetition(result.paragraphs)
+        return result
+
+    return await request(
+        """The later passages listed in rewrite_words repeat earlier speech. Replace ONLY those keys.
+Return one JSON object with the same keys as rewrite_words and a string of roughly the indicated
+word count per key. Read the neighboring lines as one continuous speech in the original language.
+Keep any unique content and the same facts. Instead of repeating a quotation, show what follows
+from it, why it matters or how the listener could check it. Do not copy any long phrase from the
+earlier passages. No new examples, greetings, sign-offs, unsupported claims or directions.""",
+        {"continuity": continuity, "paragraphs": lines, "rewrite_words": budgets},
+        read,
+    )
 
 
 def validate_script(text, slots, target, *, strict, draft=False):
@@ -387,7 +427,7 @@ async def draft_sections(request, treatment, slots, targets, language, target, *
             if actual > goal * 1.07:
                 sentences = condense(sentences, topic, goal)
             section = align_passages(sentences, slots[i * 5 : (i + 1) * 5])
-            if attempt < 2:  # Give the full-script editor the last chance to repair a repeated quote.
+            if attempt < 2:  # The assembled draft gets a targeted repair pass.
                 check_repetition([*paragraphs, *section])
             return section
 
@@ -470,6 +510,7 @@ async def generate(frozen, ask, progress):
         request, treatment, slots, targets, brief["narration_language"], target, outline=outline
     )
     script = await expand_short_script(script, slots, target, request, continuity=treatment.continuity)
+    script = await repair_repetitions(script, slots, target, request, treatment.continuity)
     # The editor sees words only. Keep the same indexed beats, including
     # short windows for footage, and validate the entire corrected script.
     lines = {str(i + 1): line for i, line in enumerate(script.paragraphs)}

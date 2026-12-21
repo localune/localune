@@ -289,3 +289,45 @@ def test_budget_does_not_accumulate_rounding_drift_or_expand_video_slots():
     assert sum(targets.values()) + 22 == 696
     for i, kind in enumerate(slots, 1):
         assert targets[str(i)] in ({8} if kind == "video" else {31, 32})
+
+
+def test_repair_only_rewrites_later_occurrences_across_different_cuts():
+    from app.studio_longform import repair_repetitions
+
+    script = Script(
+        title="Light",
+        opening="Welcome!",
+        paragraphs=[
+            "If you look carefully at the white screen you can see three separate circles of light.",
+            "The lenses are now further apart.",
+            "If you look carefully at the white",
+            "screen you can see three separate circles of light.",
+            "Which spot moved?",
+        ],
+        closing="Try it now.",
+    )
+    slots = ["graphics", "image", "video", "graphics", "graphics"]
+    target = len(" ".join([script.opening, *script.paragraphs, script.closing]).split())
+
+    async def request(direction, data, read):
+        assert data["rewrite_words"] == {"3": 7, "4": 9}
+        assert data["continuity"] == "Three lights"
+        with pytest.raises(ValueError, match="replacement keys"):
+            read('{"1":"Change the source."}', 0)
+        with pytest.raises(ValueError, match="repeats passage"):
+            read(json.dumps({k: data["paragraphs"][k] for k in ("3", "4")}), 1)
+        return read(
+            json.dumps(
+                {
+                    "3": "Now focus on just the middle circle.",
+                    "4": "Compare its position to the two spots around it.",
+                }
+            ),
+            2,
+        )
+
+    result = asyncio.run(repair_repetitions(script, slots, target, request, "Three lights"))
+    assert result.paragraphs[:2] == script.paragraphs[:2]
+    assert result.paragraphs[2].startswith("Now focus")
+    assert result.paragraphs[4] == script.paragraphs[4]
+    assert asyncio.run(repair_repetitions(result, slots, target, None, "Three lights")) is result
