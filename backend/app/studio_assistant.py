@@ -765,14 +765,16 @@ class AssistantStudioExecutor:
                     if failure
                     else "A required Run did not finish successfully"
                 )
-                if failure and failure.executor_type == "motion_render":
+                if (
+                    failure
+                    and failure.executor_type == "motion_render"
+                    and "VIDEO_EXTRACTION_FAILED" in failure.error_message
+                ):
                     # The isolated renderer has already handled eligible retries.
-                    # Never send a native traceback to a planner as a new brief.
                     reason = (
-                        "The final export could not extract video frames"
-                        if "VIDEO_EXTRACTION_FAILED" in failure.error_message
-                        else "The final export did not finish"
-                    ) + ". Preserve the takes and soundtrack. Retry the export in Studio"
+                        "The final export could not extract video frames. "
+                        "Preserve the takes and soundtrack. Retry the export in Studio"
+                    )
                 error = (
                     StudioSourceUnavailable
                     if failure and failure.error_type == "StudioSourceUnavailable"
