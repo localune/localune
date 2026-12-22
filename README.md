@@ -94,7 +94,7 @@ Normal tests use fake executors. Real integrations are opt-in.
 
 </details>
 
-[Localune 0.14.0](docs/releases/0.14.0.md) turns a brief into a narrated film. Add subtitles later and mark the finished cut in Library.
+[Localune 0.15.0](docs/releases/0.15.0.md) turns a reference film and your logo into an original spot. Ask for a new soundtrack in the same chat to keep the edit.
 
 **Using Android?** In **Settings → Private access**, choose a reachable address and scan its QR code with the Android app. Sign in to continue the same chat on your phone.
 
