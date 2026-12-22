@@ -45,6 +45,7 @@ from app.effects import EffectsExecutor, EffectsPreviewExecutor
 from app.effects_setup_job import EffectsSetupExecutor
 from app.email_delivery import EmailCheckExecutor, EmailSendExecutor
 from app.embeddings import MemoryEmbedExecutor
+from app.episode_editor import EpisodeEditor
 from app.events import append_event
 from app.film_sound import FilmSoundExecutor
 from app.fish_setup_job import FishSetupExecutor
@@ -99,6 +100,7 @@ from app.station_updates import StationUpdateCheckExecutor
 from app.studio_assistant import AssistantStudioExecutor
 from app.studio_audio_production import StudioAudioStepExecutor, StudioVoiceReferenceExecutor
 from app.studio_director import StudioDirector
+from app.studio_episodes import EpisodeProducer
 from app.studio_narration import StudioNarrationExecutor
 from app.studio_production import StudioProductionExecutor
 from app.studio_reference import ReferenceExecutor
@@ -435,6 +437,8 @@ EXECUTORS = {
     "wan_svi_video": SviExecutor(),
     CompositionExecutor.name: CompositionExecutor(),
     StudioDirector.name: StudioDirector(),
+    EpisodeEditor.name: EpisodeEditor(),
+    EpisodeProducer.name: EpisodeProducer(),
     StudioSubtitles.name: StudioSubtitles(),
     StudioRenderExecutor.name: StudioRenderExecutor(),
     StudioSoundtrackExecutor.name: StudioSoundtrackExecutor(),

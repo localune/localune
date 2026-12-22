@@ -1,0 +1,162 @@
+"""Public trend signals are leads. Only retrieved pages can support a script."""
+
+import asyncio
+import html
+import json
+import re
+from datetime import timedelta
+from email.utils import parsedate_to_datetime
+from urllib.parse import urlsplit
+
+from app.db import utcnow
+from app.http_fetch import fetch_public
+from app.providers import ProviderError
+from app.web_search import search
+
+FEEDS = {
+    "Search interest": "https://trends.google.com/trending/rss?geo=US",
+    "World": "https://feeds.bbci.co.uk/news/world/rss.xml",
+    "Science": "https://www.sciencedaily.com/rss/top/science.xml",
+    "Headlines": "https://www.theguardian.com/international/rss",
+}
+
+
+async def read(url):
+    try:
+        page = await fetch_public(url)
+        if page.get("status") == 200 and page.get("text"):
+            return page
+    except (ValueError, ProviderError, OSError):
+        pass
+    return {}
+
+
+def field(text, tag):
+    found = re.search(rf"<{tag}>(.*?)</{tag}>", text, re.S)
+    if not found:
+        return ""
+    return " ".join(html.unescape(found[1].removeprefix("<![CDATA[").removesuffix("]]>")).split())
+
+
+def headlines(text, today):
+    # Excerpts may stop mid-item. Never expand XML entities or load external resources.
+    for item in text.split("<item>")[1:13]:
+        title, date = field(item, "title"), field(item, "pubDate")
+        try:
+            age = (today - parsedate_to_datetime(date).date()).days
+        except (ValueError, OverflowError, TypeError):
+            continue
+        if title and -1 <= age <= 7:
+            yield {"title": title[:180], "date": date[:40], "interest": field(item, "ht:approx_traffic")[:20]}
+
+
+def pageviews(text):
+    articles = text.partition('"articles":[')[2]
+    for part in re.findall(r"\{[^{}]{1,600}\}", articles)[:42]:
+        try:
+            row = json.loads(part)
+        except ValueError:
+            continue
+        title = row.get("article") if isinstance(row, dict) else None
+        if (
+            isinstance(title, str)
+            and ":" not in title
+            and title != "Main_Page"
+            and type(row.get("views")) is int
+        ):
+            yield title.replace("_", " ")[:160], row["views"]
+
+
+async def trends():
+    today = utcnow().date()
+    feeds = dict(FEEDS)
+    for lag in (2, 9):
+        date = today - timedelta(days=lag)
+        feeds[date.isoformat()] = (
+            f"https://wikimedia.org/api/rest_v1/metrics/pageviews/top/en.wikipedia.org/all-access/{date:%Y/%m/%d}"
+        )
+    pages = await asyncio.gather(*(read(url) for url in feeds.values()))
+    signals = []
+    for label, page in zip(FEEDS, pages, strict=False):
+        for row in headlines(page.get("text", ""), today):
+            signals.append({"feed": label, "url": feeds[label], **row})
+    last = dict(pageviews(pages[-1].get("text", "")))
+    for title, views in pageviews(pages[-2].get("text", "")):
+        day = (today - timedelta(days=2)).isoformat()
+        signals.append(
+            {
+                "feed": "Wikipedia most read",
+                "date": day,
+                "title": title,
+                "views": views,
+                "week_earlier": last.get(title),
+                "url": feeds[day],
+            }
+        )
+    if not signals:
+        raise ValueError("No current public signals. Check the station network before retrying.")
+    return [dict(row, id=i) for i, row in enumerate(signals, 1)]
+
+
+def domain(url):
+    host = (urlsplit(url).hostname or "").removeprefix("www.")
+    count = 3 if host.endswith((".co.uk", ".com.au", ".org.uk", ".gov.uk", ".co.jp")) else 2
+    return ".".join(host.split(".")[-count:])
+
+
+async def discover(query):
+    try:
+        return (await search(query))["sources"]
+    except ProviderError:
+        return []
+
+
+async def evidence(queries):
+    results = await asyncio.gather(*(discover(query) for query in queries))
+    candidates = {}
+    for rank in range(5):
+        for group in results:
+            if len(group) > rank:
+                src = group[rank]
+                candidates.setdefault(src["url"], src["title"])
+    pages, seen = [], set()
+    for start in range(0, min(16, len(candidates)), 4):
+        urls = list(candidates)[start : start + 4]
+        batch = await asyncio.gather(*(read(url) for url in urls))
+        for url, page in zip(urls, batch, strict=True):
+            text = " ".join(page.get("text", "").split())
+            if len(text) < 700 or text[:320] in seen or "\x00" in text:
+                continue
+            host = domain(page["url"])
+            if not host or sum(p["publisher"] == host for p in pages) >= 2:
+                continue
+            seen.add(text[:320])
+            pages.append(
+                {
+                    "id": len(pages) + 1,
+                    "title": candidates[url],
+                    "publisher": host,
+                    "url": page["url"],
+                    "text": text[:5600],
+                }
+            )
+        if len(pages) >= 6 and len({p["publisher"] for p in pages}) >= 3:
+            break
+    return pages
+
+
+def safe_queries(values):
+    if not isinstance(values, list):
+        return []
+    return list(
+        dict.fromkeys(
+            q.strip()
+            for q in values
+            if isinstance(q, str) and re.fullmatch(r"[\w ,'’\-]{5,105}", q) and len(q.split()) >= 2
+        )
+    )[:4]
+
+
+def windows(text, n=12):
+    words = re.findall(r"\w+", text.casefold())
+    return {tuple(words[i : i + n]) for i in range(len(words) - n + 1)}
