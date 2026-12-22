@@ -2,7 +2,7 @@
 
 The public site is **https://localune.dev**, hosted on Cloudflare Pages from
 `master`. The landing page and installation guide use `site.config.json` for
-release filenames and links. The current candidate is **0.14.0**.
+release filenames and links. The current candidate is **0.15.0**.
 Update the configuration and the version link below the download buttons together when preparing a
 release, then verify the compiled output against the GitHub release assets.
 See [the release checklist](../docs/release-policy.md#public-release-information).
