@@ -78,6 +78,14 @@ def line_check(beats, pages, previous, target):
         raise ValueError("Rewrite directly copied source wording")
 
 
+WRITER = """Write ONLY the assigned passage, like a perceptive human explaining a real puzzle to one friend. Use concrete clues, mechanism, consequences and a distinctive narrative voice. In a long film, focus defines your boundaries. Material in reserve_for_later is OFF LIMITS. Continue directly after previous_end. No recap, greeting, preview or chapter labels. Leave the audience needing the next piece of evidence. Only the last chapter answers the film question. A short is a standalone puzzle, with a different opening, a full answer and a final twist.
+Open on a specific, striking contradiction. Give the first shot a single spoken sentence of five to ten words. Build substantial speaking turns of eighteen to twenty-five words for chapters and shorter lines for vertical films. Only line text counts toward target_spoken_words. Use the suggested shot count. Vary sentence length and rhythm. Spell numbers naturally for the ear. No lyrical filler, ornamental adjectives, generic suspense or descriptions of imaginary sights and sounds. Every line earns its place. Do not invent actions, motives, dialogue, expectations or mental states. Distinguish a proposal from deployment. Cite page IDs for each line. Draw on at least two publishers.
+Direct one concrete wordless visual per line. Alternate macro detail, layered environments, overhead physical diagrams, scale and dramatic reveals. Keep object appearance consistent. Always specify location, time period and materials. Film the first shot as a single short action with camera movement. Unlettered surfaces, anonymous figures, no logos or screens. Return {"title":"brief heading or short title","beats":[{"line":"spoken English","shot":"specific physical subject, setting, angle, light","sources":[1,2]}]}."""
+
+FACT_CHECK = """Work as the last editor before recording. Verify EVERY spoken line against the cited passages, independently of the draft and outline. Pay special attention to verbs implying something happened when it was only proposed, considered or simulated. A prototype is not a deployment. Replace imagined details, reported thoughts, unverified expectations, speculative motives, unsourced descriptions and unsupported numbers with precise supported observations. Distinguish measurements from estimates. Preserve scope, location, attribution, competing explanations and uncertainty. Do not widen a local result to a whole region. A new headline may describe old research.
+Also correct continuity. Replace repetition of previous_lines or an excursion into reserve_for_later with a fresh fact within the assigned focus. Watch for empty scene dressing, grandiose prose and repetition across consecutive lines. Keep each revised line approximately the same length and visually compatible. Never use bracketed references or digits aloud. Omit lines needing no changes from the corrections. Use the supplied zero-based indices. Return {"fixes":[{"index":0,"line":"complete corrected spoken line","sources":[1]}]} or {"fixes":[]}."""
+
+
 class EpisodeEditor(StudioDirector):
     name = "episode_editor"
 
@@ -206,7 +214,7 @@ class EpisodeEditor(StudioDirector):
                 "No current lead passed the three-publisher evidence check. No footage requested."
             )
         review = await ask(
-            """You are an independent fact checker. Rewrite the outline, preserving the counts and narrative arc. Distinguish proposals from events, local results from global conclusions, a date of publication from the date of research, association from causation. Correct overstatements, appeal to curiosity using a short accurate title, and do not spoil the answer early. Identify any gaps explicitly in the chapter directions. Return {"title":"new title","description":"two accurate sentences","chapters":["corrected chapter brief with page IDs"],"shorts":["corrected short brief with page IDs"]}.""",
+            """You are an independent fact checker. Rewrite the outline, preserving the counts and narrative arc. Focus each chapter on ONE distinct question with a non-overlapping start and end. Give a clear stopping point for each chapter. Separate plans from completed events. Distinguish proposals from events, local results from global conclusions, a date of publication from the date of research, association from causation. Correct overstatements, appeal to curiosity using a short accurate title, and do not spoil the answer early. Identify any gaps explicitly in the chapter directions. Return {"title":"new title","description":"two accurate sentences","chapters":["corrected chapter brief with page IDs"],"shorts":["corrected short brief with page IDs"]}.""",
             {"pitch": pitch, "pages": [{k: p[k] for k in ("id", "publisher", "text")} for p in pages]},
             2500,
         )
@@ -226,22 +234,22 @@ class EpisodeEditor(StudioDirector):
             short = index >= chapters
             target = 85 if short else round(cfg.minutes * 136 / chapters)
             previous = " ".join(b["line"] for part in parts for b in part["beats"])
+            # The writer must not narrate the entire film in every chapter.
+            # Only the editor gets the complete outline for boundary checks.
             data = {
-                "outline": pitch,
+                "film_question": lead.get("question"),
                 "focus": angle,
                 "pages": packet,
-                "previous_end": previous[-1400:],
-                "covered": [p["title"] for p in parts],
+                "previous_end": "" if short else previous[-1500:],
+                "covered": [] if short else [p["title"] for p in parts],
                 "format": "vertical short" if short else f"chapter {index + 1} of {chapters}",
                 "target_spoken_words": target,
                 "suggested_shots": round(target / (12 if short else 22)),
             }
+            if not short:
+                data["reserve_for_later"] = pitch["chapters"][index + 1 : index + 2]
             for attempt in range(4):
-                draft = await ask(
-                    """Write only this part. Deliver an original cinematic mini investigation in natural spoken English. Write with the voice of an observant human narrator. Begin each part with a punchy five to ten word sentence and a dramatic physical action as its own first shot. Show a scene before you explain it. Cut generic rhetorical questions, chapter signposting, lyrical abstractions, repetition and false suspense. Preserve all uncertainties and alternative explanations. Use vivid physical details grounded in the pages and precise cause and effect. A short is a self-contained puzzle with an immediate hook, a complete answer and a final twist. Long chapters flow into one another without introductions or recaps. Open the first on a specific impossible-sounding detail. Pay off the central promise in the last chapter. No generic creator language, promos, filler or requests for likes. Make inferences transparent. Vary sentence length. Each long film chapter requires about twenty substantial speaking turns of twenty to twenty-five words. Short videos need seven quick beats instead. Only line text counts towards the requested word budget, not shot descriptions. Use pronounceable words and spell numbers as spoken. Each line is a complete performance of at most 36 words. Specify a different concrete silent shot for each line. Alternate macro details, dramatic wide scenes, physical diagrams and overhead reconstructions. Use unlettered objects, anonymous figures, no logos, screens or text. Keep continuity of time, material, place. Occasional short label in the separate label field, otherwise empty. Cite relevant page IDs for each line. Use several publishers. Respect total target within ten percent. Return {"title":"brief chapter heading or short title","beats":[{"line":"spoken English","shot":"specific physical subject, setting, angle, light","label":"","sources":[1,2]}]}.""",
-                    data,
-                    6000,
-                )
+                draft = await ask(WRITER, data, 5000)
                 try:
                     if not isinstance(draft.get("beats"), list):
                         raise ValueError("Supply the beats list")
@@ -250,15 +258,16 @@ class EpisodeEditor(StudioDirector):
                         beats = await develop_copy(ask, beats, data, target)
                     line_check(beats, pages, previous, target)
                     audit = await ask(
-                        """Fact check every spoken line against its cited passage. Flag unsupported dates, figures, names, causal claims or invented details. Never widen a local result to an entire region. Distinguish a proposal from deployment. Avoid unsupported implications and speculation. Spell all numbers for speech. Remove confident explanations of uncertain events. Give a corrected spoken line and the true page IDs for each error, keeping length and narrative flow. Keep correct lines unchanged by omitting them. Use the supplied zero-based indices. Return {"fixes":[{"index":0,"line":"corrected sentence","sources":[1]}]} or {"fixes":[]}.""",
+                        FACT_CHECK,
                         {
-                            "pages": packet,
+                            **data,
+                            "previous_lines": "" if short else previous[-3600:],
                             "lines": [
                                 {"index": i, "line": b.line, "sources": b.sources}
                                 for i, b in enumerate(beats)
                             ],
                         },
-                        3000,
+                        3600,
                     )
                     if not isinstance(audit.get("fixes"), list):
                         raise ValueError("Only use directly supported facts")
@@ -305,7 +314,7 @@ def consolidate(beats, limit):
             if i > 0 and len(a.line + b.line) < 350 and len(set(a.sources + b.sources)) <= 6
         ]
         if not choices or min(choices)[0] > 34:
-            raise ValueError("Keep the lines concise enough for individual voice takes")
+            break
         _, i = min(choices)
         left, right = items[i : i + 2]
         picture = left if len(left.line) >= len(right.line) else right
@@ -329,12 +338,12 @@ async def develop_copy(ask, beats, data, target):
             break
         remaining = target - count
         inserts = await ask(
-            """Deepen this passage of an English documentary. Write ONLY new lines to insert after specific zero-based indices of the draft, before its ending. Multiple insertions at the same index are allowed, in playback order. Each addition must earn its place. Explain a neglected physical detail, a consequential decision or the mechanism using the supplied evidence. No recap, padding, invented observations, quotes, preamble, or previews of later chapters. Vary sentence lengths. Give one fresh physical camera setup per addition, anonymous people, no text. Spell numbers for speech. Aim for requested_spoken_words total across the new lines. Cite the numbered sources for every addition. Return {"additions":[{"after":0,"line":"complete spoken line","shot":"what the camera sees","sources":[1]}]}.""",
+            """Deepen this passage of an English documentary. Remain strictly inside the focus. Do not cover material reserved for later. Avoid invented scene dressing, expectations and states of mind. Use evidence from the sources, explain how we know, illustrate scale and uncertainty. Write ONLY new lines to insert after specific zero-based indices of the draft, before its ending. Multiple insertions at the same index are allowed, in playback order. Each addition must earn its place. Explain a neglected physical detail, a consequential decision or the mechanism using the supplied evidence. No recap, padding, invented observations, quotes, preamble, or previews of later chapters. Vary sentence lengths. Give one fresh physical camera setup per addition, anonymous people, no text. Spell numbers for speech. Aim for requested_spoken_words total across the new lines. Cite the numbered sources for every addition. Return {"additions":[{"after":0,"line":"complete spoken line","shot":"what the camera sees","sources":[1]}]}.""",
             {
                 "pages": data["pages"],
                 "focus": data["focus"],
                 "format": data["format"],
-                "other_sections": data["outline"]["chapters"],
+                "reserve_for_later": data.get("reserve_for_later", []),
                 "draft": [{"index": i, "line": b.line} for i, b in enumerate(beats)],
                 "requested_spoken_words": min(155, remaining),
                 "number_of_additions": max(2, round(min(155, remaining) / 18)),
@@ -364,4 +373,4 @@ async def develop_copy(ask, beats, data, target):
             existing.add(beat.line.casefold())
             count += words
         beats = [b for i, base in enumerate(beats) for b in [base, *additions.get(i, [])]]
-    return consolidate(beats, min(30, round(target / 16) + 2))
+    return consolidate(beats, min(25, round(target / 20) + 2))
