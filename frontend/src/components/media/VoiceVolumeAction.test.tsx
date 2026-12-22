@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
@@ -24,7 +30,10 @@ function show(a = source) {
     </QueryClientProvider>,
   );
 }
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 it("queues a separate repair and links to the copy while retaining the original", async () => {
   const fetch = vi.fn().mockImplementation(async (url: string) => {
     if (url.endsWith("/voice-level"))
