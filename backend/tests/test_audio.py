@@ -116,7 +116,7 @@ def test_audio_run_artifact_lineage_and_playback(audio_bridge):
         assert result["parent_artifact_ids"] == [source["id"]]
         assert result["metadata"]["sample_rate"] == 24000
         assert result["metadata"]["duration_seconds"] == 0.2
-        assert result["metadata"]["audio_leveling"]["profile"] == "speech-volume-v1"
+        assert result["metadata"]["audio_leveling"]["profile"] == "speech-volume-v2"
         file = client.get(f"/api/artifacts/{result['id']}/file")
         assert file.status_code == 200 and file.headers["content-disposition"].startswith("inline")
         assert file.content.startswith(b"RIFF")

@@ -21,7 +21,7 @@ from app.paths import artifact_relative, safe_join
 from app.permissions import require
 from app.runs import create_run, run_dict, transition
 from app.state import RunStatus
-from app.voice_level_dsp import PROFILE, digest, level_wave, mux_voice
+from app.voice_level_dsp import PROFILE, PROFILES, digest, level_wave, mux_voice
 
 router = APIRouter(prefix="/api/artifacts")
 DB = Annotated[object, Depends(session_scope, scope="function")]
@@ -54,7 +54,7 @@ def checked_source(session, identity, expected=None):
     return source, snapshot
 
 
-def process_output(relative, run_id, check, expected_sha=None):
+def process_output(relative, run_id, check, expected_sha=None, profile=PROFILE):
     root = get_settings().data_dir.resolve()
     source = safe_join(root, relative)
     if (
@@ -79,7 +79,7 @@ def process_output(relative, run_id, check, expected_sha=None):
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="voice-level-", dir=work) as private:
         pcm = Path(private) / "voice.wav"
-        report = level_wave(source, pcm, check)
+        report = level_wave(source, pcm, check, profile)
         processed = Path(private) / "result.mp4" if source.suffix == ".mp4" else pcm
         if source.suffix == ".mp4":
             mux_voice(source, pcm, processed, report, check)
@@ -138,7 +138,7 @@ def finish_generated(executor, session, run, claim, output):
                 source
                 and source.artifact_type == "audio"
                 and isinstance(receipt, dict)
-                and receipt.get("profile") == PROFILE
+                and receipt.get("profile") in PROFILES
             ):
                 inherited = {
                     **receipt,
@@ -150,7 +150,8 @@ def finish_generated(executor, session, run, claim, output):
     if run.parameters.get("level_volume") is not True:
         session.commit()
         return output, {}
-    if run.parameters.get("audio_level_profile") != PROFILE:
+    profile = run.parameters.get("audio_level_profile")
+    if profile not in PROFILES:
         raise ValueError("The saved voice finishing profile is unavailable; inspect before retrying")
     session.commit()
     check = pulse(executor, session, run, claim)
@@ -159,9 +160,9 @@ def finish_generated(executor, session, run, claim, output):
         session,
         run,
         claim,
-        lambda: append_event(session, run.id, "audio.leveling.started", {"profile": PROFILE}),
+        lambda: append_event(session, run.id, "audio.leveling.started", {"profile": profile}),
     )
-    result = process_output(output, run.id, check)
+    result = process_output(output, run.id, check, profile=profile)
     check(True)
     return result
 
@@ -184,7 +185,7 @@ def enqueue_level(artifact_id: UUID, body: LevelRequest, session: DB):
             raise HTTPException(409, "This request already refers to different voice input")
         return run_dict(existing.runs[0])
     prior_receipt = source.metadata_json.get("audio_leveling")
-    if isinstance(prior_receipt, dict) and prior_receipt.get("profile") == PROFILE:
+    if isinstance(prior_receipt, dict) and prior_receipt.get("profile") in PROFILES:
         raise HTTPException(409, "This recording already has even voice volume")
     task = Task(
         id=identity,
@@ -225,7 +226,8 @@ class VoiceLevelExecutor(HostMediaExecutor):
     def execute(self, session, run):
         require(run.effective_permissions, "filesystem_read")
         require(run.effective_permissions, "workspace_write")
-        if run.parameters.get("profile") != PROFILE:
+        profile = run.parameters.get("profile")
+        if profile not in PROFILES:
             raise ValueError("The saved voice processing profile changed")
         claim = (run.worker_id, run.claimed_at)
         if self._cancel_before_dispatch(session, run):
@@ -251,11 +253,13 @@ class VoiceLevelExecutor(HostMediaExecutor):
         }
         transition(session, run, RunStatus.PREPARING, event_type="executor.preparing")
         transition(session, run, RunStatus.RUNNING, event_type="run.started")
-        append_event(session, run.id, "audio.leveling.started", {"profile": PROFILE})
+        append_event(session, run.id, "audio.leveling.started", {"profile": profile})
         session.commit()
         check = pulse(self, session, run, claim, snapshot)
         try:
-            output, metadata = process_output(snapshot["relative_path"], run.id, check, snapshot["sha256"])
+            output, metadata = process_output(
+                snapshot["relative_path"], run.id, check, snapshot["sha256"], profile
+            )
             check(True)
         except FinishingClaimLost:
             return "done"

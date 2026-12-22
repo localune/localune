@@ -5,9 +5,15 @@ import math
 from fractions import Fraction
 from pathlib import Path
 
-PROFILE = "speech-volume-v1"
+LEGACY_PROFILE = "speech-volume-v1"
+PROFILE = "speech-volume-v2"
+PROFILES = (LEGACY_PROFILE, PROFILE)
 MAX_SECONDS = 300
-FILTER = "f=250:g=5:p=0.84:m=6:r=0.12:t=0.01:c=1"
+# A quiet block below the old threshold asked for unity gain, pulling the
+# smoothed envelope down across *preceding* voiced syllables. Keep the gain
+# cap, compressor and limiter but let quiet frames keep the speech envelope.
+FILTER = "f=250:g=5:p=0.84:m=6:r=0.12:t=0:c=1"
+LEGACY_FILTER = "f=250:g=5:p=0.84:m=6:r=0.12:t=0.01:c=1"
 
 
 def digest(path, check=lambda: None):
@@ -72,10 +78,12 @@ class Meter:
         }
 
 
-def level_wave(source: Path, output: Path, check=lambda: None):
+def level_wave(source: Path, output: Path, check=lambda: None, profile=PROFILE):
     """Decode only owned WAV/MP4 audio and keep its exact decoded sample count."""
     import av
 
+    if profile not in PROFILES:
+        raise ValueError("Unsupported speech volume profile")
     frames_in = frames_out = 0
     offset = None
     if output.exists() or source == output:
@@ -103,7 +111,7 @@ def level_wave(source: Path, output: Path, check=lambda: None):
         compressor = graph.add(
             "acompressor", "threshold=0.0625:ratio=3:attack=10:release=250:knee=2.828:makeup=1:detection=rms"
         )
-        dynamic = graph.add("dynaudnorm", FILTER)
+        dynamic = graph.add("dynaudnorm", FILTER if profile == PROFILE else LEGACY_FILTER)
         limiter = graph.add("alimiter", "limit=0.89125:level=0:latency=1")
         fmt = graph.add("aformat", f"sample_fmts=fltp:sample_rates={rate}:channel_layouts={layout}")
         sink = graph.add("abuffersink")
@@ -160,7 +168,7 @@ def level_wave(source: Path, output: Path, check=lambda: None):
         if frames_in != frames_out or not frames_out or after.peak > 0.999:
             raise ValueError("Speech leveling changed timing or exceeded its peak ceiling")
     return {
-        "profile": PROFILE,
+        "profile": profile,
         "sample_rate": rate,
         "channels": channels,
         "samples": frames_out,

@@ -85,3 +85,13 @@ The rebuilt native Windows installer includes that fix at source
 retained account/history, new CPU repair Run, source/lineage and playback hashes
 passed; the release notes separate these checks from unexecuted human listening
 and physical GPU checks.
+
+## Sentence boundaries
+
+New jobs use `speech-volume-v2`. A quiet frame in a pause used to ask the
+normalizer for unity gain. The smoothed gain could then fall over the previous
+word, especially when recording each cue separately. The second profile drops
+that threshold and keeps the peak limiter and maximum gain. A breath or a
+low noise floor can also become more audible. This is a fixed finishing
+profile for speech, not a denoiser. Old queued jobs keep their selected profile.
+Both profiles count as already leveled when reusing audio in a video.

@@ -58,9 +58,11 @@ export default function VoiceVolumeAction({
     !["audio/wav", "video/mp4"].includes(artifact.mime_type)
   )
     return null;
+  const profile = (
+    artifact.metadata.audio_leveling as { profile?: string } | undefined
+  )?.profile;
   const leveled =
-    (artifact.metadata.audio_leveling as { profile?: string } | undefined)
-      ?.profile === "speech-volume-v1";
+    profile === "speech-volume-v1" || profile === "speech-volume-v2";
   if (leveled)
     return (
       <div className="voice-level-action">
