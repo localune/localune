@@ -5,25 +5,27 @@ import json
 from pydantic import Field, ValidationError
 
 from app.creative_sessions import Fields
+from app.events import append_event
+from app.local_provider import CompletionLimitReached
 from app.studio_schema import Shot, Storyboard
 
 
 class Treatment(Fields):
-    title: str = Field(min_length=1, max_length=150)
-    concept: str = Field(min_length=1, max_length=600)
-    look: str = Field(min_length=1, max_length=240)
-    score: str = Field(min_length=1, max_length=420)
+    title: str = Field(min_length=1, max_length=160)
+    concept: str = Field(min_length=1, max_length=2000)
+    look: str = Field(min_length=1, max_length=700)
+    score: str = Field(default="", max_length=1400)
     narration: list[str] = Field(default_factory=list, max_length=60)
     shots: list[str] = Field(min_length=1, max_length=60)
 
 
-def rhythm(profile, seconds, branded):
+def rhythm(profile, seconds, branded, *, take_count=None):
     """Snap edit points to the nearest estimated beat without accumulating drift."""
     total = seconds * 30
     close = min(90, total // 3) if branded else 0
     body = total - close
     target = max(2.2, min(4.5, profile["median_shot_seconds"]))
-    count = max(1, min(60 - int(branded), round(body / (30 * target))))
+    count = take_count or max(1, min(60 - int(branded), round(body / (30 * target))))
     beat = 1800 / profile["pulse_bpm_estimate"] if profile.get("pulse_bpm_estimate") else 1
     # Resample the reference's pacing to the new shot count. Limit outliers
     # (e.g. a held credit roll) and quantize absolute boundaries to avoid drift.
@@ -39,6 +41,52 @@ def rhythm(profile, seconds, branded):
     return [b - a for a, b in zip(cuts[:-1], cuts[1:], strict=True)], close
 
 
+def treatment_for(raw, lengths, options):
+    """Project only editorial text. Durations, sources and tools stay server-owned."""
+    try:
+        obj = json.loads(raw)
+    except (ValueError, RecursionError):
+        raise ValueError("Return just one complete JSON object, without code fences.") from None
+    if not isinstance(obj, dict):
+        raise ValueError("Write a single object with title, concept, look, score and shots.")
+    data = {k: obj[k] for k in Treatment.model_fields if k in obj}
+    narrated = options["audio"] in {"voice", "voice_music"}
+    shots = data.get("shots")
+    if isinstance(shots, list) and shots and all(isinstance(s, dict) for s in shots):
+        if narrated and "narration" not in data:
+            data["narration"] = [s.get("narration") for s in shots]
+        data["shots"] = [s.get("description", s.get("visual_brief")) for s in shots]
+    if not narrated:
+        data.pop("narration", None)
+    if options["audio"] not in {"music", "voice_music"}:
+        data.pop("score", None)
+    try:
+        plan = Treatment.model_validate(data)
+    except ValidationError as exc:
+        issues = exc.errors(include_url=False, include_input=False)[:5]
+        raise ValueError("; ".join(f"{e['loc']}: {e['msg']}" for e in issues)) from None
+    if options["audio"] in {"music", "voice_music"} and not plan.score:
+        raise ValueError("Include a non-empty instrumental score description.")
+    count = len(plan.shots)
+    # A model occasionally counts the end card as a take. Preserve the full
+    # story and recompute beat boundaries rather than dropping the payoff.
+    if abs(count - len(lengths)) > len(lengths) // 5 or count > sum(lengths) // 30:
+        raise ValueError(f"Expected {len(lengths)} new shots, received {count}. Exclude the end card.")
+    seen = set()
+    for i, shot in enumerate(plan.shots, 1):
+        key = " ".join(shot.casefold().split())
+        if key in seen:
+            raise ValueError(f"Shot {i} duplicates another shot. Use a distinct scene.")
+        if not 12 <= len(shot) <= 950:
+            raise ValueError(f"Shot {i} must contain 12 to 950 characters.")
+        seen.add(key)
+    if narrated and (
+        len(plan.narration) != count or not all(0 < len(line) <= 500 for line in plan.narration)
+    ):
+        raise ValueError(f"Supply exactly {count} short nonempty narration lines, one for each shot.")
+    return plan
+
+
 async def direct(director, session, run, database, frozen):
     profile = frozen["reference_profile"]
     options = frozen["options"]
@@ -49,6 +97,7 @@ Open on an arresting physical detail or dramatic vista. Build a clear progressio
     narrated = options["audio"] in {"voice", "voice_music"}
     if narrated:
         prompt += f" Also return narration as an array of exactly {len(lengths)} short voiceover strings in the requested language, one per shot, under two words per second. Say the target brand in the last line. No acting directions."
+    prompt += f" Give exactly {len(lengths)} new shot strings. Keep each to one or two sentences (under 55 words). Keep look and score to two sentences each. Do not count the end card or include it in shots."
     messages = [
         {"role": "system", "content": prompt},
         {
@@ -66,33 +115,41 @@ Open on an arresting physical detail or dramatic vista. Build a clear progressio
             ),
         },
     ]
-    for _ in range(3):
-        raw = await director.consume(session, run, messages, database)
+    for attempt in range(1, 4):
         try:
-            treatment = Treatment.model_validate_json(raw)
-            if (
-                len(treatment.shots) == len(lengths)
-                and (
-                    not narrated
-                    or (
-                        len(treatment.narration) == len(lengths)
-                        and all(0 < len(line.strip()) <= 500 for line in treatment.narration)
-                    )
-                )
-                and len(set(treatment.shots)) == len(lengths)
-                and all(12 <= len(s.strip()) <= 780 for s in treatment.shots)
-            ):
+            raw = await director.consume(session, run, messages, database)
+        except CompletionLimitReached:
+            problem = "Output truncated. Shorten descriptions to at most 25 words per shot."
+        else:
+            try:
+                treatment = treatment_for(raw, lengths, options)
+                if len(treatment.shots) + int(bool(logo)) > 60:
+                    raise ValueError("Leave a scene available for the supplied logo.")
                 break
-        except ValidationError:
-            pass
-        messages.append(
+            except ValueError as exc:
+                problem = str(exc)[:600]
+
+        def record():
+            if attempt == 3:
+                run.metadata_json = {**run.metadata_json, "studio_planning_exhausted": True}
+            append_event(
+                session, run.id, "studio.montage.invalid_plan", {"attempt": attempt, "validation": problem}
+            )
+
+        await database(record)
+        if attempt == 3:
+            raise ValueError("The director could not complete the edit. " + problem)
+        messages = [
+            *messages[:2],
             {
                 "role": "user",
-                "content": f"Rewrite as one compact object matching {json.dumps(Treatment.model_json_schema())}. Exactly {len(lengths)} distinct shot strings, 12 to 780 characters each.",
-            }
+                "content": f"Correct the previous validation issue: {problem} Return the complete compact object. Use plain strings for title, concept, look, score and each of the {len(lengths)} shots.",
+            },
+        ]
+    if len(treatment.shots) != len(lengths):
+        lengths, close = rhythm(
+            profile, options["duration_seconds"], bool(logo), take_count=len(treatment.shots)
         )
-    else:
-        raise ValueError("The director could not produce distinct shots for this edit")
     scenes = [
         Shot(
             purpose=brief[:220],

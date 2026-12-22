@@ -242,3 +242,77 @@ def test_review_prioritizes_two_defects_and_retains_original_on_uncertainty():
     assert not review_needed(root, state, plan)
     with pytest.raises(ValueError, match="repeated"):
         apply_review(state, review({}))
+
+
+def test_montage_accepts_nearby_cut_count_without_authorizing_generated_sources():
+    logo = str(uuid4())
+    data = dict(
+        title="Dunes",
+        concept="Tour the coast",
+        look="Warm light " * 30,
+        score="Short orchestral notes " * 24,
+        shots=[
+            dict(description=f"Sailboat by pier {i}", source_artifact_id=str(uuid4()), duration_frames=1)
+            for i in range(9)
+        ],
+        narration="not requested",
+        brand_card=str(uuid4()),
+    )
+
+    async def consume(_session, _run, messages, _database):
+        assert json.loads(messages[-1]["content"])["shots_required"] == 10
+        return json.dumps(data)
+
+    frozen = dict(
+        options={"duration_seconds": 30, "audio": "music", "aspect": "landscape"},
+        reference_profile={"median_shot_seconds": 2.7, "pulse_bpm_estimate": 125},
+        brand_card=logo,
+        brief="Sailing trip",
+        project_snapshot={},
+    )
+    plan = asyncio.run(direct(SimpleNamespace(consume=consume), None, None, None, frozen))
+    assert len(plan.scenes) == 10 and plan.frames == 900
+    assert plan.scenes[-1].duration_frames == 90 and str(plan.scenes[-1].source_artifact_id) == logo
+    assert all(
+        not s.source_artifact_id and not s.narration and s.duration_frames >= 30 for s in plan.scenes[:-1]
+    )
+
+
+@pytest.mark.parametrize("repair", [True, False])
+def test_montage_reports_exact_validation_and_bounds_repair(monkeypatch, repair):
+    from app import studio_montage as montage
+
+    events = []
+    monkeypatch.setattr(montage, "append_event", lambda s, r, t, p: events.append(p))
+
+    async def database(fn):
+        return fn()
+
+    async def consume(_session, _run, messages, _database):
+        if events:
+            assert "duplicates" in messages[-1]["content"]
+        return json.dumps(
+            dict(
+                title="Fjord",
+                concept="A voyage",
+                look="Dusk",
+                shots=["A wide sea view", "A cresting wave" if repair and events else "a WIDE  sea view"],
+            )
+        )
+
+    frozen = dict(
+        options={"duration_seconds": 6, "audio": "silent", "aspect": "landscape"},
+        reference_profile={"median_shot_seconds": 3},
+        brand_card=None,
+        brief="Sailing trip",
+        project_snapshot={},
+    )
+    run = SimpleNamespace(id="plan", metadata_json={})
+    task = direct(SimpleNamespace(consume=consume), None, run, database, frozen)
+    if repair:
+        assert asyncio.run(task).frames == 180
+        assert len(events) == 1 and not run.metadata_json
+    else:
+        with pytest.raises(ValueError, match="duplicates"):
+            asyncio.run(task)
+        assert len(events) == 3 and run.metadata_json["studio_planning_exhausted"]
