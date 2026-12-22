@@ -365,3 +365,27 @@ def test_outline_retries_incomplete_reviews_without_mutating_pitch():
 
     result = asyncio.run(review_outline(review, original, []))
     assert result["title"] == "reviewed" and original["chapters"] == ["a", "b"]
+
+
+def test_context_edit_retries_unknown_page_and_preserves_episode_boundaries():
+    from app.episode_script import radio_edit
+
+    words = "The lid opened at noon. Where was the missing key?"
+    replies = [99, 1]
+
+    async def editor(prompt, data, limit):
+        assert data["previous"] == "Arrive early."
+        assert data["current"] == 2 and data["reserved_for_later"] == ["return"]
+        return {"paragraphs": [{"text": words, "sources": [replies.pop(0)]}]}
+
+    result = asyncio.run(
+        radio_edit(
+            editor,
+            [],
+            {"focus": "question", "pages": [{"id": 1}], "target_spoken_words": 10},
+            ["intro", "question", "return"],
+            1,
+            "Arrive early.",
+        )
+    )
+    assert result[0]["text"] == words and result[0]["sources"] == [1]

@@ -14,7 +14,7 @@ from pydantic import Field, StrictInt
 from app import episode_research as research
 from app.creative_sessions import Fields
 from app.db import utcnow
-from app.episode_script import direct, segment, write_script
+from app.episode_script import direct, radio_edit, segment, write_script
 from app.events import append_event
 from app.permissions import require
 from app.providers import ProviderError
@@ -149,7 +149,7 @@ class EpisodeEditor(StudioDirector):
             raise ValueError("No unused current leads")
         await save("trends", signals=signals)
         candidates = await ask(
-            """Pick three different timely leads with strong public evidence, a mystery, an unexpected mechanism and a visual payoff. Favor measurable interest or multiple news signals. Look behind a headline for a well documented true story with enough depth for a long film. Respect remit and avoid recent stories. Copy the exact feed headline to identify your selection. Return {"leads":[{"headline":"verbatim title from signals","question":"concrete central mystery","why":"actual reason for selecting it now, no signal IDs"}]}.""",
+            """Pick three different timely leads with strong public evidence, a mystery, a human story, several distinct documented events and a visual payoff. A single research finding is too thin for an episode unless it opens a much larger historical question. Favor measurable interest or multiple news signals. Look behind a headline for a well documented true story with enough depth for a long film. Respect remit and avoid recent stories. Copy the exact feed headline to identify your selection. Return {"leads":[{"headline":"verbatim title from signals","question":"concrete central mystery","why":"actual reason for selecting it now, no signal IDs"}]}.""",
             {
                 "date": utcnow().date().isoformat(),
                 "remit": cfg.remit,
@@ -217,7 +217,7 @@ class EpisodeEditor(StudioDirector):
         packet = [{k: p[k] for k in ("id", "publisher", "text")} for p in pages]
         for index, angle in enumerate([*pitch["chapters"], *pitch["shorts"][: cfg.shorts]]):
             short = index >= chapters
-            target = 85 if short else round(cfg.minutes * 136 / chapters)
+            target = 85 if short else round(cfg.minutes * 146 / chapters)
             previous = " ".join(b["line"] for part in parts for b in part["beats"])
             # The writer must not narrate the entire film in every chapter.
             # Only the editor gets the complete outline for boundary checks.
@@ -240,11 +240,15 @@ class EpisodeEditor(StudioDirector):
             for attempt in range(4):
                 try:
                     title, paragraphs = await write_script(ask, data, target)
+                    if not short:
+                        paragraphs = await radio_edit(
+                            ask, paragraphs, data, pitch["chapters"], index, previous
+                        )
                     beats = unique_lines(
                         [Beat(**row, shot="Pending direction") for row in segment(paragraphs, short)]
                     )
                     budget = (
-                        target if short else max(round(target * 0.80), min(narration_size(beats), target))
+                        target if short else max(round(target * 0.76), min(narration_size(beats), target))
                     )
                     beats = await edit_lines(ask, beats, pages, previous, budget)
                     line_check(beats, pages, previous, budget)
@@ -284,7 +288,7 @@ class EpisodeEditor(StudioDirector):
                         )
                     beats = unique_lines([b for i, b in enumerate(beats) if i not in remove])
                     budget = (
-                        target if short else max(round(target * 0.80), min(narration_size(beats), target))
+                        target if short else max(round(target * 0.76), min(narration_size(beats), target))
                     )
                     beats = await edit_lines(ask, beats, pages, previous, budget)
                     line_check(beats, pages, previous, budget)
