@@ -129,6 +129,10 @@ def transition(
         RunStatus.INTERRUPTED,
     }:
         run.finished_at = now
+    if run.executor_type == "assistant_controller" and target in {RunStatus.FAILED, RunStatus.INTERRUPTED}:
+        from app.assistant_controller import replace_failed_progress
+
+        replace_failed_progress(session, run)
     if run.agent_id and not (run.executor_type == "email_send" and run.parameters.get("agent_result")):
         agent = session.get(Agent, run.agent_id)
         if agent is not None and not (

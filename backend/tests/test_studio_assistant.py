@@ -56,6 +56,8 @@ def director(monkeypatch):
                     "automations": [],
                 }
             )
+        elif first.startswith("Translate these spoken lines"):
+            yield messages[1]["content"]
         elif first.startswith("You are the director"):
             context = json.loads(messages[1]["content"])
             state["plans"].append(context)
@@ -537,3 +539,57 @@ def test_exhausted_plan_does_not_block_a_separately_requested_material(accounts,
         assert [
             o["outcome_index"] for o in missing_outcomes(attempts, root.metadata_json["controller_outcomes"])
         ] == [0]
+
+
+def test_failed_export_does_not_restart_the_whole_movie(accounts, director, movie, monkeypatch):
+    _, alice, _ = accounts
+
+    def fail(session, run):
+        raise ValueError("VIDEO_EXTRACTION_FAILED " + "native diagnostics")
+
+    monkeypatch.setattr(movie["motion_render"], "execute", fail)
+    director["studio_retry_title"] = "New title for same film"
+    result = submit(alice, "Produce a finished film")
+    advance(movie)
+    with owned(alice) as db:
+        root = db.get(Run, result["run"]["id"])
+        attempts = [s for s in root.metadata_json["controller_steps"] if s["tool"] == "studio.produce"]
+        assert len(attempts) == 1
+        observation = attempts[0]["observation"]
+        assert observation["studio_attempt_exhausted"] is True
+        assert "extract video frames" in observation["errors"][0]["error"]
+        assert "native diagnostics" not in observation["errors"][0]["error"]
+        assert len(list(db.scalars(select(StudioMaterial)))) == 1
+        assert len(list(db.scalars(select(Run).where(Run.executor_type == "motion_render")))) == 1
+        assert controller_results(db, root)["artifacts"] == []
+    assert len(director["plans"]) == 1
+
+
+def test_marking_a_film_final_groups_only_untouched_siblings(accounts, director, movie):
+    _, alice, bob = accounts
+    director["studio"]["audio"] = "voice_music"
+    submit(alice, "Make a film explaining a prism")
+    advance(movie)
+
+    def ids(view):
+        return {r["id"] for r in alice.get("/api/artifacts?view=" + view).json()}
+
+    before = ids("active")
+    with owned(alice) as db:
+        wrapper = db.scalar(select(Run).where(Run.executor_type == "assistant_studio"))
+        film = wrapper.metadata_json["controller_tool_result"]["artifact_id"]
+    assert film in before and len(before) > 2
+    keep = next(iter(before - {film}))
+    edit = {"title": "Keep me", "expected_updated_at": None}
+    assert alice.patch("/api/artifacts/" + keep, json=edit).status_code == 200
+    url = "/api/artifacts/" + film
+    body = {**edit, "title": "How a prism works", "library_role": "final"}
+    assert bob.patch(url, json=body).status_code == 404
+    assert ids("working") == set()
+    result = alice.patch(url, json=body)
+    assert result.status_code == 200, result.text
+    assert ids("active") == {film, keep}
+    assert ids("final") == {film}
+    assert ids("working") == before - {film, keep}
+    assert ids("trash") == set()
+    assert alice.get(url + "/file").status_code == 200

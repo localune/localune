@@ -287,3 +287,63 @@ def test_image_only_request_does_not_advertise_inspection_after_delivery():
     result = scoped_context(spec, [{"kind": "image", "count": 1}])
     assert result["missing_outcomes"] == []
     assert set(result["tools"]) == {"chat.reply"}
+
+
+def test_scoped_schema_projects_real_evidence_and_film_inputs_without_leaking_to_next_turn():
+    from app.assistant_controller_tools import ArtifactRead, Pages
+    from app.studio_assistant_contract import StudioCall
+
+    host = {
+        "kind": "studio_material",
+        "studio": {"generated_presenter": {"portrait_prompt": "Adult presenter"}},
+    }
+    source = "input:source:1"
+    result = "step:1:json:1"
+    state = {
+        "sources": {source: "https://reports.example"},
+        "inputs_and_results": [dict(alias=result, type="json", mime_type="application/json")],
+        "missing_outcomes": [host],
+    }
+
+    def fields(name, cls):
+        return parameter_schema(state, name, cls)["properties"]
+
+    assert fields("web.read", Pages)["sources"]["items"]["enum"] == [source]
+    assert fields("artifact.read", ArtifactRead)["artifacts"]["items"]["enum"] == [result]
+    props = fields("studio.produce", StudioCall)
+    assert "voice_language" in props
+    assert not set(props).intersection(
+        {
+            "voice_reference",
+            "voice_engine",
+            "presenter_reference",
+            "presenter_quality",
+            "presenter_placement",
+            "references",
+        }
+    )
+    audio, photo = "input:audio:1", "input:image:1"
+    state["inputs_and_results"].extend([dict(alias=audio, type="audio"), dict(alias=photo, type="image")])
+    state["missing_outcomes"] = [dict(kind="studio_material", source_inputs=[audio, photo])]
+    props = fields("studio.produce", StudioCall)
+    assert props["voice_reference"]["enum"] == [None, audio]
+    assert props["presenter_reference"]["enum"] == [None, photo]
+    assert props["references"]["items"]["enum"] == [photo]
+    assert "presenter_placement" in props
+
+
+def test_text_reader_never_offers_a_movie_as_a_readable_result():
+    from app.assistant_controller_tools import ArtifactRead
+
+    entries = [{"alias": "step:1:video:1", "type": "video", "mime_type": "video/mp4"}]
+    state = {
+        "tools": {"artifact.read": {}, "chat.reply": {}},
+        "argument_types": {},
+        "inputs_and_results": entries,
+    }
+    outcomes = [{"kind": "text", "count": 1}]
+    assert "artifact.read" not in scoped_context(state, outcomes)["tools"]
+    entries.append({"alias": "input:document:1", "type": "document", "mime_type": "text/vtt"})
+    assert "artifact.read" in scoped_context(state, outcomes)["tools"]
+    schema = parameter_schema(state, "artifact.read", ArtifactRead)
+    assert schema["properties"]["artifacts"]["items"]["enum"] == ["input:document:1"]

@@ -336,7 +336,7 @@ def tag_children(session, stage, root):
         }
 
 
-def continuation(session, stage, root, voices, child, kind, scene=None, voice_reference=None):
+def continuation(session, stage, root, voices, child, kind, scene=None, voice_reference=None, *, review=None):
     next_step = create_run(
         session,
         stage.task,
@@ -355,7 +355,7 @@ def continuation(session, stage, root, voices, child, kind, scene=None, voice_re
             "studio_audio_root_id": root.id,
             "voice_artifacts": voices,
             "voice_reference_id": voice_reference,
-            "pending": {"kind": kind, "scene": scene, "run_id": child.id},
+            "pending": {"kind": kind, "scene": scene, "run_id": child.id, **(review or {})},
             "execution_deadline_at": root.parameters["execution_deadline_at"],
         },
     )
@@ -453,11 +453,17 @@ class StudioAudioStepExecutor:
         if script is not None and script != continuous_script(body, plan):
             raise ValueError("The continuous narrator script changed before production")
         policy = "continuous" if script else body.timing_policy
+        measure_pauses = bool(root.parameters.get("studio_cast") and not script)
         voices = dict(run.parameters["voice_artifacts"])
         pending = run.parameters.get("pending")
         music = root.parameters.get("reused_music_artifact_id")
         voice_reference = run.parameters.get("voice_reference_id")
-        if pending:
+        check = bool(
+            pending
+            and pending["kind"] in {"voice", "review"}
+            and root.parameters.get("review_generated_voice")
+        )
+        if pending and not check:
             result = completed_audio(session, run, root, pending)
             if pending["kind"] == "voice":
                 voices[str(pending["scene"])] = result
@@ -476,6 +482,16 @@ class StudioAudioStepExecutor:
         if run.status == "cancel_requested":
             transition(session, run, RunStatus.CANCELED, event_type="run.canceled")
             return "done"
+        if check:
+            from app.studio_voice_review import advance_review
+
+            if advance_review(session, run, root, plan, body.voice, voices, voice_reference, pending):
+                tag_children(session, run, root)
+                transition(
+                    session, run, RunStatus.SUCCEEDED, event_type="run.completed", payload=run.metadata_json
+                )
+                session.commit()
+                return "done"
         cues = plan.scenes[:1] if script else plan.scenes
         next_scene = next((i for i, shot in enumerate(cues) if shot.narration and str(i) not in voices), None)
         if next_scene is not None:
@@ -507,13 +523,23 @@ class StudioAudioStepExecutor:
                 )
                 continuation(session, run, root, voices, child, "reference")
             else:
+                line = script or plan.scenes[next_scene].narration
+                if root.parameters.get("studio_cast"):
+                    from app.studio_voice_review import pronounce_initials
+
+                    line = pronounce_initials(line, body.voice.language)
+                request = body.voice.request(
+                    line,
+                    reference,
+                    segments=None if script else plan.scenes[next_scene].narration_segments,
+                )
+                if root.parameters.get("studio_cast"):
+                    from app.audio_schema import SpeechDelivery
+
+                    request.delivery = SpeechDelivery(exaggeration=0.6, cfg_weight=0.35, temperature=0.68)
                 child = create_audio_run(
                     session,
-                    body.voice.request(
-                        script or plan.scenes[next_scene].narration,
-                        reference,
-                        segments=None if script else plan.scenes[next_scene].narration_segments,
-                    ),
+                    request,
                     task=run.task,
                     parent_run_id=run.id,
                 )
@@ -521,7 +547,7 @@ class StudioAudioStepExecutor:
         elif plan.audio in {"music", "voice_music"} and music is None:
             measured = timed_storyboard(
                 plan,
-                {int(i): audio_source(session, a) for i, a in voices.items()},
+                {int(i): audio_source(session, a, measure_pauses=measure_pauses) for i, a in voices.items()},
                 policy=policy,
                 sources=revision.sources,
             )
@@ -554,6 +580,7 @@ class StudioAudioStepExecutor:
                 task=run.task,
                 parent_run_id=run.id,
                 default_mastering=root.parameters.get("mastering_profile"),
+                measure_pauses=measure_pauses,
             )
             run.task.metadata_json = {**run.task.metadata_json, "studio_mix_run_id": child.id}
             run.metadata_json = {**run.metadata_json, "mix_run_id": child.id}

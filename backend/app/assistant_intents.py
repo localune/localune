@@ -8,7 +8,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validato
 from app.assistant_decisions import INTENT_DESCRIPTION_LIMIT, Intent, Outcome
 from app.image_schema import ImageRenderIntent
 from app.schedule_time import ScheduleTimezone
-from app.studio_assistant_contract import StudioIntent
+from app.studio_assistant_contract import ORIGINAL_PRESENTER_GUIDANCE, StudioIntent
 
 
 class AutomationSchedule(BaseModel):
@@ -147,7 +147,8 @@ class IntentPlan(BaseModel):
         return Intent(reason=self.reason, outcomes=goals)
 
 
-PLANNING_SYSTEM = """Infer the user's requested outcomes before any tool selection. Return ONLY a JSON object matching outcome_schema. For a self-contained conversational reply needing no other work, return only {"direct_reply":true,"reason":"brief topic in the user's language"}. Otherwise return reason, immediate and automations.
+PLANNING_SYSTEM = (
+    """Infer the user's requested outcomes before any tool selection. Return ONLY a JSON object matching outcome_schema. For a self-contained conversational reply needing no other work, return only {"direct_reply":true,"reason":"brief topic in the user's language"}. Otherwise return reason, immediate and automations.
 Read the entire latest request before choosing outputs. Account for each independent deliverable in the user's order, including ones connected by conjunctions. Do not lose the second output. A method, prerequisite, example or excluded action is not a deliverable. A question about how to use a tool is text. Keep names, negations, quantities and language requirements intact in each description. Omit unused optional fields.
 Interpret ONLY the LAST user message as the current request. Earlier dialogue is reference context, not a queue of unfinished commands. The current message may replace, narrow or cancel an earlier requested output. Do not carry an old requested action forward unless the current message actually asks to continue it. Prior assistant questions and available asset descriptors ground follow-ups, but never grant new host/network/activation permissions. Existing available image aliases remain usable even if this message has no new upload. Do not ask for an image already in available_inputs.
 IMMEDIATE contains only results to produce NOW. A picture modification means one image unless the user explicitly requests multiple pictures now. A question, explanation, fiction or an image-writing prompt needs text, not image production. An attachment alone does not request any action. Respect negation. Image outcomes explicitly declare reference_mode (provided, independent or sequential) and actual source_inputs aliases. Use reference_mode=web when an image must be found online and then transformed; the controller must discover/import the source before editing, not generate a replacement. Keep descriptions concise summaries (up to 4000 characters), not executable tool instructions. Preserve the user's actual requirements without inventing extra styles, invariants or competing visual alternatives. Describe requested differences at the level the user specifies; discretionary concrete visual choices belong to individual tool calls, not frozen outcome requirements. Sequential means a later immediate image based on a produced earlier one; do not invent future aliases.
@@ -164,8 +165,11 @@ The short automation goal describes ONLY what each future execution should do. K
 A follow-up that replaces an earlier picture request with a recurring agent has immediate=[], even if a previous user asked for a picture or the assistant asked which scene to use. Resolving a reference ("the same object") does not reauthorize its earlier operation. In contrast, a follow-up actually asking to make the edited image now still requires an immediate image.
 Contrast: "Create an agent that makes a new picture from this reference every 30 minutes" has immediate=[]; its automation uses image_source=supplied, source_images=[the provided alias], interval1800. It does not authorize making a picture before preparing the agent. "Make a picture now and create an agent that varies that result every 30 minutes" has immediate=[one image]; its automation uses image_source=latest_result, interval1800. "Explain how to create such an agent" has immediate=[text], automations=[]. Do not invent setup renders or immediate previews for an agent-only request.
 
-For a revision of an existing film, use studio.source_material with one exact studio_materials alias. Use project_resolution=inherit to retain that saved material's project, identity and options, overriding only fields explicitly changed by the current request. A different requested brand selects that creative_projects alias and creates a linked copy, preserving the original. Never invent a source alias or put a material alias in media references. Clear an obsolete spoken-word target only when the user's revision authorizes it: clear_narration_words=true; otherwise retain the source's bounds, or replace them with an explicitly requested narration_words range. A new independent material leaves source_material absent. Set refresh_visuals=true only when the requested revision needs new/replaced generated imagery or footage; caption, timing and identity-only changes preserve completed sources. Set refresh_audio=true only for requested changes to spoken words, narrator/performance or music. Caption/identity-only revisions retain the complete original soundtrack. A material alias belongs in studio.source_material, not media references.
 """
+    + ORIGINAL_PRESENTER_GUIDANCE
+    + """For a revision of an existing film, use studio.source_material with one exact studio_materials alias. Use project_resolution=inherit to retain that saved material's project, identity and options, overriding only fields explicitly changed by the current request. A different requested brand selects that creative_projects alias and creates a linked copy, preserving the original. Never invent a source alias or put a material alias in media references. Clear an obsolete spoken-word target only when the user's revision authorizes it: clear_narration_words=true; otherwise retain the source's bounds, or replace them with an explicitly requested narration_words range. A new independent material leaves source_material absent. Set refresh_visuals=true only when the requested revision needs new/replaced generated imagery or footage; caption, timing and identity-only changes preserve completed sources. Set refresh_audio=true only for requested changes to spoken words, narrator/performance or music. Caption/identity-only revisions retain the complete original soundtrack. A material alias belongs in studio.source_material, not media references.
+"""
+)
 
 
 def parse_plan(text):
@@ -428,6 +432,9 @@ def conversation_check(context, provider, controller):
         or "mcp_capabilities" in controller
         or any(controller.get(key) for key in ("coding", "data", "effects"))
         or not plain_conversation(context)
+        # Long briefs need the outcome schema and full set of production tools.
+        # The compact route can mistake instructions inside a deliverable for chat.
+        or len(context["instruction"]) > 1024
     ):
         return None
     data = {"instruction": context["instruction"]}
@@ -558,7 +565,10 @@ def planning_messages(context):
                         "(independent, provided, sequential or web) for images. Use source_inputs only "
                         "for existing aliases. A generated input needs sequential and no invented ID. "
                         "Use audio for recorded speech or composed music, text for writing only, "
-                        "video for animation without speech. Automation media_kind is null for text tasks."
+                        "video for animation without speech. For a finished edited film, use studio_material "
+                        "with studio options, including generated_presenter and subtitle_language when requested. "
+                        "Writing the script is an internal step for this outcome. Reserve text for a script requested on its own. "
+                        "Automation media_kind is null for text tasks."
                     ),
                     "instruction": context["instruction"],
                 },

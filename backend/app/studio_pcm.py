@@ -7,8 +7,35 @@ from fractions import Fraction
 
 RATE = 48000
 SAMPLES_PER_FRAME = 1600
-CUE = 9600  # 200 ms of breathing room before/after the complete spoken cue.
+PAD_FRAMES = 6  # 200 ms of breathing room on either side at 30 fps.
 BLOCK = 16384
+
+
+def cue_padding(reader):
+    """Credit quiet 16-bit PCM edges toward each pause, without deleting a sample."""
+    import numpy as np
+
+    rate, channels = reader.getframerate(), reader.getnchannels()
+    size = min(reader.getnframes() // 2, math.ceil(Fraction(rate * PAD_FRAMES, 30)))
+    pads = []
+    for edge in (0, 1):
+        reader.setpos(edge * (reader.getnframes() - size))
+        raw = reader.readframes(size)
+        if len(raw) != size * channels * 2:
+            raise ValueError("Incomplete speech edge")
+        samples = np.frombuffer(raw, dtype="<i2").reshape(-1, channels).astype(np.int32)
+        # About -60 dBFS peak. Any louder sample in either channel stops credit.
+        active = (np.abs(samples) > 32).any(axis=1)
+        if edge:
+            active = active[::-1]
+        quiet = int(active.argmax()) if active.any() else size
+        pads.append(PAD_FRAMES - min(PAD_FRAMES, quiet * 30 // rate))
+    return pads
+
+
+def cue_frames(source):
+    spoken = math.ceil(Fraction(source["samples"] * 30, source["sample_rate"]))
+    return spoken + sum(source.get("padding_frames", (PAD_FRAMES, PAD_FRAMES)))
 
 
 def timed_storyboard(storyboard, voices, *, policy=None, sources=None):
@@ -39,10 +66,9 @@ def timed_storyboard(storyboard, voices, *, policy=None, sources=None):
         return fit_measured(storyboard, voices, sources or {})
     values = storyboard.model_dump(mode="json")
     for index, source in voices.items():
-        speech_frames = math.ceil(Fraction(source["samples"] * 30, source["sample_rate"]))
         shot = values["scenes"][index]
         minimum = 30 if policy == "speech" and shot["visual_kind"] == "graphics" else shot["duration_frames"]
-        shot["duration_frames"] = max(minimum, speech_frames + 12)
+        shot["duration_frames"] = max(minimum, cue_frames(source))
     return type(storyboard).model_validate(values)
 
 
@@ -159,11 +185,15 @@ def mix(
                 source_samples = (
                     math.ceil(Fraction(source["samples"] * RATE, source["sample_rate"])) if source else 0
                 )
+                lead = PAD_FRAMES
+                if source and not continuous and "padding_frames" in source:
+                    lead = source["padding_frames"][0]
+                onset = lead * SAMPLES_PER_FRAME
                 for local in range(0, frames, BLOCK):
                     check()
                     count = min(BLOCK, frames - local)
                     signal = np.zeros((count, 2), dtype=np.float32)
-                    speech_first, speech_end = max(local, CUE), min(local + count, CUE + source_samples)
+                    speech_first, speech_end = max(local, onset), min(local + count, onset + source_samples)
                     if cue and speech_end > speech_first:
                         values, copied = cue.read(speech_end - speech_first)
                         if copied < speech_end - speech_first - 2:
@@ -182,8 +212,8 @@ def mix(
                             # Smooth 120-ms attack/release around the spoken cue;
                             # no per-syllable music pumping.
                             times = np.arange(local, local + count, dtype=np.float64)
-                            before = np.clip((CUE - times) / (RATE * 0.12), 0.0, 1.0)
-                            after = np.clip((times - CUE - source_samples) / (RATE * 0.12), 0.0, 1.0)
+                            before = np.clip((onset - times) / (RATE * 0.12), 0.0, 1.0)
+                            after = np.clip((times - onset - source_samples) / (RATE * 0.12), 0.0, 1.0)
                             fade *= duck + (1.0 - duck) * np.maximum(before, after)
                         signal += values * (music_gain * fade[:, None])
                     if not np.isfinite(signal).all():

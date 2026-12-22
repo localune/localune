@@ -10,6 +10,7 @@ RUN pip install --no-cache-dir pydantic==2.13.5 pillow==12.3.0
 COPY --from=sdk /usr/local/bin/node /usr/local/bin/node
 COPY --from=sdk /opt/sdk /opt/sdk
 COPY code/ /opt/ai-station/ai_station_runner/
+RUN chmod 0555 /opt/ai-station/ai_station_runner/motion_ffmpeg.sh
 ARG AI_STATION_MOTION_RECIPE
 LABEL ai-station.motion.protocol="1" ai-station.motion.recipe="${AI_STATION_MOTION_RECIPE}"
 ENV PYTHONPATH=/opt/ai-station PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1

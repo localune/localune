@@ -155,3 +155,44 @@ def test_director_fits_requested_duration_and_preserves_explicit_shared_visuals(
         assert [s["duration_frames"] for s in plan["scenes"]] == [120, 120]
         assert plan["scenes"][1]["reuse_scene"] == 0
         assert plan["scenes"][1]["title"] == "A new explanation"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("response", ["invalid", "shorter", "closer"])
+async def test_timing_advice_can_improve_but_never_lose_a_valid_original_story(monkeypatch, response):
+    from types import SimpleNamespace
+
+    from app.studio_director import StudioDirector
+    from test_studio_automatic_presenter import film_scenes
+
+    plan = board(scenes=film_scenes())
+    draft = json.dumps(plan)
+    for scene in plan["scenes"]:
+        scene["narration"] = scene["narration"] * 2 if response == "closer" else "Hi."
+    answers = iter([draft, "{}" if response == "invalid" else json.dumps(plan)])
+    events = []
+    monkeypatch.setattr("app.studio_director.append_event", lambda *a: events.append(a[-2]))
+
+    async def db(action):
+        return action()
+
+    async def consume(*args, **kwargs):
+        return next(answers)
+
+    director = StudioDirector()
+    monkeypatch.setattr(director, "consume", consume)
+    frozen = {
+        "brief": "Explain light",
+        "options": {"format": "film", "aspect": "landscape", "duration_seconds": 20, "audio": "voice_music"},
+        "generated_host": "An adult presenter",
+        "timed_cast": True,
+        "cutaways": True,
+        "original_narration": True,
+        "presenter_pace": "natural",
+    }
+    run = SimpleNamespace(
+        id="qa", parameters={"frozen": frozen, "sources": {}, "feedback": "", "prior_storyboard": None}
+    )
+    selected = await director.prepare(None, run, db)
+    assert "studio.storyboard.correction_requested" in events
+    assert selected.scenes[0].narration == film_scenes()[0]["narration"] * (2 if response == "closer" else 1)

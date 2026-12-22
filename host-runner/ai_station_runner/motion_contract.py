@@ -28,7 +28,26 @@ class Metric(Fields):
     label: str = Field(min_length=1, max_length=100)
 
 
-Illustration = Literal["processor", "waveform", "conversation", "layers", "orbit", "branch"]
+MarkerColor = Literal["red", "orange", "yellow", "green", "teal", "blue", "purple", "white"]
+
+
+class MarkerPlot(Fields):
+    """Countable symbols in a fixed arrangement, independent of diffusion sampling."""
+
+    arrangement: Literal["ring", "grid", "row"]
+    count: StrictInt = Field(ge=1, le=24)
+    color: MarkerColor
+    center: MarkerColor | None = None
+    boundary: Literal["line", "circle", "none"] = "none"
+
+    @model_validator(mode="after")
+    def center_in_ring(self):
+        if self.arrangement != "ring" and (self.center or self.boundary != "none"):
+            raise ValueError("Center and boundary only apply to rings")
+        return self
+
+
+Illustration = Literal["processor", "waveform", "conversation", "layers", "orbit", "branch"] | MarkerPlot
 
 
 class Scene(Fields):

@@ -5,12 +5,79 @@ import json
 import os
 import stat
 import subprocess
+import sys
+import tempfile
+import time
 from pathlib import Path
 
 from ai_station_runner.motion_assets import asset_names, container_limits, request_digest, stage_assets
-from ai_station_runner.motion_codec import check_source, probe
+from ai_station_runner.motion_codec import check_source, probe, smooth_cutaway
 from ai_station_runner.motion_contract import MotionRequest
 from ai_station_runner.motion_document import document
+
+
+def retryable_extraction(log):
+    """Only retry the pinned SDK's structured, transient extraction failures."""
+    prefix = "[WARN] Video extraction produced typed source failures "
+    for line in reversed(log.splitlines()):
+        if not line.startswith(prefix):
+            continue
+        try:
+            event = json.loads(line[len(prefix) :])
+        except (ValueError, RecursionError):
+            return False
+        return (
+            isinstance(event, dict)
+            and event.get("code") == "VIDEO_EXTRACTION_FAILED"
+            and event.get("retryable") is True
+            and isinstance(event.get("failures"), list)
+            and bool(event["failures"])
+            and all(
+                isinstance(item, dict) and item.get("kind") in ("ffmpeg_timeout", "ffmpeg_transient")
+                for item in event["failures"]
+            )
+        )
+    return False
+
+
+def render_video(root, temporary, env):
+    """One retry in the owned container, reusing verified inputs and the same deadline."""
+    deadline = time.monotonic() + 3300
+    for attempt, workers in enumerate((2, 1), 1):
+        destination = temporary if attempt == 1 else temporary.with_name("retry.mp4")
+        command = [
+            "/usr/local/bin/node",
+            "/opt/sdk/node_modules/hyperframes/bin/hyperframes.mjs",
+            "render",
+            str(root),
+            "--output",
+            str(destination),
+            "--fps",
+            "30",
+            "--quality",
+            "high",
+            "--workers",
+            str(workers),
+            "--no-browser-gpu",
+            "--strict",
+            "--frames-cache-dir",
+            "off",
+        ]
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Studio render budget exhausted")
+        with tempfile.TemporaryFile(dir=env["TMPDIR"]) as log:
+            result = subprocess.run(command, env=env, stderr=log, timeout=remaining)
+            log.seek(max(0, log.tell() - 65536))
+            tail = log.read().decode("utf-8", errors="replace")
+        sys.stderr.write(tail)
+        if result.returncode == 0:
+            if destination != temporary:
+                destination.replace(temporary)
+            return attempt
+        if result.returncode != 1 or attempt != 1 or not retryable_extraction(tail):
+            result.check_returncode()
+        print("motion.export.retry_extraction", flush=True)
 
 
 def main():
@@ -26,6 +93,7 @@ def main():
     root = Path("/work/project")
     names = asset_names(request)
     installed = {"ffprobe": "/usr/bin/ffprobe", "ffmpeg": "/usr/bin/ffmpeg"}
+    smoothed = 0
     for source in request.sources:
         target = root / names[str(source.artifact_id)]
         if target.is_symlink() or target.resolve() != target:
@@ -41,6 +109,7 @@ def main():
             ):
                 raise ValueError("Motion source bytes changed")
         check_source(installed, source, target, request)
+        smoothed += int(smooth_cutaway(installed, source, target, request))
     stage_assets("/opt/sdk", root)
     html, compilation = document(request.composition, names, audio=request.audio_artifact_id is not None)
     (root / "index.html").write_text(html)
@@ -52,7 +121,7 @@ def main():
         "HOME": "/tmp/home",
         "XDG_CACHE_HOME": "/tmp/cache",
         "HYPERFRAMES_BROWSER_PATH": "/usr/bin/chromium",
-        "HYPERFRAMES_FFMPEG_PATH": "/usr/bin/ffmpeg",
+        "HYPERFRAMES_FFMPEG_PATH": str(Path(__file__).with_name("motion_ffmpeg.sh")),
         "HYPERFRAMES_FFPROBE_PATH": "/usr/bin/ffprobe",
         "HYPERFRAMES_NO_UPDATE_CHECK": "1",
         "CI": "1",
@@ -82,29 +151,7 @@ def main():
         raise ValueError("Motion layout inspection failed")
     print("motion.layout.verified", flush=True)
     temporary = output / "render.mp4"
-    subprocess.run(
-        [
-            "/usr/local/bin/node",
-            "/opt/sdk/node_modules/hyperframes/bin/hyperframes.mjs",
-            "render",
-            str(root),
-            "--output",
-            str(temporary),
-            "--fps",
-            "30",
-            "--quality",
-            "high",
-            "--workers",
-            "2",
-            "--no-browser-gpu",
-            "--strict",
-            "--frames-cache-dir",
-            "off",
-        ],
-        env=env,
-        check=True,
-        timeout=3300,
-    )
+    attempts = render_video(root, temporary, env)
     info = probe(installed, temporary)
     video = [s for s in info["streams"] if s.get("codec_type") == "video"]
     sound = [s for s in info["streams"] if s.get("codec_type") == "audio"]
@@ -152,8 +199,10 @@ def main():
         "has_audio": bool(sound),
         "compilation": compilation,
         "layout": qc["layout"],
+        "render_attempts": attempts,
         **({"presenter": qc["presenter"]} if qc.get("presenter") else {}),
         "bounds": bounds,
+        "interpolated_presenter_clips": smoothed,
     }
     (output / "report.json").write_text(json.dumps(report))
     print("motion.export.verified", flush=True)

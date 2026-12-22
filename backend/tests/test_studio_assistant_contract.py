@@ -245,7 +245,7 @@ def test_source_material_duplicate_is_canonical_but_unrelated_aliases_remain_inv
     [
         dict(presenter_placement="cutaways"),
         dict(presenter_quality="quality"),
-        dict(voice_language="pl"),
+        dict(voice_engine="chatterbox", voice_language="pl"),
         dict(voice_reference="input:audio:1", voice_language="shell"),
         dict(presenter_reference="input:image:1", presenter_quality="arbitrary"),
         dict(cutaways=["video-id"]),
@@ -255,3 +255,104 @@ def test_source_material_duplicate_is_canonical_but_unrelated_aliases_remain_inv
 def test_film_options_cannot_grant_resource_or_execution_authority(extra):
     with pytest.raises(ValidationError):
         StudioCall(instruction="Explain refraction", **extra)
+
+
+def test_speech_language_does_not_authorize_cloning():
+    args = StudioCall(instruction="Explain volcanoes", voice_language="pl")
+    assert args.voice_reference is None
+    assert args.voice_engine is None
+
+
+@pytest.mark.parametrize("overrides", [{"audio": "silent"}, {"audio": "music"}, {"source_material": "prior"}])
+def test_original_speaking_host_requires_new_narrated_material(overrides):
+    with pytest.raises(ValidationError):
+        StudioIntent(generated_presenter={"portrait_prompt": "An adult presenter"}, **overrides)
+
+
+def test_film_dependencies_are_selected_by_frozen_aliases(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.studio_assistant_contract import ready_studio_action
+    from app.studio_assistant_inputs import selected_research
+
+    alias = "input:source:2"
+    links = {"input:source:1": "https://unused.example", alias: "https://sciences.example"}
+    outcome = {
+        "kind": "studio_material",
+        "description": "An explainer",
+        "source_inputs": [alias],
+        "studio": StudioIntent(generated_presenter={"portrait_prompt": "A lab host"}).model_dump(),
+    }
+    context = dict(
+        instruction="Create an explainer",
+        sources=links,
+        tools=["web.read", "studio.produce"],
+        remaining_tool_budget=2,
+        observations=[],
+        outcomes=[outcome],
+        missing_outcomes=[outcome],
+    )
+    action = ready_studio_action(context)
+    assert action["tool"] == "web.read" and action["arguments"] == {"sources": [alias]}
+    assert ready_studio_action({**context, "tools": ["studio.produce"]}) is None
+    assert ready_studio_action({**context, "remaining_tool_budget": 1}) is None
+    assert ready_studio_action({**context, "inputs_and_results": [dict(alias="input:image:1")]}) is None
+    assert ready_studio_action({**context, "outcomes": [outcome, outcome]}) is None
+    read = {**action, "status": "succeeded"}
+    assert ready_studio_action({**context, "observations": [read]})["tool"] == "studio.produce"
+    assert ready_studio_action({**context, "observations": [{**read, "status": "failed"}]}) is None
+    monkeypatch.setattr("app.assistant_controller.sources", lambda *_: links)
+    pages = [{"url": url, "status": 200, "text": "facts " + key} for key, url in links.items()]
+    root = SimpleNamespace(
+        parameters={},
+        metadata_json={
+            "controller_steps": [
+                {**action, "observation": {"status": "succeeded", "tool_data": [{"pages": pages}]}}
+            ]
+        },
+    )
+    assert selected_research(None, root, outcome) == [{"url": links[alias], "text": "facts " + alias}]
+    pages[1]["status"] = 404
+    with pytest.raises(ValueError, match="selected public source"):
+        selected_research(None, root, outcome)
+
+
+def test_repeated_frozen_presenter_settings_bind_only_to_their_own_outcome():
+    from app.studio_assistant_contract import bind_presenter_arguments
+
+    intent = StudioIntent(generated_presenter={"portrait_prompt": "Adult presenter"})
+    film = dict(kind="studio_material", outcome_index=1, studio=intent.model_dump())
+    other = dict(kind="studio_material", outcome_index=0, studio={})
+    args = dict(
+        instruction="Explain refraction.",
+        voice_language="pl",
+        presenter_quality="quality",
+        presenter_placement="cutaways",
+    )
+    assert bind_presenter_arguments(args, [other, film]) == args
+    call = StudioCall.model_validate(bind_presenter_arguments(dict(args, outcome_index=1), [other, film]))
+    assert call.voice_language == "pl" and call.speech_engine == "fish_s2_pro"
+    assert call.presenter_reference is None and call.presenter_quality is None
+    with pytest.raises(ValidationError):
+        StudioCall.model_validate(bind_presenter_arguments(dict(args, presenter_quality="fast"), [film]))
+
+
+def test_both_intent_planners_describe_the_same_original_film_contract():
+    from app.assistant_decisions import INTENT_SYSTEM
+    from app.assistant_intents import PLANNING_SYSTEM
+    from app.studio_assistant_contract import ORIGINAL_PRESENTER_GUIDANCE
+
+    for planner in (PLANNING_SYSTEM, INTENT_SYSTEM):
+        assert planner.count(ORIGINAL_PRESENTER_GUIDANCE) == 1
+        for key in ("speaker", "language", "cinematic", "casting", "portrait_prompt"):
+            assert f'"{key}"' in ORIGINAL_PRESENTER_GUIDANCE
+    host = dict(
+        speaker="female",
+        language="pl",
+        cinematic=True,
+        casting="Lektorka, która opowiada o astronomii z autentyczną ciekawością. Spokojne tempo, lekki uśmiech i wyraźne akcenty.",
+        portrait_prompt="An adult astronomer in an observatory",
+    )
+    assert StudioIntent(generated_presenter=host).generated_presenter.casting == host["casting"]
+    with pytest.raises(ValidationError):
+        StudioIntent(generated_presenter={**host, "casting": "presenter [another direction]"})

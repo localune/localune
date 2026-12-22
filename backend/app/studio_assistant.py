@@ -15,6 +15,7 @@ from app.permissions import require
 from app.runs import transition
 from app.state import TERMINAL, RunStatus
 from app.studio_assistant_contract import StudioCall, StudioIntent, reference_ids, selected_context
+from app.studio_assistant_inputs import create_portrait, resolve_presenter, selected_research
 
 NAME = "assistant_studio"
 PERMISSIONS = ("filesystem_read", "workspace_write")
@@ -47,7 +48,7 @@ def request_parameters(session, root, raw):
         raise ValueError("This Studio outcome was stopped in this turn. A new instruction can resume work.")
     if index in exhausted_studio_outcomes(observations):
         raise ValueError(
-            "This Studio outcome exhausted its bounded planning corrections. Preserve the failed draft and explain the actual failure; a new instruction may revise it. Do not recreate the whole workflow with a paraphrase."
+            "This Studio outcome exhausted its automatic attempts. Preserve completed work and explain the failed stage. Do not recreate the whole workflow with a paraphrase."
         )
     if not any(p.get("outcome_index") == index for p in missing_outcomes(observations, outcomes)):
         raise ValueError("This Studio outcome is already fulfilled")
@@ -99,6 +100,32 @@ def request_parameters(session, root, raw):
             for alias, entry in entries.items()
             if entry.get("snapshot", {}).get("id") == captured_source["export_artifact_id"]
         }
+        # Recent media may point to a subtitled derivative of the master.
+        # Only the captured master authorizes the operation. Derivatives
+        # can identify that same edit, never provide new media authority.
+        for alias in set(required) | set(args.references):
+            entry = entries.get(alias, {})
+            identity = entry.get("snapshot", {}).get("id")
+            if entry.get("type") != "video" or not identity or alias in composite:
+                continue
+            item = session.get(Artifact, identity)
+            if (
+                item
+                and item.owner_id == root.owner_id
+                and item.metadata_json.get("clean_video_id") == captured_source["export_artifact_id"]
+                and item.metadata_json.get("studio_revision_id") == captured_source["revision_id"]
+                and item.run_id
+            ):
+                origin = session.get(Run, item.run_id)
+                if (
+                    origin
+                    and origin.owner_id == root.owner_id
+                    and origin.status == "succeeded"
+                    and origin.executor_type == "studio_subtitles"
+                    and origin.parameters.get("source", {}).get("artifact_id")
+                    == captured_source["export_artifact_id"]
+                ):
+                    composite.add(alias)
         required = [alias for alias in required if alias not in composite]
         if composite.intersection(args.references):
             raise ValueError(
@@ -122,6 +149,24 @@ def request_parameters(session, root, raw):
         # catalog() already checked this owner's exact captured snapshot and grants.
         voice = voice_sample(session, entry["snapshot"]["id"])
     presenter = None
+    profiles = {"quality": QUALITY_PROFILE, "q4": Q4_PROFILE, "fast": FAST_PROFILE, "standard": PROFILE}
+    portrait = {}
+    if generated := intent.generated_presenter:
+        if args.presenter_reference:
+            raise ValueError("This film already requested an original presenter")
+        portrait = {
+            "portrait_prompt": " ".join(filter(None, [generated.casting, generated.portrait_prompt])),
+            **({"voice_casting": generated.casting} if generated.casting and not voice else {}),
+            **({"presenter_pace": generated.pace or "natural"} if not voice else {}),
+            **({"cinematic": True} if generated.cinematic and generated.placement == "cutaways" else {}),
+            **({"presenter_language": generated.language} if generated.language else {}),
+            **({"presenter_speaker": generated.speaker} if generated.speaker and not voice else {}),
+            "portrait_model": root.parameters.get("controller_image_catalog", {})
+            .get("defaults", {})
+            .get("choices", {})
+            .get("t2i"),
+        }
+        presenter = {"placement": generated.placement, "generation_profile": profiles[generated.quality]}
     if args.presenter_reference:
         if entries.get(args.presenter_reference, {}).get("type") != "image":
             raise ValueError("Choose a supplied image alias for the presenter")
@@ -130,36 +175,47 @@ def request_parameters(session, root, raw):
         )[0]
         presenter = {"image_artifact_id": image, "placement": args.presenter_placement or "auto"}
         if args.presenter_quality:
-            presenter["generation_profile"] = {
-                "quality": QUALITY_PROFILE,
-                "q4": Q4_PROFILE,
-                "fast": FAST_PROFILE,
-                "standard": PROFILE,
-            }[args.presenter_quality]
+            presenter["generation_profile"] = profiles[args.presenter_quality]
+    if (intent.diagram_revision or intent.subtitles_only) and (
+        voice or presenter or references or args.voice_language
+    ):
+        raise ValueError("Use the existing film alone for a subtitle-only export")
     inherited_voice = None
-    if not voice and source and root.parameters.get("mcp_capabilities") is None:
+    if not intent.subtitles_only and not voice and source and root.parameters.get("mcp_capabilities") is None:
         old = session.get(Run, captured_source["wrapper_id"])
-        if old.parameters.get("voice_sample") and chosen["options"]["audio"] in {"voice", "voice_music"}:
+        prior = old.metadata_json.get("original_voice") or old.parameters
+        if prior.get("voice_sample") and chosen["options"]["audio"] in {"voice", "voice_music"}:
             inherited_voice = {
-                "voice_sample": old.parameters["voice_sample"],
-                "voice_language": old.parameters.get("voice_language"),
-                "voice_engine": frozen_voice_engine(old.parameters),
+                "voice_sample": prior["voice_sample"],
+                "voice_language": prior.get("voice_language"),
+                "voice_engine": frozen_voice_engine(prior),
+                **({"studio_cast": prior["studio_cast"]} if prior.get("studio_cast") else {}),
             }
     inherited_presenter = False
     if (
         presenter is None
+        and not intent.subtitles_only
         and source
         and (source[2].parameters.get("presenter") or source[2].parameters.get("cutaways"))
     ):
         old_wrapper = session.get(Run, captured_source["wrapper_id"])
         if old_wrapper.parameters.get("presenter"):
-            presenter = old_wrapper.parameters["presenter"]
+            presenter = resolve_presenter(session, old_wrapper)
             inherited_presenter = True
-    if (voice or presenter) and chosen["options"]["audio"] not in {"voice", "voice_music"}:
+    research = selected_research(session, root, outcome)
+    if (voice or presenter or args.voice_language) and chosen["options"]["audio"] not in {
+        "voice",
+        "voice_music",
+    }:
         raise ValueError("A speaking presenter or a voice sample requires narration")
     return {
         "controller_parent_id": root.id,
         "instruction": args.instruction,
+        **({"subtitle_language": intent.subtitle_language} if intent.subtitle_language else {}),
+        **({"subtitles_only": True} if intent.subtitles_only else {}),
+        **portrait,
+        **({"research": research} if research else {}),
+        **({"narration_language": args.voice_language} if args.voice_language and not voice else {}),
         "title": args.title,
         "outcome_index": index,
         "reference_artifact_ids": references,
@@ -215,18 +271,32 @@ def production_voice(session, params, revision):
 
 
 def child_tasks(session, wrapper):
-    """Closed two-stage receipt, also used by Stop; no model-chosen traversal."""
+    """Closed ordered stage receipt, also used by Stop; no model-chosen traversal."""
     receipts = wrapper.metadata_json.get("studio_assistant_children", [])
-    if [r["kind"] for r in receipts] not in ([], ["plan"], ["plan", "production"]):
+    stages = ["plan", *(["portrait"] if wrapper.parameters.get("portrait_prompt") else []), "production"]
+    if wrapper.parameters.get("subtitles_only"):
+        stages = []
+    if wrapper.parameters.get("subtitle_language"):
+        stages.append("subtitles")
+    if [r["kind"] for r in receipts] != stages[: len(receipts)]:
         raise ValueError("Studio assistant child registry changed")
     result = []
     for receipt in receipts:
         primary = session.get(Run, receipt["run_id"])
-        expected = {"plan": "studio_director", "production": "studio_production_step"}.get(receipt["kind"])
+        expected = {
+            "plan": "studio_director",
+            "subtitles": "studio_subtitles",
+            "portrait": "photo_pipe",
+            "production": "studio_production_step",
+        }.get(receipt["kind"])
         if not (
             expected
             and primary
             and primary.executor_type == expected
+            and (
+                receipt["kind"] != "portrait"
+                or (primary.capability == "image.generate" and primary.parameters.get("mode") == "t2i")
+            )
             and primary.parent_run_id == wrapper.id
             and primary.task_id == receipt["task_id"]
             and primary.task_id != wrapper.task_id
@@ -357,7 +427,7 @@ def stage_runs(session, kind, primary):
     return rows
 
 
-def recorded_final_output(session, wrapper):
+def recorded_final_output(session, wrapper, *, clean=False):
     """Find a registered, completed export, including an unavailable Library record."""
     from app.assistant_controller import verify_wrapper
     from app.studio_production import registered_export_run
@@ -369,15 +439,26 @@ def recorded_final_output(session, wrapper):
     ):
         raise ValueError("Invalid Studio controller binding")
     verify_wrapper(session, wrapper)
-    production = next((p for k, p in child_tasks(session, wrapper) if k == "production"), None)
-    if production is None:
-        return None
-    rows = stage_runs(session, "production", production)
-    if any(r.status != "succeeded" for r in rows):
-        return None
-    render = registered_export_run(production, rows)
-    if render is None:
-        return None
+    children = child_tasks(session, wrapper)
+    if not clean and wrapper.parameters.get("subtitle_language"):
+        if not children or children[-1][0] != "subtitles":
+            return None
+        render = children[-1][1]
+        if (
+            render.status != "succeeded"
+            or render.parameters.get("subtitle_language") != wrapper.parameters["subtitle_language"]
+        ):
+            return None
+    else:
+        production = next((p for k, p in children if k == "production"), None)
+        if production is None:
+            return None
+        rows = stage_runs(session, "production", production)
+        if any(r.status != "succeeded" for r in rows):
+            return None
+        render = registered_export_run(production, rows)
+        if render is None:
+            return None
     query = select(Artifact).where(
         Artifact.run_id == render.id, Artifact.artifact_type == "video", Artifact.mime_type == "video/mp4"
     )
@@ -410,8 +491,8 @@ def available_final_output(session, output):
     return output
 
 
-def final_output(session, wrapper):
-    return available_final_output(session, recorded_final_output(session, wrapper))
+def final_output(session, wrapper, *, clean=False):
+    return available_final_output(session, recorded_final_output(session, wrapper, clean=clean))
 
 
 def studio_result_data(session, wrapper, output):
@@ -428,6 +509,17 @@ def studio_result_data(session, wrapper, output):
         if isinstance(output.metadata_json.get("frames"), int) and output.metadata_json.get("fps") == 30
         else None,
     }
+
+
+def enqueue_subtitles(session, wrapper, source):
+    from app.assistant_controller import wait_for
+    from app.studio_subtitles import create_subtitles
+
+    task = create_subtitles(session, wrapper, source)
+    attach(session, wrapper, task, "subtitles")
+    wait_for(session, wrapper, stage_runs(session, "subtitles", task))
+    session.commit()
+    return "done"
 
 
 class AssistantStudioExecutor:
@@ -518,9 +610,31 @@ class AssistantStudioExecutor:
                 != params["reference_artifact_ids"]
             ):
                 raise ValueError("The frozen Studio references changed")
+            if params.get("subtitles_only"):
+                if (
+                    not source
+                    or not intent.subtitles_only
+                    or intent.subtitle_language != params.get("subtitle_language")
+                ):
+                    raise ValueError("Choose a captured film and subtitle language")
+                run.metadata_json = {**run.metadata_json, "studio_material_id": source[0].id}
+                return enqueue_subtitles(
+                    session, run, session.get(Artifact, params["source_material"]["export_artifact_id"])
+                )
             # One transaction publishes material, planning Task and the receipt.
             from app.studio_revision_reuse import audio_contract
 
+            if params.get("presenter_speaker") and controller.parameters.get("mcp_capabilities") is None:
+                from app.studio_cast import bind_voice
+
+                bind_voice(session, run)
+            coverage = {}
+            if params.get("cinematic"):
+                from app.video import capabilities as video_capabilities
+
+                available = video_capabilities()
+                motion = available.get("available") and "generate" in available.get("modes", [])
+                coverage = {"cinematic_insert": "video" if motion else "image"}
             visual_inputs = []
             if source:
                 from app.studio_conversation import prior_visuals
@@ -584,6 +698,27 @@ class AssistantStudioExecutor:
                 provider_snapshot=frozen_provider,
                 frozen={
                     "brief": brief,
+                    **coverage,
+                    **(
+                        {"timed_cast": True}
+                        if run.metadata_json.get("original_voice", {}).get("studio_cast")
+                        and params.get("timing_policy") == "fit"
+                        else {}
+                    ),
+                    **(
+                        {"narration_language": params["presenter_language"]}
+                        if params.get("presenter_language")
+                        else {}
+                    ),
+                    **({"original_narration": True} if intent.original_narration and not source else {}),
+                    **(
+                        {"generated_host": params["portrait_prompt"]} if params.get("portrait_prompt") else {}
+                    ),
+                    **{
+                        k: params[k]
+                        for k in ("research", "narration_language", "voice_casting", "presenter_pace")
+                        if k in params
+                    },
                     "options": params["options"],
                     "project_snapshot": params["project_snapshot"],
                     **(
@@ -597,6 +732,7 @@ class AssistantStudioExecutor:
                                 {"scene": v["scene"], "artifact_id": v["artifact_id"]} for v in visual_inputs
                             ],
                             "existing_visuals_only": not intent.refresh_visuals,
+                            **({"diagram_revision": True} if intent.diagram_revision else {}),
                             "fit_duration": intent.duration_seconds is not None,
                             **(
                                 {"preserved_audio": audio_contract(source[1])}
@@ -629,15 +765,25 @@ class AssistantStudioExecutor:
                     if failure
                     else "A required Run did not finish successfully"
                 )
+                if (
+                    failure
+                    and failure.executor_type == "motion_render"
+                    and "VIDEO_EXTRACTION_FAILED" in failure.error_message
+                ):
+                    # The isolated renderer has already handled eligible retries.
+                    reason = (
+                        "The final export could not extract video frames. "
+                        "Preserve the takes and soundtrack. Retry the export in Studio"
+                    )
                 error = (
                     StudioSourceUnavailable
                     if failure and failure.error_type == "StudioSourceUnavailable"
                     else ValueError
                 )
                 raise error(f"Studio {kind} did not complete: {reason}. Finished results remain available.")
-            if kind == "plan":
+            if kind in {"plan", "portrait"}:
                 revision = session.scalar(
-                    select(StudioRevision).where(StudioRevision.source_run_id == primary.id)
+                    select(StudioRevision).where(StudioRevision.source_run_id == kids[0][1].id)
                 )
                 if revision is None or revision.material_id != run.metadata_json["studio_material_id"]:
                     raise ValueError("The completed Studio storyboard is missing")
@@ -650,6 +796,8 @@ class AssistantStudioExecutor:
                 from app.resources import defer_resource_run
 
                 readiness = studio_render.capabilities()
+                clock = "studio_renderer_check_started_at"
+                budget = timedelta(minutes=2)
                 if (
                     readiness.get("available")
                     and params.get("presenter")
@@ -660,16 +808,25 @@ class AssistantStudioExecutor:
                     generation = params["presenter"].get("generation_profile", whole_avatars.PROFILE)
                     selected = whole_avatars.select_profile(whole_avatars.capabilities(), generation)
                     if selected.get("readiness") == "checking":
+                        # The host verifies several multi-GB weights serially.
+                        # Give each stage its own clock, independent of the renderer.
                         readiness = selected
+                        clock = "studio_avatar_check_started_at"
+                        budget = timedelta(minutes=10)
+                    elif params.get("portrait_prompt") and not selected.get("available"):
+                        raise ValueError(
+                            selected.get("reason")
+                            or "Prepare the selected avatar model before generating a presenter"
+                        )
                 if not readiness.get("available") and readiness.get("readiness") == "checking":
-                    started = run.metadata_json.get("studio_renderer_check_started_at")
-                    if started and utcnow() - datetime.fromisoformat(started) > timedelta(minutes=2):
+                    started = run.metadata_json.get(clock)
+                    if started and utcnow() - datetime.fromisoformat(started) > budget:
                         raise ValueError(
                             "Studio runtime verification did not finish; inspect its readiness before continuing"
                         )
                     run.metadata_json = {
                         **run.metadata_json,
-                        "studio_renderer_check_started_at": started or utcnow().isoformat(),
+                        clock: started or utcnow().isoformat(),
                     }
                     defer_resource_run(run)
                     append_event(
@@ -679,6 +836,16 @@ class AssistantStudioExecutor:
                         {"reason": readiness.get("reason", "Checking the isolated renderer")},
                     )
                     wait_for(session, run, [])
+                    session.commit()
+                    return "done"
+                if params.get("portrait_prompt") and not readiness.get("available"):
+                    raise ValueError(
+                        readiness.get("reason") or "Prepare the Studio renderer before generating a presenter"
+                    )
+                if kind == "plan" and params.get("portrait_prompt"):
+                    portrait = create_portrait(session, run)
+                    attach(session, run, portrait, "portrait")
+                    wait_for(session, run, stage_runs(session, "portrait", portrait))
                     session.commit()
                     return "done"
                 reuse_export = None
@@ -729,14 +896,20 @@ class AssistantStudioExecutor:
                         client_request_id=uuid5(UUID(run.id), "production"),
                         revision_id=revision.id,
                         reuse_export_run_id=reuse_export,
-                        presenter=None if reuse_export else run.parameters.get("presenter"),
-                        voice=None if reuse_export else production_voice(session, params, revision),
+                        presenter=None if reuse_export else resolve_presenter(session, run),
+                        voice=None
+                        if reuse_export
+                        else production_voice(
+                            session, run.metadata_json.get("original_voice") or params, revision
+                        ),
                         timing_policy=run.parameters.get("timing_policy"),
                     ),
                 )
                 attach(session, run, production, "production")
                 wait_for(session, run, stage_runs(session, "production", production))
             else:
+                if kind == "production" and params.get("subtitle_language"):
+                    return enqueue_subtitles(session, run, final_output(session, run, clean=True))
                 output = final_output(session, run)
                 if output is None:
                     raise ValueError("Studio production has no complete final film")
@@ -906,6 +1079,13 @@ def observed_result(session, root, step):
         **(
             {"studio_attempt_exhausted": True}
             if wrapper.error_type == "StudioSourceUnavailable"
+            or (
+                not succeeded
+                and any(
+                    kind == "subtitles" or (kind == "production" and child.metadata_json.get("render_run_id"))
+                    for kind, child in children
+                )
+            )
             or any(
                 kind == "plan"
                 and child.status == "failed"

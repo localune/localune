@@ -113,3 +113,67 @@ def test_old_request_serialization_omits_policy_and_rejects_unknown_strategies(r
     assert request_type(**values, timing_policy="fit").model_dump(mode="json")["timing_policy"] == "fit"
     with pytest.raises(ValueError):
         request_type(**values, timing_policy="truncate_audio")
+
+
+def test_measured_edges_count_once_in_both_edit_and_stem_without_cutting_pcm(tmp_path):
+    import io
+    import wave
+
+    import numpy as np
+    from app.studio_pcm import cue_padding, mix
+
+    raw = np.full((48000, 2), 5, dtype="<i2")
+    raw[4800:36000, 1] = -32768
+    raw[33000:36000, 1] = 9000
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setparams((2, 2, 48000, len(raw), "NONE", "not compressed"))
+        w.writeframes(raw.tobytes())
+    with wave.open(io.BytesIO(buf.getvalue()), "rb") as reader:
+        padding = cue_padding(reader)
+    assert padding == [3, 0]
+    source = {**cue(30), "channels": 2, "padding_frames": padding}
+    original = plan([30, 30], voiced=(0, 1))
+    voices = {0: source, 1: source}
+    edit = timed_storyboard(original, voices, policy="fit")
+    assert edit.frames == 66
+    assert timed_storyboard(original, voices, policy="speech") == edit
+    assert timed_storyboard(original, {0: cue(30), 1: cue(30)}, policy="fit").frames == 84
+
+    dest = tmp_path / "stem.wav"
+    mix(edit, voices, None, lambda stack, source: io.BytesIO(buf.getvalue()), tmp_path / "mix.pcm", dest)
+    with wave.open(str(dest), "rb") as w:
+        output = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").reshape(-1, 2)
+    for start in [0, 33 * 1600]:
+        assert output[start + 9599, 1] > 0
+        assert output[start + 9600, 1] < -30000
+        assert output[start + 4800 + 35999, 1] > 8000
+        assert output[start + 4800 + 47999, 1] > 0
+
+
+def test_measured_cast_moves_idle_holds_to_animated_cards_only():
+    draft = plan([120, 90, 90, 120], voiced=(0, 1, 2, 3))
+    for i in [0, 1, 3]:
+        draft.scenes[i] = draft.scenes[i].model_copy(
+            update={"visual_kind": "graphics", "title": "A graphic", "layout": "statement"}
+        )
+    voices = {i: {**cue(90), "padding_frames": [0, 0]} for i in range(4)}
+    fitted = timed_storyboard(draft, voices, policy="fit")
+    assert [s.duration_frames for s in fitted.scenes] == [102, 126, 90, 102]
+    assert timed_storyboard(fitted, voices, policy="fit") == fitted
+
+
+def test_long_narrated_cast_redistributes_excess_holds_without_touching_video():
+    draft = plan([120, 600, 300, 300, 300, 300, 300, 300, 300, 300, 120], voiced=range(11))
+    for i in (0, 10):
+        draft.scenes[i] = draft.scenes[i].model_copy(
+            update={"visual_kind": "graphics", "title": "Presenter", "layout": "statement"}
+        )
+    draft.scenes[2] = draft.scenes[2].model_copy(update={"visual_kind": "video"})
+    spoken = [120, 300, 300, 300, 300, 300, 300, 300, 300, 300, 120]
+    voices = {i: {**cue(n), "padding_frames": [0, 0]} for i, n in enumerate(spoken)}
+    fitted = timed_storyboard(draft, voices, policy="fit")
+    assert fitted.frames == draft.frames
+    assert fitted.scenes[2].duration_frames == 300
+    assert all(0 <= shot.duration_frames - spoken[i] <= 38 for i, shot in enumerate(fitted.scenes))
+    assert timed_storyboard(fitted, voices, policy="fit") == fitted

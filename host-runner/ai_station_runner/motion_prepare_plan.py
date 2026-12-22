@@ -147,7 +147,10 @@ def source_archive(stage):
                 raise ValueError("Packaged renderer preparation sources exceed their bound")
             item = tarfile.TarInfo(name)
             item.uid = item.gid = 0
-            item.mode, item.size = 0o644, len(content)
+            # Keep the stage command stable so prior installations can verify
+            # their cleanup receipts. Only the fixed SDK launcher is executable.
+            item.mode = 0o555 if name == "opt/ai-station/ai_station_runner/motion_ffmpeg.sh" else 0o644
+            item.size = len(content)
             archive.addfile(item, io.BytesIO(content))
     return output.getvalue()
 

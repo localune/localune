@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from fastapi import HTTPException
 from sqlalchemy import select
 
+from app.assistant_action_contracts import readable_artifact
 from app.assistant_controller_tools import (
     TOOLS,
     available_tools,
@@ -537,6 +538,21 @@ def message_for(session, run):
     if row is None:
         raise ValueError("Controller has no originating response")
     return row
+
+
+def replace_failed_progress(session, root):
+    """Replace only the last dispatch label. Never overwrite actual partial text."""
+    steps = root.metadata_json.get("controller_steps", [])
+    if not steps:
+        return
+    row = session.scalar(select(Message).where(Message.run_id == root.id, Message.role == "assistant"))
+    if row is None or not row.metadata_json.get("partial") or row.content != steps[-1].get("reason"):
+        return
+    completed = sum((s.get("observation") or {}).get("status") == "succeeded" for s in steps)
+    row.content = (
+        f"The workflow stopped. Steps completed successfully: {completed}. "
+        "Check the last error in the activity details before retrying. Completed results are preserved."
+    )
 
 
 def wait_for(session, root, runs):
@@ -1647,7 +1663,7 @@ class AssistantArtifactExecutor:
         results, public_sources = [], []
         for item in run.parameters["inputs"]:
             mime = item["mime_type"]
-            if not (mime.startswith("text/") or mime in {"application/json", "application/pdf"}):
+            if not readable_artifact(item):
                 raise ValueError("Use image inspection or reviewed data tools for this artifact format")
             snapshot = item["snapshot"]
             validate_relative(snapshot["relative_path"])

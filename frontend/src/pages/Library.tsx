@@ -1,10 +1,16 @@
+import { FilmTrack, FilmDownloads } from "../components/media/FilmSubtitles";
 import { artifactUrl } from "../lib/artifact-url";
 import VoiceVolumeAction from "../components/media/VoiceVolumeAction";
 import ArtifactThumbnail from "../components/media/ArtifactThumbnail";
 import { copyText } from "../lib/clipboard";
 import EditTimelineLink from "../components/media/EditTimelineLink";
 import AddSoundLink from "../components/media/AddSoundLink";
-import { Link, useParams, useNavigate } from "react-router-dom";
+import {
+  Link,
+  useParams,
+  useNavigate,
+  useSearchParams,
+} from "react-router-dom";
 import {
   useQuery,
   useMutation,
@@ -35,6 +41,64 @@ import {
   PromptReceipt,
   type TranslationReceipt,
 } from "../components/media/PromptTranslation";
+
+function positive(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
+function durationLabel(value: number) {
+  const seconds = Math.max(1, Math.round(value));
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const mins = Math.floor(seconds / 60);
+  return (
+    (mins >= 60 ? Math.floor(mins / 60) + ":" + pad(mins % 60) : String(mins)) +
+    ":" +
+    pad(seconds % 60)
+  );
+}
+
+function MediaPreview({ artifact }: { artifact: Artifact }) {
+  const [measured, setMeasured] = useState(0);
+  const { duration_seconds, frames, fps, samples, sample_rate } =
+    artifact.metadata;
+  const seconds = positive(duration_seconds)
+    ? duration_seconds
+    : positive(frames) && positive(fps)
+      ? frames / fps
+      : positive(samples) && positive(sample_rate)
+        ? samples / sample_rate
+        : measured;
+  return (
+    <>
+      {artifact.type === "video" ? (
+        <ArtifactThumbnail
+          id={artifact.id}
+          kind="video"
+          onDuration={setMeasured}
+        />
+      ) : (
+        <>
+          <AudioLines size={34} aria-hidden="true" />
+          {!positive(seconds) && (
+            <ArtifactThumbnail
+              id={artifact.id}
+              kind="audio"
+              onDuration={setMeasured}
+            />
+          )}
+        </>
+      )}
+      {positive(seconds) && (
+        <time
+          className="artifact-duration"
+          dateTime={`PT${Math.max(1, Math.round(seconds))}S`}
+        >
+          {durationLabel(seconds)}
+        </time>
+      )}
+    </>
+  );
+}
 
 export function ArtifactCards({
   artifacts,
@@ -119,10 +183,8 @@ export function ArtifactCards({
                   <div
                     className={`artifact-placeholder artifact-kind-${a.type}`}
                   >
-                    {a.type === "video" ? (
-                      <ArtifactThumbnail id={a.id} kind="video" />
-                    ) : a.type === "audio" ? (
-                      <AudioLines size={34} aria-hidden="true" />
+                    {a.type === "video" || a.type === "audio" ? (
+                      <MediaPreview artifact={a} />
                     ) : (
                       <FileText size={30} aria-hidden="true" />
                     )}
@@ -137,6 +199,9 @@ export function ArtifactCards({
                   </div>
                 )}
                 <div>
+                  {a.metadata.library_role === "final" && (
+                    <small className="artifact-final">Final</small>
+                  )}
                   <strong>{name}</strong>
                   <span>
                     {a.metadata.backend ?? a.type}
@@ -159,7 +224,16 @@ export function ArtifactCards({
 
 export function Library() {
   const [kind, setKind] = useState("media");
-  const [view, setView] = useState("active");
+  const [params, setParams] = useSearchParams();
+  const requested = params.get("view");
+  const view =
+    requested === "final" || requested === "working" || requested === "trash"
+      ? requested
+      : "active";
+  function setView(next: string) {
+    setSelected({});
+    setParams(next === "active" ? {} : { view: next });
+  }
   const [search, setSearch] = useState("");
   const [term, setTerm] = useState("");
   const [dragging, setDragging] = useState(false);
@@ -279,6 +353,28 @@ export function Library() {
             </button>
           ))}
         </div>
+        {view !== "trash" && (
+          <div
+            className="library-type-tabs library-views"
+            role="group"
+            aria-label="Collection"
+          >
+            {[
+              ["active", "Library"],
+              ["final", "Final"],
+              ["working", "Working files"],
+            ].map(([value, label]) => (
+              <button
+                type="button"
+                key={value}
+                aria-pressed={view === value}
+                onClick={() => setView(value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         <button
           type="button"
           className={`library-trash-toggle ${view === "trash" ? "is-active" : ""}`}
@@ -406,16 +502,22 @@ export function Library() {
                 ? "No matching artifacts"
                 : view === "trash"
                   ? "Your trash is empty"
-                  : "Make room for your next idea."}
+                  : view === "final"
+                    ? "No final versions yet"
+                    : view === "working"
+                      ? "No working files here"
+                      : "Make room for your next idea."}
             </h2>
             <p>
               {term
                 ? "Try another name, note or type filter."
                 : view === "trash"
                   ? "Artifacts you move to Trash will appear here."
-                  : "Drop an image, WAV, CSV, XLSX or JSON here, or import a file."}
+                  : view === "final" || view === "working"
+                    ? "Choose Edit details on a file to change its collection, or try a different type filter."
+                    : "Drop an image, WAV, CSV, XLSX or JSON here, or import a file."}
             </p>
-            {view !== "trash" && !term && (
+            {view === "active" && !term && (
               <div>
                 <Button asChild variant="secondary">
                   <Link to="/images">Create an image</Link>
@@ -524,7 +626,9 @@ export function ArtifactDetail() {
                       src={artifactUrl(a.id, "file")}
                       aria-label="Generated video"
                       style={{ maxWidth: "100%" }}
-                    />
+                    >
+                      <FilmTrack film={a} />
+                    </video>
                   )}
                   {a.type === "audio" && (
                     <audio
@@ -534,6 +638,7 @@ export function ArtifactDetail() {
                       aria-label="Generated audio"
                     />
                   )}
+                  <FilmDownloads film={a} />
                   <a
                     href={artifactUrl(a.id, "file")}
                     target="_blank"

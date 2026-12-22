@@ -94,7 +94,10 @@ def material_catalog(session, *, owner_id, conversation_id, location, capabiliti
             (Run.status == "succeeded")
             | (
                 (Run.status == "canceled")
-                & (Run.metadata_json["studio_assistant_children"][1]["kind"].as_string() == "production")
+                & (
+                    (Run.metadata_json["studio_assistant_children"][1]["kind"].as_string() == "production")
+                    | (Run.metadata_json["studio_assistant_children"][2]["kind"].as_string() == "production")
+                )
             ),
         )
         .order_by(Run.created_at.desc(), Run.id.desc())
@@ -103,7 +106,7 @@ def material_catalog(session, *, owner_id, conversation_id, location, capabiliti
     result = {}
     for wrapper in candidates:
         try:
-            output = final_output(session, wrapper)
+            output = final_output(session, wrapper, clean=True)
             if output is None:
                 continue
             render = session.get(Run, output.run_id)
@@ -198,7 +201,7 @@ def source_material(
         or revision_fingerprint(revision) != captured["context_sha256"]
     ):
         raise ValueError("The source storyboard changed")
-    output = final_output(session, wrapper)
+    output = final_output(session, wrapper, clean=True)
     if not (
         output
         and output.id == captured["export_artifact_id"]
