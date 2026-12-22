@@ -62,7 +62,9 @@ export default function VoiceVolumeAction({
     artifact.metadata.audio_leveling as { profile?: string } | undefined
   )?.profile;
   const leveled =
-    profile === "speech-volume-v1" || profile === "speech-volume-v2";
+    profile === "speech-volume-v1" ||
+    profile === "speech-volume-v2" ||
+    profile === "speech-volume-v3";
   if (leveled)
     return (
       <div className="voice-level-action">

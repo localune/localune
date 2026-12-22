@@ -293,7 +293,8 @@ class SoundRevision:
                         ):
                             raise ValueError("A source became unavailable")
                 new = []
-                for snap, (path, report) in zip(originals, results, strict=True):
+                auto_titles = [None, *("Short · " + part["title"] for part in parts if part["vertical"])]
+                for snap, (path, report), auto_title in zip(originals, results, auto_titles, strict=True):
                     source, _ = checked_source(session, snap["id"], snap)
                     identity = str(uuid4())
                     relative = artifact_relative(identity, ".mp4")
@@ -322,12 +323,22 @@ class SoundRevision:
                             "sound_revision": report,
                         },
                     )
-                    item.title = (source.title or source.original_filename)[:190] + " · v2"
+                    item.title = (
+                        (source.title or source.original_filename)[:190] + " · " + PROFILE.rsplit("-", 1)[-1]
+                    )
                     new.append(item.id)
                     if (
                         not source.notes
                         and source.metadata_json.get("library_role") == "final"
-                        and not source.library_updated_at
+                        and (
+                            not source.library_updated_at
+                            or (
+                                auto_title
+                                and source.title == auto_title
+                                and episode.finished_at
+                                and source.library_updated_at <= episode.finished_at
+                            )
+                        )
                     ):
                         source.metadata_json = {**source.metadata_json, "library_role": "working"}
                         source.library_updated_at = utcnow()

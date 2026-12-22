@@ -88,10 +88,13 @@ and physical GPU checks.
 
 ## Sentence boundaries
 
-New jobs use `speech-volume-v2`. A quiet frame in a pause used to ask the
+New jobs use `speech-volume-v3`. A quiet frame in a pause used to ask the
 normalizer for unity gain. The smoothed gain could then fall over the previous
 word, especially when recording each cue separately. The second profile drops
 that threshold and keeps the peak limiter and maximum gain. A breath or a
 low noise floor can also become more audible. This is a fixed finishing
 profile for speech, not a denoiser. Old queued jobs keep their selected profile.
-Both profiles count as already leveled when reusing audio in a video.
+Version three shortens each analysis window from 250 to 150 milliseconds
+to follow weaker syllables sooner and disables DC correction so digital
+silence stays silent. All three profiles count as already leveled when
+reusing audio in a video.

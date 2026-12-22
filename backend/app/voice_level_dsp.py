@@ -6,14 +6,21 @@ from fractions import Fraction
 from pathlib import Path
 
 LEGACY_PROFILE = "speech-volume-v1"
-PROFILE = "speech-volume-v2"
-PROFILES = (LEGACY_PROFILE, PROFILE)
+PREVIEW_PROFILE = "speech-volume-v2"
+PROFILE = "speech-volume-v3"
 MAX_SECONDS = 300
 # A quiet block below the old threshold asked for unity gain, pulling the
 # smoothed envelope down across *preceding* voiced syllables. Keep the gain
 # cap, compressor and limiter but let quiet frames keep the speech envelope.
-FILTER = "f=250:g=5:p=0.84:m=6:r=0.12:t=0:c=1"
-LEGACY_FILTER = "f=250:g=5:p=0.84:m=6:r=0.12:t=0.01:c=1"
+# Shorter windows also follow a lower-energy final syllable within a take.
+# DC correction can add an offset to otherwise silent samples after speech.
+# Preserve the exact filter for receipts issued before each revision.
+FILTERS = {
+    LEGACY_PROFILE: "f=250:g=5:p=0.84:m=6:r=0.12:t=0.01:c=1",
+    PREVIEW_PROFILE: "f=250:g=5:p=0.84:m=6:r=0.12:t=0:c=1",
+    PROFILE: "f=150:g=5:p=0.84:m=6:r=0.12:t=0:c=0",
+}
+PROFILES = tuple(FILTERS)
 
 
 def digest(path, check=lambda: None):
@@ -111,7 +118,7 @@ def level_wave(source: Path, output: Path, check=lambda: None, profile=PROFILE):
         compressor = graph.add(
             "acompressor", "threshold=0.0625:ratio=3:attack=10:release=250:knee=2.828:makeup=1:detection=rms"
         )
-        dynamic = graph.add("dynaudnorm", FILTER if profile == PROFILE else LEGACY_FILTER)
+        dynamic = graph.add("dynaudnorm", FILTERS[profile])
         limiter = graph.add("alimiter", "limit=0.89125:level=0:latency=1")
         fmt = graph.add("aformat", f"sample_fmts=fltp:sample_rates={rate}:channel_layouts={layout}")
         sink = graph.add("abuffersink")

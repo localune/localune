@@ -461,4 +461,6 @@ def test_sound_refresh_reuses_the_original_picture_and_cancel_is_atomic(movie, m
             for i, identity in enumerate(result["outputs"][:-1]):
                 item = db.get(Artifact, identity)
                 assert item.parent_artifact_ids == [first[i]]
+                assert db.get(Artifact, first[i]).metadata_json["library_role"] == "working"
+                assert item.metadata_json["library_role"] == "final"
                 assert item.metadata_json["sound_revision"]["video_timestamps_preserved"]

@@ -69,7 +69,7 @@ it("queues a separate repair and links to the copy while retaining the original"
   expect(call[1].method).toBe("POST");
   expect(JSON.parse(call[1].body).client_request_id).toMatch(/^[a-f0-9-]{36}$/);
 });
-it.each(["speech-volume-v1", "speech-volume-v2"])(
+it.each(["speech-volume-v1", "speech-volume-v2", "speech-volume-v3"])(
   "avoids processing %s audio twice",
   (profile) => {
     show({
