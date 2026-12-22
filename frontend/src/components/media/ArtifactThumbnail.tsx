@@ -7,15 +7,17 @@ import { Film } from "lucide-react";
 export default function ArtifactThumbnail({
   id,
   kind,
+  onDuration,
 }: {
   id: string;
-  kind: "image" | "video";
+  kind: "image" | "video" | "audio";
+  onDuration?: (duration: number) => void;
 }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(false);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    if (kind !== "video" || !ref.current) return;
+    if (kind === "image" || !ref.current) return;
     if (typeof IntersectionObserver === "undefined") {
       // Metadata preloading is still bounded by the browser in older clients.
       return;
@@ -34,10 +36,28 @@ export default function ArtifactThumbnail({
   }, [kind]);
   if (kind === "image")
     return <img loading="lazy" src={artifactUrl(id, "thumbnail")} alt="" />;
+  const load =
+    !failed && (visible || typeof IntersectionObserver === "undefined");
+  if (kind === "audio")
+    return (
+      <span ref={ref} className="artifact-audio-probe" aria-hidden="true">
+        {load && (
+          <audio
+            src={artifactUrl(id, "file")}
+            preload="metadata"
+            muted
+            onLoadedMetadata={(event) =>
+              onDuration?.(event.currentTarget.duration)
+            }
+            onError={() => setFailed(true)}
+          />
+        )}
+      </span>
+    );
   return (
     <span ref={ref} className="artifact-video-thumbnail" aria-hidden="true">
       <Film size={30} className="artifact-video-fallback" />
-      {!failed && (visible || typeof IntersectionObserver === "undefined") && (
+      {load && (
         <video
           src={artifactUrl(id, "file")}
           preload="metadata"
@@ -47,8 +67,10 @@ export default function ArtifactThumbnail({
           disablePictureInPicture
           onLoadedMetadata={(event) => {
             const video = event.currentTarget;
-            if (Number.isFinite(video.duration) && video.duration > 0)
+            if (Number.isFinite(video.duration) && video.duration > 0) {
+              onDuration?.(video.duration);
               video.currentTime = Math.min(1, video.duration / 2);
+            }
           }}
           onError={() => setFailed(true)}
         />

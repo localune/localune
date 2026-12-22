@@ -177,3 +177,33 @@ def test_diagram_revisions_need_a_locked_source_and_do_not_mix_with_subtitle_onl
     ):
         with pytest.raises(ValueError):
             StudioIntent.model_validate({**fields, **extra})
+
+
+def test_incomplete_caption_batch_retries_and_optional_review_keeps_complete_draft(monkeypatch):
+    import asyncio
+    import json
+    from types import SimpleNamespace
+
+    from app.local_provider import CompletionLimitReached
+    from app.studio_subtitles import StudioSubtitles
+
+    engine = StudioSubtitles()
+    calls = []
+
+    async def consume(session, run, messages, database, **kw):
+        calls.append(json.loads(messages[-1]["content"]))
+        if len(calls) == 1 or "lines" in calls[-1]:
+            raise CompletionLimitReached("too long")
+        return json.dumps({k: "Przykład" for k in calls[-1]})
+
+    async def database(action):
+        return action()
+
+    monkeypatch.setattr("app.studio_subtitles.append_event", lambda *args: None)
+    monkeypatch.setattr(engine, "consume", consume)
+    run = SimpleNamespace(id="test", parameters={"subtitle_language": "pl"})
+    track = asyncio.run(
+        engine.translate(None, run, database, [(n * 1000, n * 1000 + 700, "Example") for n in range(13)])
+    )
+    assert len(track) == 13 and all(cue[-1] == "Przykład" for cue in track)
+    assert len(calls) == 5 and calls[0] == calls[1] and calls[3] == {"13": "Example"}

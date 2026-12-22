@@ -188,3 +188,19 @@ observes the same operation; uncertain ownership or commit cannot trigger replay
 See the [contract and exact qualification scope](plans/studio-renderer-setup.md).
 This prepares rendering infrastructure; professional long-film quality remains
 a separate acceptance gate.
+
+### Multi-clip exports and recovery
+
+Parallel extraction can exhaust the isolated renderer's 512-task budget when
+each FFmpeg process sizes its own thread pools for every visible host CPU.
+The Studio image gives each SDK FFmpeg invocation one logical CPU for
+automatic pool sizing. The container keeps its four-CPU quota. The separate
+presenter interpolation pass, 30 fps target and final verification still apply.
+
+The renderer retries a transient extraction failure once inside the same
+container, using the same staged sources, soundtrack, timeline and remaining
+time budget. Invalid media, cancellation and verification failures do not
+trigger this retry. If export still fails, chat must not start a new production
+for that outcome in the same turn. Inspect the failed export and preserve its
+takes for a new export. Existing stations need to prepare the new renderer in
+Studio before using the changed image.

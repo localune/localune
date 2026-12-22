@@ -20,6 +20,7 @@ from app.db import utcnow
 from app.events import append_event
 from app.heartbeat import cancel_expired_run
 from app.llama import prepare_consumer
+from app.local_provider import CompletionLimitReached
 from app.models import Artifact, Conversation, Run, StudioRevision, Task
 from app.permissions import require
 from app.providers import ProviderError
@@ -570,7 +571,7 @@ class StudioDirector:
                     pending = None
                 if isinstance(token, CompletionFinished):
                     if token.reason == "length":
-                        raise ProviderError("The local model exhausted its storyboard output budget")
+                        raise CompletionLimitReached("The local model exhausted its storyboard output budget")
                     continue
                 if not isinstance(token, str):
                     raise ProviderError("Unexpected storyboard stream")

@@ -7,6 +7,7 @@ from ai_station_runner.motion_contract import MarkerPlot
 from pydantic import Field
 
 from app.creative_sessions import Fields
+from app.local_provider import CompletionLimitReached
 from app.studio_plan_validation import validate_storyboard
 from app.studio_schema import Shot, Storyboard
 
@@ -68,13 +69,13 @@ Concentrate on exercises where a generated image could miscount. Replace all rel
         ),
     ]
     for attempt in range(3):
-        response = await ask(messages, max_tokens=2600)
         try:
+            response = await ask(messages, max_tokens=2600)
             revised = apply_plots(board, response, allowed)
             if feedback and revised == board:
                 raise ValueError("Select relevant shots for the requested diagram correction")
             return revised
-        except ValueError as exc:
+        except (ValueError, CompletionLimitReached) as exc:
             if attempt == 2:
                 if feedback:
                     raise

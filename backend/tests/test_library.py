@@ -224,3 +224,22 @@ def test_media_filter_is_applied_before_paging_and_keeps_files_explicit():
         assert len(client.get("/api/artifacts", params={"kind": "files"}).json()) == 100
         found = client.get("/api/artifacts", params={"kind": "image", "search": "source"}).json()
         assert [a["id"] for a in found] == [image["id"]]
+
+
+def test_library_working_view_is_reversible_and_never_deletes_the_file():
+    with TestClient(app) as client:
+        source = upload(client)
+        path = f"/api/artifacts/{source['id']}"
+        body = {"title": "Original", "expected_updated_at": None, "library_role": "working"}
+        edited = client.patch(path, json=body).json()
+        assert client.get("/api/artifacts").json() == []
+        assert client.get("/api/artifacts?view=trash").json() == []
+        assert client.get("/api/artifacts?view=working").json() == [edited]
+        assert client.get(path + "/file").status_code == 200
+        assert client.patch(path, json={**body, "library_role": "final"}).status_code == 409
+        result = client.patch(
+            path,
+            json={**body, "library_role": "standard", "expected_updated_at": edited["library_updated_at"]},
+        )
+        assert result.json()["metadata"] == source["metadata"]
+        assert client.get("/api/artifacts").json() == [result.json()]
