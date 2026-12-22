@@ -202,7 +202,20 @@ class EpisodeEditor(StudioDirector):
             raise ValueError(
                 "No current lead passed the three-publisher evidence check. No footage requested."
             )
-        pitch["title"] = pitch["title"].strip()[:90]
+        review = await ask(
+            """You are an independent fact checker. Rewrite the outline, preserving the counts and narrative arc. Distinguish proposals from events, local results from global conclusions, a date of publication from the date of research, association from causation. Correct overstatements, appeal to curiosity using a short accurate title, and do not spoil the answer early. Identify any gaps explicitly in the chapter directions. Return {"title":"new title","description":"two accurate sentences","chapters":["corrected chapter brief with page IDs"],"shorts":["corrected short brief with page IDs"]}.""",
+            {"pitch": pitch, "pages": [{k: p[k] for k in ("id", "publisher", "text")} for p in pages]},
+            2500,
+        )
+        for key in ("chapters", "shorts"):
+            if not isinstance(review.get(key), list) or len(review[key]) != len(pitch[key]):
+                raise ValueError("The evidence review did not preserve the full episode outline")
+            pitch[key] = review[key]
+        for key in ("title", "description"):
+            if not isinstance(review.get(key), str) or not review[key].strip():
+                raise ValueError("Incomplete title and description review")
+            pitch[key] = review[key].strip()
+        pitch["title"] = pitch["title"][:90]
         await save("outline", pitch=pitch, pages=pages)
         parts = []
         packet = [{k: p[k] for k in ("id", "publisher", "text")} for p in pages]
@@ -222,7 +235,7 @@ class EpisodeEditor(StudioDirector):
             }
             for attempt in range(4):
                 draft = await ask(
-                    """Write only this part. Deliver an original cinematic mini investigation in natural spoken English. Write with the voice of an observant human narrator. Begin each part with a punchy five to ten word sentence and a dramatic physical action as its own first shot. Show a scene before you explain it. Cut generic rhetorical questions, chapter signposting, lyrical abstractions, repetition and false suspense. Preserve all uncertainties and alternative explanations. Use vivid physical details grounded in the pages and precise cause and effect. A short is a self-contained puzzle with an immediate hook, a complete answer and a final twist. Long chapters flow into one another without introductions or recaps. Open the first on a specific impossible-sounding detail. Pay off the central promise in the last chapter. No generic creator language, promos, filler or requests for likes. Make inferences transparent. Vary sentence length. Use pronounceable words and spell numbers as spoken. Each line is a complete performance of at most 36 words. Specify a different concrete silent shot for each line. Alternate macro details, dramatic wide scenes, physical diagrams and overhead reconstructions. Use unlettered objects, anonymous figures, no logos, screens or text. Keep continuity of time, material, place. Occasional short label in the separate label field, otherwise empty. Cite relevant page IDs for each line. Use several publishers. Respect total target within ten percent. Return {"title":"brief chapter heading or short title","beats":[{"line":"spoken English","shot":"specific physical subject, setting, angle, light","label":"","sources":[1,2]}]}.""",
+                    """Write only this part. Deliver an original cinematic mini investigation in natural spoken English. Write with the voice of an observant human narrator. Begin each part with a punchy five to ten word sentence and a dramatic physical action as its own first shot. Show a scene before you explain it. Cut generic rhetorical questions, chapter signposting, lyrical abstractions, repetition and false suspense. Preserve all uncertainties and alternative explanations. Use vivid physical details grounded in the pages and precise cause and effect. A short is a self-contained puzzle with an immediate hook, a complete answer and a final twist. Long chapters flow into one another without introductions or recaps. Open the first on a specific impossible-sounding detail. Pay off the central promise in the last chapter. No generic creator language, promos, filler or requests for likes. Make inferences transparent. Vary sentence length. Each long film chapter requires about twenty substantial speaking turns of twenty to twenty-five words. Short videos need seven quick beats instead. Only line text counts towards the requested word budget, not shot descriptions. Use pronounceable words and spell numbers as spoken. Each line is a complete performance of at most 36 words. Specify a different concrete silent shot for each line. Alternate macro details, dramatic wide scenes, physical diagrams and overhead reconstructions. Use unlettered objects, anonymous figures, no logos, screens or text. Keep continuity of time, material, place. Occasional short label in the separate label field, otherwise empty. Cite relevant page IDs for each line. Use several publishers. Respect total target within ten percent. Return {"title":"brief chapter heading or short title","beats":[{"line":"spoken English","shot":"specific physical subject, setting, angle, light","label":"","sources":[1,2]}]}.""",
                     data,
                     6000,
                 )
@@ -230,9 +243,11 @@ class EpisodeEditor(StudioDirector):
                     if not isinstance(draft.get("beats"), list):
                         raise ValueError("Supply the beats list")
                     beats = [Beat.model_validate(b) for b in draft["beats"]]
+                    if len(beats) >= 3:
+                        beats = await develop_copy(ask, beats, data, target)
                     line_check(beats, pages, previous, target)
                     audit = await ask(
-                        """Fact check every spoken line against its cited passage. Flag unsupported dates, figures, names, causal claims or invented details. Remove confident explanations of uncertain events. Give a corrected spoken line and the true page IDs for each error, keeping length and narrative flow. Keep correct lines unchanged by omitting them. Use the supplied zero-based indices. Return {"fixes":[{"index":0,"line":"corrected sentence","sources":[1]}]} or {"fixes":[]}.""",
+                        """Fact check every spoken line against its cited passage. Flag unsupported dates, figures, names, causal claims or invented details. Never widen a local result to an entire region. Distinguish a proposal from deployment. Avoid unsupported implications and speculation. Spell all numbers for speech. Remove confident explanations of uncertain events. Give a corrected spoken line and the true page IDs for each error, keeping length and narrative flow. Keep correct lines unchanged by omitting them. Use the supplied zero-based indices. Return {"fixes":[{"index":0,"line":"corrected sentence","sources":[1]}]} or {"fixes":[]}.""",
                         {
                             "pages": packet,
                             "lines": [
@@ -271,3 +286,79 @@ class EpisodeEditor(StudioDirector):
                 }
             )
             await save("written", parts=list(parts))
+
+
+def narration_size(beats):
+    return sum(len(beat.line.split()) for beat in beats)
+
+
+def consolidate(beats, limit):
+    """Keep the original narration and attribution, combining adjacent short lines only."""
+    items = beats[:]
+    while len(items) > limit:
+        choices = [
+            (len(a.line.split()) + len(b.line.split()), i)
+            for i, (a, b) in enumerate(zip(items, items[1:], strict=False))
+            if i > 0 and len(a.line + b.line) < 350 and len(set(a.sources + b.sources)) <= 6
+        ]
+        if not choices or min(choices)[0] > 34:
+            raise ValueError("Keep the lines concise enough for individual voice takes")
+        _, i = min(choices)
+        left, right = items[i : i + 2]
+        picture = left if len(left.line) >= len(right.line) else right
+        items[i : i + 2] = [
+            Beat(
+                line=left.line + " " + right.line,
+                shot=picture.shot,
+                label=picture.label,
+                sources=sorted(set(left.sources + right.sources)),
+            )
+        ]
+    return items
+
+
+async def develop_copy(ask, beats, data, target):
+    # A model can easily mistake shot descriptions for spoken words. Expand
+    # specific gaps, keeping the cold open, supported facts and final payoff.
+    for _ in range(5):
+        count = narration_size(beats)
+        if count >= target * 0.90:
+            break
+        remaining = target - count
+        inserts = await ask(
+            """Deepen this passage of an English documentary. Write ONLY new lines to insert after specific zero-based indices of the draft, before its ending. Multiple insertions at the same index are allowed, in playback order. Each addition must earn its place. Explain a neglected physical detail, a consequential decision or the mechanism using the supplied evidence. No recap, padding, invented observations, quotes, preamble, or previews of later chapters. Vary sentence lengths. Give one fresh physical camera setup per addition, anonymous people, no text. Spell numbers for speech. Aim for requested_spoken_words total across the new lines. Cite the numbered sources for every addition. Return {"additions":[{"after":0,"line":"complete spoken line","shot":"what the camera sees","sources":[1]}]}.""",
+            {
+                "pages": data["pages"],
+                "focus": data["focus"],
+                "format": data["format"],
+                "other_sections": data["outline"]["chapters"],
+                "draft": [{"index": i, "line": b.line} for i, b in enumerate(beats)],
+                "requested_spoken_words": min(155, remaining),
+                "number_of_additions": max(2, round(min(155, remaining) / 18)),
+            },
+            2200,
+        )
+        rows = inserts.get("additions")
+        if not isinstance(rows, list):
+            continue
+        additions = {}
+        existing = {b.line.casefold() for b in beats}
+        for row in rows[:12]:
+            if (
+                not isinstance(row, dict)
+                or type(row.get("after")) is not int
+                or not 0 <= row["after"] < len(beats) - 1
+            ):
+                continue
+            try:
+                beat = Beat.model_validate({k: v for k, v in row.items() if k != "after"})
+            except ValueError:
+                continue
+            words = len(beat.line.split())
+            if words > 35 or count + words > target * 1.05 or beat.line.casefold() in existing:
+                continue
+            additions.setdefault(row["after"], []).append(beat)
+            existing.add(beat.line.casefold())
+            count += words
+        beats = [b for i, base in enumerate(beats) for b in [base, *additions.get(i, [])]]
+    return consolidate(beats, min(30, round(target / 16) + 2))

@@ -208,3 +208,32 @@ def test_episode_scope(accounts):
     assert bob.get(URL).json() == []
     assert bob.post(f"{URL}/{row['id']}/stop").status_code == 404
     assert bob.put(f"{URL}/{row['id']}/schedule", json={"every_days": 1}).status_code == 404
+
+
+def test_develop_adds_to_the_spoken_lines_preserving_ending_and_sources():
+    from app.episode_editor import develop_copy, narration_size
+
+    beats = [
+        Beat(line=f"Look closely at number {i}.", shot="a balanced scale", sources=[1]) for i in range(5)
+    ]
+
+    async def more(prompt, packet, limit):
+        return {
+            "additions": [
+                {
+                    "after": 0,
+                    "line": "The counterweight on the left raises the right hand side.",
+                    "sources": [2],
+                    "shot": "An overhead shot of a brass counterweight.",
+                }
+            ]
+        }
+
+    result = asyncio.run(
+        develop_copy(
+            more, beats, {"pages": [], "format": "test", "focus": "balance", "outline": {"chapters": []}}, 35
+        )
+    )
+    assert narration_size(result) == 35
+    assert result[0] == beats[0] and result[-1].line.endswith(beats[-1].line)
+    assert 2 in result[1].sources
