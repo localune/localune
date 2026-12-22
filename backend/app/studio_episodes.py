@@ -15,7 +15,7 @@ from app.episode_editor import Episode, EpisodeEditor
 from app.episode_join import assemble
 from app.events import append_event
 from app.llama import prepare_consumer
-from app.models import Artifact, Conversation, Run
+from app.models import Artifact, Conversation, Run, Task
 from app.permissions import require
 from app.run_transactions import RunStopped
 from app.runs import create_run, create_task, mark_failed, transition
@@ -352,6 +352,7 @@ def summary(session, run):
         "id": run.id,
         "task_id": run.task_id,
         "settings": run.parameters["episode"],
+        "schedule": run.task.metadata_json.get("episode_schedule", {}),
         "title": meta.get("title") or (editor.metadata_json.get("pitch") or {}).get("title"),
         "status": run.status,
         "stage": phase,
@@ -368,7 +369,14 @@ def episodes(session: DB):
     return [
         summary(session, r)
         for r in session.scalars(
-            select(Run).where(Run.executor_type == NAME).order_by(Run.created_at.desc()).limit(12)
+            select(Run)
+            .join(Task, Run.task_id == Task.id)
+            .where(Run.executor_type == NAME)
+            .order_by(
+                Task.metadata_json["episode_schedule"]["next"].as_string().is_not(None).desc(),
+                Run.created_at.desc(),
+            )
+            .limit(12)
         )
     ]
 

@@ -50,6 +50,21 @@ function fixture(
           headers: { "Content-Type": "application/json" },
         });
       if (!init?.method || init.method === "GET") {
+        if (url.pathname === "/api/studio/episodes") return response([]);
+        if (url.pathname === "/api/chat/model-catalog")
+          return response({
+            models: [
+              {
+                model_key: "local-model",
+                provider_key: "local-openai-compatible",
+                availability: "ready",
+                display_name: "Test model",
+                location: "local",
+                modalities: ["text"],
+              },
+            ],
+            providers: [],
+          });
         if (url.pathname === "/api/creative/projects")
           return response(
             options.empty
@@ -79,6 +94,8 @@ function fixture(
         method: init?.method ?? "GET",
         body,
       });
+      if (url.pathname === "/api/studio/episodes")
+        return response({ id: "pilot" }, 202);
       if (options.conflict && init?.method === "PUT")
         return response(
           { detail: "This creative project changed. Reload before saving." },
@@ -213,4 +230,35 @@ it("offers an intentional empty state with a direct project creation action", as
       .getByRole("link", { name: "Create your first project" })
       .getAttribute("href"),
   ).toBe("/studio/new");
+});
+
+it("starts a private pilot only after explicit submission and never opts into a schedule", async () => {
+  const { mutations } = fixture("/studio");
+  fireEvent.click(
+    await screen.findByRole("button", { name: /Documentary series/ }),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "New episode" }));
+  fireEvent.change(screen.getByLabelText("Series name"), {
+    target: { value: "A Second Look" },
+  });
+  const submit = await screen.findByRole("button", {
+    name: "Research and produce",
+  });
+  await waitFor(() => expect(submit.hasAttribute("disabled")).toBe(false));
+  expect(mutations).toEqual([]);
+  fireEvent.click(submit);
+  await waitFor(() => expect(mutations).toHaveLength(1));
+  expect(mutations[0]).toMatchObject({
+    path: "/api/studio/episodes",
+    method: "POST",
+    body: {
+      channel: "A Second Look",
+      model: "local-model",
+      minutes: 12,
+      shorts: 2,
+      portrait: null,
+      voice: "male",
+    },
+  });
+  expect(mutations[0].body).not.toHaveProperty("schedule");
 });

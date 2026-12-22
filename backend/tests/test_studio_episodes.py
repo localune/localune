@@ -16,6 +16,8 @@ from app.runs import transition
 from app.state import RunStatus
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+from test_account_private_api import accounts as accounts
+from test_account_private_api import private_app as private_app
 from test_studio_audio_production import generators as generators
 from test_studio_production import movie as movie
 from test_studio_production import ready as ready
@@ -56,7 +58,7 @@ def test_failed_research_cannot_request_footage(monkeypatch):
         return [{"id": 1, "title": "Tree"}]
 
     async def evidence(queries):
-        return [{"publisher": "only.example"}] * 4
+        return [{"publisher": "only.example", "text": "same text"}] * 4
 
     async def ask(*args):
         return {"leads": [{"headline": "Tree"}], "queries": ["a tree"]}
@@ -152,3 +154,57 @@ def test_whole_episode_serializes_productions_and_organizes_only_its_work(movie,
                 == 1
             )
             assert json.loads(json.dumps(done))["done"] == 3
+
+
+def test_match_measured_signal_by_headline_even_if_model_hallucinates_an_index():
+    from app.episode_research import resolve_signal
+
+    signals = [{"id": 1, "title": "Other story"}, {"id": 17, "title": "A missing clock!"}]
+    assert resolve_signal(signals, {"signal": 1, "headline": "A missing clock"}) == signals[1]
+    assert resolve_signal(signals, {"signal": 1, "headline": "An invented story"}) is None
+
+
+def test_scheduling_after_review_is_opt_in_and_does_not_backfill_or_overlap(monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    from app.episode_schedule import schedule_episodes
+
+    now = datetime(2026, 12, 22, 18, tzinfo=UTC)
+    monkeypatch.setattr("app.episode_schedule.utcnow", lambda: now)
+    with TestClient(app) as api:
+        pilot = api.post(URL, json=body()).json()
+        path = f"{URL}/{pilot['id']}/schedule"
+        config = {"every_days": 2, "timezone": "Europe/Warsaw", "hour": 21}
+        assert api.put(path, json=config).status_code == 409
+        with session_factory()() as db:
+            root = db.get(Run, pilot["id"])
+            root.status = "succeeded"
+            root.metadata_json = {**root.metadata_json, "outputs": ["synthetic"]}
+            db.get(Run, root.metadata_json["editor"]).status = "succeeded"
+            db.commit()
+            schedule_episodes(db)
+            assert root.task.metadata_json.get("episode_schedule") is None
+        assert api.put(path, json=config).json()["next"] == "2026-12-22T20:00:00+00:00"
+
+        def advance_clock(delta):
+            nonlocal now
+            now += delta
+            with session_factory()() as db:
+                schedule_episodes(db)
+                db.commit()
+                return list(db.scalars(select(Run).where(Run.executor_type == "studio_episode")))
+
+        assert len(advance_clock(timedelta(hours=3))) == 1
+        assert len(advance_clock(timedelta(hours=47))) == 2
+        assert len(advance_clock(timedelta(days=2))) == 2
+        assert api.put(path, json={"every_days": 0}).json() == {}
+        assert len(advance_clock(timedelta(days=2))) == 2
+
+
+def test_episode_scope(accounts):
+    _, alice, bob = accounts
+    row = alice.post(URL, json=body()).json()
+    assert row["id"]
+    assert bob.get(URL).json() == []
+    assert bob.post(f"{URL}/{row['id']}/stop").status_code == 404
+    assert bob.put(f"{URL}/{row['id']}/schedule", json={"every_days": 1}).status_code == 404

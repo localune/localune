@@ -57,6 +57,7 @@ from app.db import (
 from app.effects import router as effects_router
 from app.email_delivery import router as email_router
 from app.embeddings import router as embedding_router
+from app.episode_schedule import router as episode_router
 from app.events import event_dict, list_events
 from app.hub_installations import router as hub_installations_router
 from app.images import MAX_UPLOAD
@@ -110,7 +111,6 @@ from app.source_media import MAX_MEDIA
 from app.state import TERMINAL, InvalidTransition, RunStatus
 from app.station_update_install import router as station_update_install_router
 from app.station_updates import router as station_updates_router
-from app.studio_episodes import router as episode_router
 from app.studio_production import router as studio_material_router
 from app.telemetry_store import history
 from app.timeline_waveforms import router as waveform_router
