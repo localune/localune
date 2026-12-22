@@ -36,25 +36,31 @@ def inspect_track(data, check, *, take_seconds=None):
             t = frame.time - first
             if not 0 <= t <= 300:
                 raise ValueError("Use up to five minutes of reference footage")
-            if t < next_sample:
-                continue
-            next_sample = t + 0.18
-            small = frame.reformat(width=48, height=28, format="rgb24").to_ndarray().astype(np.int16)
-            if previous is not None and t - cuts[-1] > 0.65 and np.abs(small - previous).mean() > 36:
-                cuts.append(t)
-            previous = small
             if take_seconds and t >= take_seconds:
                 break
-            if len(frames) <= t * (4 if take_seconds else 1):
+            if take_seconds:
+                if len(frames) == 3 or t < (0.08, 0.46, 0.84)[len(frames)] * take_seconds:
+                    continue
+            else:
+                if t < next_sample:
+                    continue
+                next_sample = t + 0.18
+                small = frame.reformat(width=48, height=28, format="rgb24").to_ndarray().astype(np.int16)
+                if previous is not None and t - cuts[-1] > 0.65 and np.abs(small - previous).mean() > 36:
+                    cuts.append(t)
+                previous = small
+            if take_seconds or len(frames) <= t:
                 w, h = frame.width, frame.height
-                scale = min(320 / w, 240 / h)
+                scale = min(864 / w, 864 / h, 1) if take_seconds else min(320 / w, 240 / h)
                 frames.append(
                     frame.reformat(
                         width=max(1, int(w * scale)), height=max(1, int(h * scale)), format="rgb24"
                     ).to_image()
                 )
-        if take_seconds and frames:
-            return [frames[round((len(frames) - 1) * fraction)] for fraction in (0.1, 0.5, 0.9)]
+        if take_seconds:
+            if len(frames) != 3:
+                raise ValueError("The generated take is shorter than its review window")
+            return frames
         if len(frames) < 2:
             raise ValueError("The reference has too little timed footage")
         seconds = round(t, 2)

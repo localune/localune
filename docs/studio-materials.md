@@ -375,7 +375,8 @@ card for the supplied mark. Specify the target product if it differs from
 the one shown. Ask explicitly for narration or silence to change the soundtrack.
 
 Before export, the local vision model checks three frames per generated
-shot. It can request a simpler take for up to two shots with visible defects,
+shot. It inspects faces separately in a larger still and prioritizes visible
+facial distortions. It can request simpler takes for up to two shots,
 compare each pair and keep the original if the verdict is unclear. This
 sampled check can miss problems between frames. Review the saved storyboard
 and the finished MP4 before publishing. Generated facilities, products and

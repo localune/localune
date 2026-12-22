@@ -74,6 +74,7 @@ def test_contact_sheet_measures_time_and_discontinuities():
     with pytest.raises(ValueError, match="no audio track"):
         pulse(data.getvalue(), lambda: None)
     strip = inspect_track(data.getvalue(), lambda: None, take_seconds=3)
+    assert len(inspect_track(data.getvalue(), lambda: None, take_seconds=1)) == 3
     assert len(strip) == 3 and strip[0].getpixel((0, 0))[0] < 10 and strip[1].getpixel((0, 0))[0] > 240
     assert stats["cuts_estimate"] == 2
     assert stats["samples"] == 3 and stats["aspect"] == "landscape"
@@ -316,3 +317,36 @@ def test_montage_reports_exact_validation_and_bounds_repair(monkeypatch, repair)
         with pytest.raises(ValueError, match="duplicates"):
             asyncio.run(task)
         assert len(events) == 3 and run.metadata_json["studio_planning_exhausted"]
+
+
+def test_independent_face_review_is_blind_to_brief_and_prioritizes_deformed_faces(monkeypatch):
+    from app import studio_take_review as review
+
+    monkeypatch.setattr(review, "sheet", lambda *a: ("strip", "detail"))
+    calls = []
+
+    async def infer(session, run, messages):
+        text, image = messages[0]["content"]
+        calls.append(image)
+        assert image == "detail" and "Intended" not in text["text"]
+        return json.dumps(
+            dict(
+                evidence="The second subject has three mouths",
+                verdict="deformed",
+                alternate="One subject framed from behind, facing the ocean.",
+            )
+        )
+
+    monkeypatch.setattr(review, "infer", infer)
+    shot = SimpleNamespace(duration_frames=30, purpose="Three people")
+    verdict = review.evaluate(None, None, shot, [dict(size_bytes=1)], lambda force: None)
+    assert calls == ["detail"]
+    assert verdict["severity"] == "severe"
+    issue = review.Check(
+        severity="severe",
+        alternate="An alternative top down view",
+        evidence="The boat floats above the water",
+    )
+    assert list(
+        review.select_retakes({"0": issue, "1": issue, "2": review.Check.model_validate(verdict)})
+    ) == ["2", "0"]
