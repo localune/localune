@@ -184,3 +184,16 @@ def test_pulse_measures_repeated_attacks_and_abstains_on_silence(monkeypatch):
     assert media.pulse(b"", lambda: None) is None
     samples[::8000] = 16000
     assert media.pulse(b"", lambda: None) == 120
+
+
+def test_pacing_tracks_fast_and_slow_passages_without_duration_drift():
+    profile = {"median_shot_seconds": 3, "pace_seconds": [8, 1, 1, 5], "pulse_bpm_estimate": 120}
+    frames, card = rhythm(profile, 15, True)
+    assert card == 90 and sum(frames) == 360
+    assert frames[0] > frames[1] and frames[-1] > frames[-2]
+    assert all(f % 15 == 0 for f in frames)
+    for bpm in (67, 117, 200):
+        for seconds in range(5, 601):
+            frames, card = rhythm(dict(profile, pulse_bpm_estimate=bpm), seconds, True)
+            assert all(30 <= f <= 2700 for f in frames)
+            assert sum(frames) + card == seconds * 30

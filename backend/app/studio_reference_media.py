@@ -55,6 +55,9 @@ def inspect_track(data, check):
             raise ValueError("The reference has too little timed footage")
         seconds = round(t, 2)
         rhythm = [b - a for a, b in zip(cuts, [*cuts[1:], seconds], strict=True) if b - a > 0.6]
+        # A compact contour preserves the slow reveal and the fast passages
+        # of an edit without carrying any media or individual frame identifiers.
+        groups = np.array_split(rhythm, min(len(rhythm), 12)) if rhythm else []
         count = min(len(frames), 18)
         cols = 3
         sheet = Image.new("RGB", (cols * 322, ((count + cols - 1) // cols) * 192))
@@ -70,6 +73,7 @@ def inspect_track(data, check):
             "seconds": seconds,
             "cuts_estimate": len(cuts) - 1,
             "median_shot_seconds": round(statistics.median(rhythm), 2) if rhythm else seconds,
+            "pace_seconds": [round(float(np.median(group)), 2) for group in groups],
             "samples": count,
             "aspect": "portrait"
             if video.width < video.height
