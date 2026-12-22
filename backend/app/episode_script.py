@@ -5,7 +5,7 @@ from functools import lru_cache
 from app import episode_research as research
 
 WRITER = """Write a flowing English documentary essay meant to be spoken. Only the assigned focus. Imagine a curious friend who asks excellent questions. Start inside the most striking contradiction, then let one observation lead to a question, and that question to the next discovery. Use contractions, confident conversational rhythm, short punch lines and carefully explained physical detail. Address the listener occasionally. Strive for a real insight someone could retell at dinner.
-Every paragraph is an object containing keys text (string) and sources (array of integers). Every paragraph must answer a different question. Never say the same thing twice, even paraphrased. No poetic filler or rhetorical hype. No film direction or description of imagined footage. Slow down to explain how something actually works. Prefer a simple explicitly hypothetical thought experiment to another sentence of recap. Keep the distinction between historical plans and actions, theory and measurement, a local result and a global claim. Include no invented anecdotes, quotes, intentions, statistics or dates. Spell numbers naturally for the ear. Source IDs must be relevant. Reach across publishers.
+Every paragraph is an object containing keys text (string) and sources (array of integers). Every paragraph must answer a different question. Never say the same thing twice, even paraphrased. No poetic filler or rhetorical hype. No film direction or description of imagined footage. Slow down to explain how something actually works. A lack of detail in a report is NEVER evidence of what happened or why. Never fill gaps with invented explanations. Omit unknowns silently. Never mention sources or listeners in the narration. Do not construct artificial analogies or time comparisons. Keep the distinction between historical plans and actions, theory and measurement, a local result and a global claim. Include no invented anecdotes, quotes, intentions, statistics or dates. Spell numbers naturally for the ear. Source IDs must be relevant. Reach across publishers.
 For long chapters, start where previous_end left off without a recap. Stop at the boundary of the assigned focus. Stay inside the supplied time period and end at the stated stopping point. Only the final chapter resolves the film question. A short is a self-contained puzzle with an unrelated opening line and a clear payoff. Respect the paragraph budgets supplied. Return {"title":"short heading","paragraphs":[{"text":"complete spoken paragraph with several sentences","sources":[1,2]}]}."""
 
 
@@ -21,11 +21,11 @@ async def write_script(ask, data, target):
         if short
         else [
             "A contradiction in one short opening sentence. Make the listener want the answer.",
-            "The setting and a decision. Why would someone make it?",
+            "The setting. What concrete problem did someone face?",
             "Explain one surprising mechanism step by step.",
-            "Show scale with an everyday analogy or an explicit thought experiment.",
+            "Introduce a different, verifiable physical detail.",
             "What observation changes what we can conclude?",
-            "What might the listener get wrong? Explain a real limitation.",
+            "Follow a clue to its consequence. Omit it if there is no evidence.",
             "A consequence. End with a turn or, in the final chapter, the payoff.",
         ],
     }
@@ -33,11 +33,11 @@ async def write_script(ask, data, target):
     paragraphs = read_paragraphs(packet.get("paragraphs"), data["pages"])
     for _ in range(3):
         size = sum(len(row["text"].split()) for row in paragraphs)
-        if target * 0.92 <= size <= target * 1.10:
+        if target * (0.92 if short else 0.80) <= size <= target * 1.10:
             break
         if size < target:
             more = await ask(
-                """Expand a spoken English documentary passage with exactly the requested number of NEW paragraphs. Each must teach a different new idea missing from this draft. Prefer a grounded mechanism, scale, a test of the evidence or an explicit thought experiment anyone can follow. Never reword the previous information. No imaginary history or unsupported detail. Match focus. Keep the requested length. Return {"paragraphs":[{"after":0,"text":"new paragraph","sources":[1]}]} with zero-based insertion points before the ending.""",
+                """Expand a spoken English documentary passage with exactly the requested number of NEW paragraphs. Each must teach a different new idea missing from this draft. Prefer new, substantiated physical details and mechanisms. If nothing new is available, return an empty array. Never reword the previous information. No imaginary history or unsupported detail. Match focus. Keep the requested length. Return {"paragraphs":[{"after":0,"text":"new paragraph","sources":[1]}]} with zero-based insertion points before the ending.""",
                 {
                     **data,
                     "draft": paragraphs,
@@ -46,7 +46,7 @@ async def write_script(ask, data, target):
                 },
                 1900,
             )
-            if not more.get("paragraphs") and size >= target * 0.82:
+            if not more.get("paragraphs") and size >= target * 0.68:
                 break
             for item in reversed(read_paragraphs(more.get("paragraphs"), data["pages"])):
                 after = item.get("after")
@@ -98,7 +98,7 @@ def segment(paragraphs, short):
             return 0, ()
         goal = 10 if short or start == 0 else 21
         best = float("inf"), ()
-        for stop in range(start + 1, min(len(words), start + (17 if short else 34)) + 1):
+        for stop in range(start + 1, min(len(words), start + (17 if short or start == 0 else 34)) + 1):
             last = words[stop - 1][0].rstrip('”"’')
             boundary = stop == len(words) or words[stop - 1][1] != words[stop][1]
             score = (stop - start - goal) ** 2 + (

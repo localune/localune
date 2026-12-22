@@ -306,3 +306,45 @@ def focused_pages(pages, outline, index):
         rows = sorted(matches or ranked[:2], key=lambda row: row[2])
         selected.append({**page, "text": "\n".join(row[-1] for row in rows)})
     return selected if len(selected) >= 2 else pages
+
+
+def public_terms(values, pages):
+    """Only send words already in retrieved public evidence to search providers."""
+    lexicon = set(re.findall(r"\w+", " ".join(p["text"] for p in pages).casefold()))
+    result = []
+    for query in safe_queries(values):
+        terms = [t for t in re.findall(r"\w+", query) if t.casefold() in lexicon]
+        if len(terms) >= 3:
+            result.append(" ".join(terms))
+    return list(dict.fromkeys(result))[:2]
+
+
+async def chapter_sources(ask, angle, selected, pages):
+    proposal = await ask(
+        """Use only the public evidence for this chapter. Build two specific English searches of five to eight terms each, with distinctive proper names. Seek the original account of an event and the physical mechanism explaining it. Choose terms from the supplied excerpts. No dates unless directly relevant. Return {"queries":["words"]}.""",
+        {"subject": angle, "excerpts": [p["text"][:1500] for p in selected]},
+        400,
+    )
+    queries = public_terms(proposal.get("queries"), selected)
+    if not queries:
+        return []
+    found = await evidence(queries)
+    urls = {p["url"] for p in pages}
+    known = {p["publisher"] for p in pages}
+    vocabulary = {w for q in queries for w in q.lower().split() if len(w) >= 4}
+
+    def rank(p):
+        words = set(re.findall(r"\w+", p["text"].lower()))
+        return len(vocabulary & words)
+
+    candidates = sorted(found, key=lambda p: (p["publisher"] not in known, rank(p)), reverse=True)
+    results = []
+    for p in candidates:
+        if p["url"] in urls or rank(p) < 3 or any(r["publisher"] == p["publisher"] for r in results):
+            continue
+        if any(p["text"][:300] == r["text"][:300] for r in pages):
+            continue
+        results.append({**p, "id": max(row["id"] for row in pages) + len(results) + 1})
+        if len(results) == 3:
+            break
+    return results

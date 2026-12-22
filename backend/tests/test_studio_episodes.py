@@ -310,3 +310,43 @@ def test_focus_separates_early_evidence_from_the_payoff_without_changing_origina
     assert [r["id"] for r in first] == [3, 7]
     assert all(r["text"] == payoff for r in focused_pages(pages, outline, 1))
     assert pages[0]["text"] == intro + " " + payoff
+
+
+def test_deeper_research_uses_only_public_terms_and_distinct_new_sources(monkeypatch):
+    from app.episode_research import chapter_sources
+
+    page = {
+        "id": 7,
+        "publisher": "museum.example",
+        "text": "Pendulum clockmaker devised the first pocket watch",
+        "url": "https://museum.example/",
+    }
+
+    async def proposal(*args):
+        return {
+            "queries": ["PrivateSecret Pendulum clockmaker first pocket watch", "PrivateSecret other text"]
+        }
+
+    async def results(queries):
+        assert queries == ["Pendulum clockmaker first pocket watch"]
+        new = {
+            **page,
+            "url": "https://second.example/",
+            "text": "Who invented the first pendulum? The clockmaker was famous.",
+            "publisher": "second.example",
+        }
+        return [
+            page,
+            new,
+            new,
+            {
+                **new,
+                "url": "https://third.example/",
+                "text": "An irrelevant headline",
+                "publisher": "third.example",
+            },
+        ]
+
+    monkeypatch.setattr("app.episode_research.evidence", results)
+    extra = asyncio.run(chapter_sources(proposal, "PrivateSecret", [page], [page]))
+    assert [p["id"] for p in extra] == [8] and extra[0]["publisher"] == "second.example"
