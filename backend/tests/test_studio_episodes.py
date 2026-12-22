@@ -242,3 +242,16 @@ def test_develop_adds_to_the_spoken_lines_preserving_ending_and_sources():
     assert narration_size(result) == 35
     assert result[0] == beats[0] and result[-1].line.endswith(beats[-1].line)
     assert 2 in result[1].sources
+
+
+def test_retrieved_support_is_traceable_to_an_actual_page_range():
+    from app.episode_research import anchors, english_prose
+
+    text = "The device was stationed by the lake. It was dismantled by technicians at the end of the field season."
+    assert english_prose(text)
+    assert not english_prose("Menu English. " + "La maison est ici. " * 20)
+    hits = anchors("The device was dismantled by technicians.", [{"id": 7, "text": text}])
+    assert hits[0]["page"] == 7
+    assert "dismantled" in hits[0]["excerpt"]
+    assert all(text[h["start"] : h["end"]].strip() == h["excerpt"] for h in hits)
+    assert not anchors("A distant galaxy", [{"id": 8, "text": text}])

@@ -125,7 +125,7 @@ async def evidence(queries):
         batch = await asyncio.gather(*(read(url) for url in urls))
         for url, page in zip(urls, batch, strict=True):
             text = " ".join(page.get("text", "").split())
-            if len(text) < 700 or text[:320] in seen or "\x00" in text:
+            if len(text) < 700 or not english_prose(text) or text[:320] in seen or "\x00" in text:
                 continue
             host = domain(page["url"])
             if not host or sum(p["publisher"] == host for p in pages) >= 2:
@@ -184,3 +184,44 @@ def combine(initial, deeper):
         if len(pages) == 5:
             break
     return pages
+
+
+def english_prose(text):
+    # The series is narrated in English. Avoid reasoning over translated fragments
+    # or letting navigation in English mask the language of the article.
+    words = re.findall("[a-z]+", text.lower())
+    common = set("the of and to in was on which their that this for from with are were".split())
+    return bool(words) and sum(w in common for w in words) / len(words) > 0.075
+
+
+def anchors(line, pages):
+    """Retrieve actual character ranges, never a quote or a URL supplied by the writer."""
+    from collections import Counter
+    from math import log
+
+    def terms(s):
+        return {word for word in re.findall("[a-z]+", s.lower()) if len(word) >= 4}
+
+    query = terms(line)
+    fragments = []
+    for page in pages:
+        text = page["text"]
+        for m in re.finditer(r"[^.!?]+(?:[.!?]+|$)", text):
+            if len(m[0]) < 25:
+                continue
+            start = m.start()
+            for pos in range(start, m.end(), 380):
+                end = min(m.end(), pos + 380)
+                fragment = text[pos:end]
+                fragments.append((terms(fragment), page["id"], pos, end, fragment))
+    frequency = Counter(word for words, *_ in fragments for word in words)
+
+    def score(fragment):
+        return sum(log((len(fragments) + 1) / frequency[w]) for w in sorted(fragment[0] & query))
+
+    ordered = sorted(fragments, key=score, reverse=True)
+    return [
+        {"page": page, "start": start, "end": end, "excerpt": snippet.strip()}
+        for words, page, start, end, snippet in ordered[:3]
+        if words & query
+    ]
