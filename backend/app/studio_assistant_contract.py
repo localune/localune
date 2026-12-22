@@ -21,7 +21,8 @@ MAX_PROJECTS = 20
 CONTEXT_BYTES = 24000
 
 
-ORIGINAL_PRESENTER_GUIDANCE = """Set studio.original_narration=true only when writing a completely new spoken script. An exact opening or closing line inside an otherwise new script still counts as original. Omit for revisions, fully supplied scripts, silent or music-only films.
+ORIGINAL_PRESENTER_GUIDANCE = """For a new promotional film or commercial inspired by a supplied video, use ONE studio_material. Set studio.reference_film to its exact supplied URL or video alias, studio.brand_logo to the supplied logo image or direct URL alias when provided, and include both aliases in source_inputs. These are input aliases, never raw URLs. Use format film, landscape, audio music unless explicitly requested otherwise. Omit duration_seconds if unspecified. An attached logo is not a request for image editing. Use this only to study a reference's style for a fresh film, never for a factual website, editing an existing video or just describing a link.
+Set studio.original_narration=true only when writing a completely new spoken script. An exact opening or closing line inside an otherwise new script still counts as original. Omit for revisions, fully supplied scripts, silent or music-only films.
 To fix or illustrate countable diagram elements in teaching slides or generated pictures in a finished film while preserving the original timing, footage and soundtrack, use studio.diagram_revision=true, source_material and project_resolution=inherit. May include subtitle_language. Never use for other edits.
 For subtitles on a narrated film set studio.subtitle_language to the requested subtitle language code (lowercase ISO, e.g. es). This is one studio_material outcome including the selectable subtitle track. Spoken language is independent. Omit subtitle_language for a clean film. To add or translate subtitles on a previous Studio film without changing the edit set ONLY source_material (the supplied material alias), project_resolution=inherit, subtitles_only=true and subtitle_language. No new script, dubbing, portrait or render is needed.
 When the user asks for an original virtual talking presenter in a new edited film without supplying a portrait, set studio.generated_presenter={"speaker":"male","language":"en","cinematic":true,"casting":"short English description of the same fictional adult for portrait and voice, including gender, age and delivery","portrait_prompt":"English visual description of wardrobe, setting and lighting","placement":"cutaways","quality":"quality"}. Set speaker to male or female to fit the brief and language to the lowercase ISO code of the spoken language. The two original studio voices are a warm, intimate baritone and a bright, animated alto. Match casting, speaker, portrait and script. Choose one concise casting direction with personality and delivery. Choose cinematic=true for a polished commercial or other films calling for cinematic inserts along with graphics. Omit for a simple talking head, slides, animation only or other restricted visual requests. Set generated_presenter.pace only for an explicitly requested change in speaking speed. Visual energy and emotion do not imply faster audio. Use cutaways for animated inserts or auto for an overlay. This is one narrated studio_material. Include relevant supplied public website aliases in source_inputs. No voice sample is needed for original speech. Omit generated_presenter for ordinary narration, supplied presenters, specific real people or revisions. Never invent aliases.
@@ -52,6 +53,8 @@ class GeneratedPresenter(Fields):
 
 
 class StudioIntent(Fields):
+    reference_film: Alias | None = Field(default=None, exclude_if=lambda v: v is None)
+    brand_logo: Alias | None = Field(default=None, exclude_if=lambda v: v is None)
     subtitle_language: str | None = Field(
         default=None, pattern=r"^[a-z]{2,3}(-[a-zA-Z0-9]{2,8}){0,2}$", exclude_if=lambda v: v is None
     )
@@ -80,6 +83,16 @@ class StudioIntent(Fields):
 
     @model_validator(mode="after")
     def resolved(self):
+        if self.brand_logo and (not self.reference_film or self.brand_logo == self.reference_film):
+            raise ValueError("Choose distinct reference film and logo inputs")
+        if self.reference_film and (
+            self.source_material
+            or self.generated_presenter
+            or self.audio in {"voice", "voice_music"}
+            or self.subtitle_language
+            or self.original_narration
+        ):
+            raise ValueError("Reference montages support a new music-only or silent film")
         if self.subtitle_language and self.audio in {"silent", "music"}:
             raise ValueError("Subtitles need a narrated Studio film")
         if self.diagram_revision and (self.subtitles_only or not self.source_material):
@@ -259,6 +272,8 @@ def selected_context(session, catalog, intent, *, source=None):
 
 def intent_options(base, intent):
     base = deepcopy(base)
+    if intent.reference_film:
+        base.update(format="film", aspect="landscape", audio="music")
     if intent.clear_narration_words:
         base.pop("narration_words", None)
     for key in ("format", "aspect", "audio", "duration_seconds"):
@@ -329,6 +344,26 @@ def ready_studio_action(context):
         return None
     outcome = pending[0]
     studio = outcome.get("studio") or {}
+    if (
+        outcome["kind"] == "studio_material"
+        and studio.get("reference_film")
+        and not context.get("observations")
+        and not outcome.get("studio_planning_exhausted")
+    ):
+        aliases = [studio["reference_film"]]
+        if studio.get("brand_logo"):
+            aliases.append(studio["brand_logo"])
+        return dict(
+            kind="tool",
+            tool="studio.produce",
+            arguments={
+                "instruction": context["instruction"],
+                "title": outcome["description"][:120],
+                "outcome_index": 0,
+                "references": [a for a in aliases if a not in context["sources"]],
+            },
+            reason="Inspect the reference, plan original shots and export the edited film",
+        )
     if (
         outcome["kind"] == "studio_material"
         and (

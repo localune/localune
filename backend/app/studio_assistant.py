@@ -202,6 +202,14 @@ def request_parameters(session, root, raw):
         if old_wrapper.parameters.get("presenter"):
             presenter = resolve_presenter(session, old_wrapper)
             inherited_presenter = True
+    reference = {}
+    if intent.reference_film:
+        from app.studio_reference import bind
+
+        reference = bind(root, intent, entries)
+        bound = [item["artifact"]["id"] for item in reference.values() if "artifact" in item]
+        if sorted(bound) != sorted(references) or voice or presenter or args.voice_language:
+            raise ValueError("Only select the supplied reference and artwork for this montage")
     research = selected_research(session, root, outcome)
     if (voice or presenter or args.voice_language) and chosen["options"]["audio"] not in {
         "voice",
@@ -211,6 +219,7 @@ def request_parameters(session, root, raw):
     return {
         "controller_parent_id": root.id,
         "instruction": args.instruction,
+        **({"reference_media": reference} if reference else {}),
         **({"subtitle_language": intent.subtitle_language} if intent.subtitle_language else {}),
         **({"subtitles_only": True} if intent.subtitles_only else {}),
         **portrait,
@@ -274,6 +283,8 @@ def child_tasks(session, wrapper):
     """Closed ordered stage receipt, also used by Stop; no model-chosen traversal."""
     receipts = wrapper.metadata_json.get("studio_assistant_children", [])
     stages = ["plan", *(["portrait"] if wrapper.parameters.get("portrait_prompt") else []), "production"]
+    if wrapper.parameters.get("reference_media"):
+        stages.insert(0, "reference")
     if wrapper.parameters.get("subtitles_only"):
         stages = []
     if wrapper.parameters.get("subtitle_language"):
@@ -284,6 +295,7 @@ def child_tasks(session, wrapper):
     for receipt in receipts:
         primary = session.get(Run, receipt["run_id"])
         expected = {
+            "reference": "studio_reference",
             "plan": "studio_director",
             "subtitles": "studio_subtitles",
             "portrait": "photo_pipe",
@@ -302,7 +314,7 @@ def child_tasks(session, wrapper):
             and primary.task_id != wrapper.task_id
             and primary.owner_id == wrapper.owner_id
             and primary.parameters.get("studio_material_id")
-            == wrapper.metadata_json.get("studio_material_id")
+            == (None if receipt["kind"] == "reference" else wrapper.metadata_json.get("studio_material_id"))
             and primary.conversation_id == wrapper.conversation_id
             and primary.task.conversation_id == wrapper.conversation_id
             and primary.task.owner_id == wrapper.owner_id
@@ -550,7 +562,18 @@ class AssistantStudioExecutor:
         kids = child_tasks(session, run)
         if params.get("studio_source_error"):
             raise StudioSourceUnavailable(params["studio_source_error"])
-        if not kids:
+        if not kids and params.get("reference_media"):
+            from app.studio_reference import enqueue
+
+            inspection = enqueue(session, run)
+            attach(session, run, inspection, "reference")
+            kids = child_tasks(session, run)
+        inspected = dict(kids).get("reference")
+        if not kids or (
+            len(kids) == 1
+            and inspected
+            and all(r.status == "succeeded" for r in stage_runs(session, "reference", inspected))
+        ):
             from app.assistant_controller_tools import catalog
             from app.chat_providers import snapshot_provider
             from app.models import Conversation
@@ -643,6 +666,16 @@ class AssistantStudioExecutor:
             plan_references = list(
                 dict.fromkeys([*params["reference_artifact_ids"], *(v["artifact_id"] for v in visual_inputs)])
             )
+            if inspected:
+                from app.studio_reference import verify
+
+                verify(session, inspected)
+                card = inspected.metadata_json.get("brand_card")
+                plan_references = [card] if card else []
+                coverage = {
+                    "reference_profile": inspected.metadata_json["reference_profile"],
+                    "brand_card": card,
+                }
             if len(plan_references) > 12:
                 raise ValueError("Choose a source edit with at most twelve distinct visual references")
             parent = None
@@ -783,7 +816,7 @@ class AssistantStudioExecutor:
                 raise error(f"Studio {kind} did not complete: {reason}. Finished results remain available.")
             if kind in {"plan", "portrait"}:
                 revision = session.scalar(
-                    select(StudioRevision).where(StudioRevision.source_run_id == kids[0][1].id)
+                    select(StudioRevision).where(StudioRevision.source_run_id == dict(kids)["plan"].id)
                 )
                 if revision is None or revision.material_id != run.metadata_json["studio_material_id"]:
                     raise ValueError("The completed Studio storyboard is missing")

@@ -1,4 +1,4 @@
-"""Public short-video audio retrieval and local demux for Chat workers."""
+"""Public short-video retrieval and local demux for Chat workers."""
 
 import asyncio
 import io
@@ -183,7 +183,7 @@ class PublicMedia:
                 return url, dict(response.headers), result.getvalue()
         raise ValueError("Too many public video redirects")
 
-    def download(self, source, *, player_allowed):
+    def download(self, source, *, player_allowed, picture=False):
         from yt_dlp import YoutubeDL
         from yt_dlp.extractor.tiktok import TikTokIE
         from yt_dlp.extractor.vimeo import VimeoIE
@@ -263,24 +263,31 @@ class PublicMedia:
         choices = [
             f
             for f in info.get("formats", [])
-            if f.get("acodec") != "none"
+            if f.get("vcodec" if picture else "acodec") != "none"
+            and (not picture or (f.get("vcodec") and 0 < (f.get("height") or 0) <= 1080))
             and not f.get("has_drm")
             and f.get("ext") in {"mp4", "m4a", "webm"}
             and f.get("protocol", "https") in {"http", "https"}
             and public_url(f.get("url"))
             and (f.get("filesize") or 0) <= self.limit
         ]
+        if not choices and picture:
+            raise MediaUnavailable("No compatible public video track. Choose a public MP4 or WebM.")
         if not choices:
             raise ValueError("No compatible public audio track. Attach the video file instead.")
         selected = max(
             choices,
             key=lambda f: (
-                f.get("vcodec") == "none",
-                f.get("language_preference") or 0,
-                f.get("abr") or f.get("tbr") or 0,
-                f.get("ext") == "webm",
-                f.get("filesize") or 0,
-                -(f.get("height") or 0),
+                (-abs(f["height"] - 360), f.get("ext") == "mp4", -(f.get("filesize") or 0))
+                if picture
+                else (
+                    f.get("vcodec") == "none",
+                    f.get("language_preference") or 0,
+                    f.get("abr") or f.get("tbr") or 0,
+                    f.get("ext") == "webm",
+                    f.get("filesize") or 0,
+                    -(f.get("height") or 0),
+                )
             ),
         )
         size = selected.get("filesize")

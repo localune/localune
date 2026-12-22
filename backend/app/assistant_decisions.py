@@ -142,6 +142,13 @@ def validate_intent(text, context):
                 )
         if item.studio:
             item.studio.narration_words_quote = None
+            if item.studio.reference_film:
+                bound = {item.studio.reference_film}
+                if item.studio.brand_logo:
+                    bound.add(item.studio.brand_logo)
+                if set(item.source_inputs) - bound:
+                    raise ValueError("Assign the supplied video to reference_film and logo to brand_logo")
+                item.source_inputs = sorted(bound)
         if item.kind == "studio_material" and item.studio.source_material is not None:
             if item.studio.source_material not in context.get("studio_materials", {}):
                 raise ValueError("Choose a captured Studio source_material alias from this conversation")
