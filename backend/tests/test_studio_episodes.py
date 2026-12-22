@@ -296,3 +296,17 @@ def test_repair_only_the_matching_spoken_span_even_across_a_cut():
     revised = asyncio.run(edit_lines(edit, beats, pages, "", 20))
     assert not repeated_lines(revised, pages, "")
     line_check(revised, pages, "", 20)
+
+
+def test_focus_separates_early_evidence_from_the_payoff_without_changing_originals():
+    from app.episode_research import focused_pages
+
+    intro = "At dawn a faraway factory began assembling crates and shipping them by rail."
+    payoff = "A label hidden inside the parcel identified the missing painting in 1951."
+    pages = [{"id": i, "text": intro + " " + payoff} for i in [3, 7]]
+    outline = ["The factory shipping crates by rail", "The missing painting and hidden label"]
+    first = focused_pages(pages, outline, 0)
+    assert [r["text"] for r in first] == [intro, intro]
+    assert [r["id"] for r in first] == [3, 7]
+    assert all(r["text"] == payoff for r in focused_pages(pages, outline, 1))
+    assert pages[0]["text"] == intro + " " + payoff

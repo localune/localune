@@ -225,3 +225,84 @@ def anchors(line, pages):
         for words, page, start, end, snippet in ordered[:3]
         if words & query
     ]
+
+
+def focused_pages(pages, outline, index):
+    """Allocate evidence by discriminative vocabulary, preserving original IDs.
+
+    Prefer each sentence in just one chapter. When a brief is particularly
+    sparse, allow the best matching background from a second publisher.
+    """
+    from collections import Counter
+    from math import sqrt
+
+    def terms(text):
+        return {
+            t
+            for t in re.findall(r"[a-z]{4,}|\d{2,}(?:[.,]\d+)*", text.casefold())
+            if t
+            not in {
+                "with",
+                "that",
+                "their",
+                "were",
+                "this",
+                "when",
+                "what",
+                "from",
+                "which",
+                "into",
+                "where",
+                "they",
+                "there",
+                "have",
+                "about",
+                "also",
+                "would",
+                "than",
+                "only",
+                "other",
+                "during",
+                "first",
+                "over",
+                "been",
+                "could",
+                "more",
+                "through",
+                "because",
+                "between",
+                "after",
+                "these",
+                "while",
+                "before",
+                "some",
+            }
+        }
+
+    vocabulary = [terms(brief) for brief in outline]
+    counts = Counter(t for words in vocabulary for t in words)
+    candidates = []
+    for page in pages:
+        sentences = re.split(r'(?<=[.!?])\s+(?=[“"A-Z0-9])', page["text"])
+        ranked = []
+        for pos, sentence in enumerate(sentences):
+            if len(sentence) < 35 or len(sentence) > 1000:
+                continue
+            words = terms(sentence)
+            weights = [
+                sum(1 / counts[t] ** 2 for t in sorted(words & brief)) / sqrt(8 + len(brief))
+                for brief in vocabulary
+            ]
+            score = weights[index]
+            if score > 0:
+                ranked.append((score == max(weights), score, pos, sentence))
+        if ranked:
+            candidates.append((page, sorted(ranked, reverse=True)))
+    selected = []
+    for page, ranked in candidates:
+        matches = [row for row in ranked if row[0]][:14]
+        if not matches and sum(rows[0][0] for _, rows in candidates) >= 2:
+            continue
+        rows = sorted(matches or ranked[:2], key=lambda row: row[2])
+        selected.append({**page, "text": "\n".join(row[-1] for row in rows)})
+    return selected if len(selected) >= 2 else pages
