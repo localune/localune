@@ -352,3 +352,19 @@ def test_marker_motion_cannot_displace_the_symbols_across_a_boundary():
     animation = animate("s1", scene, 0)
     pulse = next(cmd for cmd in animation.split("tl.") if ".beat" in cmd)
     assert "opacity" in pulse and "scale" not in pulse
+
+
+def test_full_frame_montage_cuts_cleanly_and_keeps_shot_timing():
+    film, logo = str(uuid4()), str(uuid4())
+    shots = [
+        dict(layout="full_bleed", duration_frames=69, media=film),
+        dict(layout="full_bleed", duration_frames=90, media=logo, media_motion="hold"),
+    ]
+    assets = {film: "assets/media-0.mp4", logo: "assets/media-1.png"}
+    html, _ = document(composition(scenes=shots), assets, audio=True)
+    assert "<footer>" not in html and '<span class="accent-rule">' not in html
+    assert 'class="media-frame reveal"' not in html
+    assert 'data-volume="0" muted playsinline' in html and 'id="soundtrack"' in html
+    assert 'data-scene-start="2.3"' in html
+    html, _ = document(composition(scenes=[dict(shots[0], title="A chapter"), shots[1]]), assets)
+    assert "<footer>" in html and 'class="media-frame reveal"' in html
