@@ -215,33 +215,42 @@ def test_episode_scope(accounts):
     assert bob.put(f"{URL}/{row['id']}/schedule", json={"every_days": 1}).status_code == 404
 
 
-def test_develop_adds_to_the_spoken_lines_preserving_ending_and_sources():
-    from app.episode_editor import develop_copy, narration_size
+def test_spoken_paragraphs_preserve_the_ending_and_sources_across_cuts():
+    from app.episode_script import direct, segment, write_script
 
-    beats = [
-        Beat(line=f"Look closely at number {i}.", shot="a balanced scale", sources=[1]) for i in range(5)
-    ]
+    draft = [{"text": f"Look closely at number {i}.", "sources": [1]} for i in range(5)]
+    extra = "The counterweight on the left raises the right hand side."
 
     async def more(prompt, packet, limit):
-        return {
-            "additions": [
-                {
-                    "after": 0,
-                    "line": "The counterweight on the left raises the right hand side.",
-                    "sources": [2],
-                    "shot": "An overhead shot of a brass counterweight.",
-                }
-            ]
-        }
+        if "locked" in packet:
+            return {
+                "shots": [
+                    {
+                        "index": r["index"],
+                        "picture": f"Overhead scale number {r['index']}",
+                        "line": "tampered",
+                    }
+                    for r in packet["locked"]
+                ]
+            }
+        if "draft" in packet:
+            return {"paragraphs": [{"after": 0, "text": extra, "sources": [2]}]}
+        return {"paragraphs": draft}
 
-    result = asyncio.run(
-        develop_copy(
-            more, beats, {"pages": [], "format": "test", "focus": "balance", "outline": {"chapters": []}}, 35
-        )
+    data = {
+        "pages": [{"id": i, "text": "The counterweight raises the right side."} for i in (1, 2)],
+        "format": "vertical short",
+        "focus": "balance",
+    }
+    title, paragraphs = asyncio.run(write_script(more, data, 35))
+    assert title == "balance"
+    lines = segment(paragraphs, True)
+    result = asyncio.run(direct(more, [Beat(**r, shot="Pending direction") for r in lines], data))
+    assert " ".join(r["line"] for r in result) == " ".join(
+        [draft[0]["text"], extra, *[r["text"] for r in draft[1:]]]
     )
-    assert narration_size(result) == 35
-    assert result[0] == beats[0] and result[-1].line.endswith(beats[-1].line)
-    assert 2 in result[1].sources
+    assert 2 in next(r["sources"] for r in result if "counterweight" in r["line"])
+    assert all(r["shot"].startswith("Overhead") for r in result)
 
 
 def test_retrieved_support_is_traceable_to_an_actual_page_range():
