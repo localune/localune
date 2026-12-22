@@ -442,7 +442,7 @@ def enqueue(session, conversation, body, *, commit=True, external=None):
             "controller_studio_policy": "studio-v1",
             **(
                 {"controller_reference_policy": "film-v1"}
-                if external is None and body.web_search.enabled
+                if external is None and (body.source_video_id or body.web_search.enabled)
                 else {}
             ),
             **(

@@ -339,7 +339,8 @@ class StudioDirector:
 
         if frozen.get("reference_profile"):
             from app.studio_montage import direct
-            return await direct(self,session,run,database,frozen)
+
+            return await direct(self, session, run, database, frozen)
         if frozen.get("diagram_revision"):
             from app.studio_diagrams import revise
 

@@ -39,7 +39,6 @@ def bind(root, intent, entries):
     if (
         root.parameters.get("controller_reference_policy") != "film-v1"
         or root.parameters.get("mcp_capabilities") is not None
-        or not root.parameters.get("web_search", {}).get("enabled")
     ):
         raise ValueError("Reference films require local Chat with Web enabled")
     urls = {
@@ -49,6 +48,8 @@ def bind(root, intent, entries):
     result = {}
     for role, alias, kind in (("film", intent.reference_film, "video"), ("logo", intent.brand_logo, "image")):
         if alias in urls:
+            if not root.parameters.get("web_search", {}).get("enabled"):
+                raise ValueError("Enable Web to inspect public media links")
             result[role] = {"url": urls[alias]}
         elif alias and entries.get(alias, {}).get("type") == kind:
             result[role] = {"artifact": entries[alias]["snapshot"]}
