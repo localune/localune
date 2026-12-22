@@ -45,6 +45,22 @@ def vision_runtime(monkeypatch):
         model_id = model.id
     monkeypatch.setattr(RunnerClient, "hardware", lambda _: {"gpus": [{"index": 7}]})
 
+    def verify(_, body):
+        assert body["check_context"] is True
+        assert body["host_path"] == model.host_path
+        assert body["size_bytes"] == model.size_bytes and body["mtime"] == model.mtime
+        return {
+            "present": True,
+            "matches_observation": True,
+            "context_profile": {
+                "source": "gguf_header",
+                "trained_context": 32768,
+                "q8_kv_bytes_per_token": 65536,
+            },
+        }
+
+    monkeypatch.setattr(RunnerClient, "verify_model", verify)
+
     def load(_, body):
         requests.append(body)
         records[body["instance_id"]] = {"status": "ready", "alive": True, "gpus": body["gpus"]}
@@ -96,6 +112,7 @@ def test_pixels_stream_from_worker_with_local_model_and_parent_artifact(vision_r
         assert len(requests) == len(seen) == 1
         assert requests[0]["projector"]["path"] == "/models/vision/mmproj.gguf"
         assert requests[0]["gpus"] == [7]
+        assert requests[0]["cache_type"] == "q8_0"
         assert seen[0]["location"] == "local"
         assert seen[0]["model"] == "llamacpp:" + model_id
         parts = seen[0]["messages"][0]["content"]

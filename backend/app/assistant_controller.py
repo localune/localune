@@ -441,6 +441,11 @@ def enqueue(session, conversation, body, *, commit=True, external=None):
             "controller_web_image_policy": "public-images-v1",
             "controller_studio_policy": "studio-v1",
             **(
+                {"controller_reference_policy": "film-v1"}
+                if external is None and (body.source_video_id or body.web_search.enabled)
+                else {}
+            ),
+            **(
                 {"controller_avatar_adaptation": True}
                 if external is None
                 and counts.get("image")

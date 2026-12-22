@@ -593,3 +593,207 @@ def test_marking_a_film_final_groups_only_untouched_siblings(accounts, director,
     assert ids("working") == before - {film, keep}
     assert ids("trash") == set()
     assert alice.get(url + "/file").status_code == 200
+
+
+def test_reference_stage_is_bound_recoverable_and_stoppable(accounts, director, movie, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.studio_reference import verify
+    from test_account_private_api import upload
+
+    _, alice, bob = accounts
+    logo, _ = upload(alice, "red")
+    director["studio"].update(
+        reference_film="input:source:1",
+        brand_logo="input:image:1",
+        audio="voice_music",
+        original_narration=True,
+    )
+    model = SimpleNamespace(id="fixture")
+    runtime = SimpleNamespace(endpoint="llamacpp:test", status="ready")
+    monkeypatch.setattr("app.vision.prepare_runtime", lambda db, row: (runtime, model, model, None))
+    monkeypatch.setattr("app.studio_reference.snapshot_provider", lambda db, selected: {"location": "local"})
+    result = submit(
+        alice,
+        "Make a similar ad for our studio using https://example.org/ref.mp4 and our attached mark",
+        image_artifact_ids=[logo],
+        web_search={"enabled": True},
+    )
+    advance(movie, count=4)
+    with control_session_factory()() as db:
+        child = claim_next(db, "replaced-worker")
+        assert child and child.executor_type == "studio_reference", [
+            (r.executor_type, r.error_message) for r in db.scalars(select(Run))
+        ]
+        assert (
+            "network_read" in child.effective_permissions
+            and "network_external" not in child.effective_permissions
+        )
+        child.lease_expires_at = utcnow() - timedelta(seconds=1)
+        db.commit()
+        assert child.id in recover_stale(db)
+        db.commit()
+    with owned(bob) as db:
+        assert db.get(Run, child.id) is None
+    with owned(alice) as db:
+        root = db.get(Run, result["run"]["id"])
+        child = db.get(Run, child.id)
+        assert child.status == "queued"
+        wrapper = verify(db, child)
+        assert wrapper.parameters["options"]["audio"] == "music"
+        assert wrapper.parameters["reference_media"]["logo"]["artifact"]["id"] == logo
+        cancel_task(db, root.task)
+        db.commit()
+        assert child.status == "canceled"
+        assert len(child_tasks(db, wrapper)) == 1
+
+
+@pytest.mark.parametrize("stop", [False, True])
+def test_reference_direct_links_reach_original_shots_with_exact_card(
+    accounts, director, movie, monkeypatch, stop
+):
+    import io
+    from types import SimpleNamespace
+
+    from app.studio_director import StudioDirector
+    from PIL import Image
+
+    _, alice, _ = accounts
+    director["studio"].update(
+        reference_film="input:source:2", brand_logo="input:source:1", duration_seconds=8
+    )
+    model = SimpleNamespace(id="fixture")
+    runtime = SimpleNamespace(endpoint="llamacpp:test", status="ready")
+    monkeypatch.setattr("app.vision.prepare_runtime", lambda db, row: (runtime, model, model, None))
+    monkeypatch.setattr("app.studio_reference.snapshot_provider", lambda db, selected: {"location": "local"})
+
+    def media(run, selected, check):
+        assert selected == {
+            "film": {"url": "https://example.org/ref.mp4"},
+            "logo": {"url": "https://example.org/mark.png"},
+        }
+        assert "network_read" in run.effective_permissions
+        buf = io.BytesIO()
+        Image.new("RGB", (50, 45), "green").save(buf, "PNG")
+        return {"median_shot_seconds": 3}, {}, buf.getvalue()
+
+    async def consume(self, session, run, messages, database):
+        assert json.loads(messages[-1]["content"])["shots_required"] == 2
+        return json.dumps(
+            dict(
+                title="Waves",
+                concept="Surf",
+                look="gold",
+                score="piano",
+                shots=["A close-up of a surfboard", "A wide shot of a wave"],
+            )
+        )
+
+    monkeypatch.setattr("app.studio_reference.load_media", media)
+    monkeypatch.setattr("app.studio_reference.describe", lambda *a: {"subjects": "surf"})
+    monkeypatch.setattr(StudioDirector, "consume", consume)
+    result = submit(
+        alice,
+        "Use our logo https://example.org/mark.png in a new ad like https://example.org/ref.mp4",
+        web_search={"enabled": True},
+    )
+    from pathlib import Path
+    from tempfile import NamedTemporaryFile
+
+    from app.artifacts import register_file
+    from app.runs import transition
+    from app.state import RunStatus
+
+    takes = []
+
+    class Video:
+        def execute(self, session, run):
+            transition(session, run, RunStatus.PREPARING, event_type="executor.preparing")
+            transition(session, run, RunStatus.RUNNING, event_type="executor.started")
+            if run.executor_type == "media_compose":
+                with NamedTemporaryFile(suffix=".mp4") as out:
+                    out.write(b"synthetic footage for offline tests")
+                    out.flush()
+                    asset = register_file(
+                        session,
+                        source=Path(out.name),
+                        artifact_type="video",
+                        mime_type="video/mp4",
+                        original_filename="take.mp4",
+                        run_id=run.id,
+                    )
+                    takes.append(
+                        (
+                            run.parameters["studio_scene"],
+                            asset.id,
+                            run.parameters["studio_shot"]["visual_brief"],
+                        )
+                    )
+            transition(session, run, RunStatus.SUCCEEDED, event_type="run.completed")
+            return "done"
+
+    def evaluate(session, run, shot, pair, check):
+        assert "network_read" not in run.effective_permissions
+        if len(pair) == 2:
+            return dict(prefer="bottom", evidence="The complete board is now visible")
+        if "surfboard" in shot.purpose:
+            return dict(
+                severity="major",
+                evidence="The surfboard melts into the sand",
+                alternate="A clean surfboard on a rack beside the beach",
+            )
+        return None
+
+    monkeypatch.setattr("app.studio_take_review.evaluate", evaluate)
+    monkeypatch.setattr(
+        "app.video_models.profile_for", lambda *a, **kw: {"available": True, "memory_estimate_mib": 16384}
+    )
+    movie.update(wan_video=Video(), media_compose=Video())
+    for _ in range(35):
+        advance(movie, count=1)
+        with owned(alice) as db:
+            review = db.scalar(select(Run).where(Run.executor_type == "studio_take_review"))
+        if review:
+            # The parent can be due to observe its current child first.
+            with control_session_factory()() as db:
+                candidate = claim_next(db, "probe")
+                matched = candidate and candidate.id == review.id
+                db.rollback()
+                if matched:
+                    break
+    with control_session_factory()() as db:
+        child = claim_next(db, "replaced-reviewer")
+        assert child and child.id == review.id, (child.executor_type if child else None, review.status)
+        assert set(child.effective_permissions) == {"filesystem_read", "workspace_write", "manage_models"}
+        child.lease_expires_at = utcnow() - timedelta(seconds=1)
+        db.commit()
+        assert child.id in recover_stale(db)
+        db.commit()
+    if stop:
+        with owned(alice) as db:
+            cancel_task(db, db.get(Run, result["run"]["id"]).task)
+            db.commit()
+            assert db.get(Run, review.id).status == "canceled"
+            assert len(takes) == 2
+            return
+    advance(movie)
+    with owned(alice) as db:
+        root = db.get(Run, result["run"]["id"])
+        rev = db.scalar(select(StudioRevision))
+        assert rev, [(r.executor_type, r.status, r.error_message) for r in db.scalars(select(Run))]
+        ref = db.scalar(select(Run).where(Run.executor_type == "studio_reference"))
+        scenes = rev.storyboard["scenes"]
+        assert [s["visual_kind"] for s in scenes] == ["video", "video", "library"]
+        assert scenes[-1]["source_artifact_id"] == ref.metadata_json["brand_card"]
+        assert root.status == "succeeded", [
+            (r.executor_type, r.error_message) for r in db.scalars(select(Run)) if r.status != "succeeded"
+        ]
+        assert [row[0] for row in takes] == [0, 1, 0]
+        assert "on a rack" in takes[-1][2]
+        export = db.scalar(select(Run).where(Run.executor_type == "motion_render"))
+        assert [v["media"] for v in export.parameters["composition"]["scenes"]] == [
+            takes[2][1],
+            takes[1][1],
+            ref.metadata_json["brand_card"],
+        ]
+        assert len(controller_results(db, root)["artifacts"]) == 1

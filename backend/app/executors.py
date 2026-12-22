@@ -101,9 +101,11 @@ from app.studio_audio_production import StudioAudioStepExecutor, StudioVoiceRefe
 from app.studio_director import StudioDirector
 from app.studio_narration import StudioNarrationExecutor
 from app.studio_production import StudioProductionExecutor
+from app.studio_reference import ReferenceExecutor
 from app.studio_render import StudioRenderExecutor
 from app.studio_soundtrack import StudioSoundtrackExecutor
 from app.studio_subtitles import StudioSubtitles
+from app.studio_take_review import TakeReviewExecutor
 from app.summary_executor import SummaryExecutor
 from app.svi_executor import SviExecutor
 from app.svi_setup_job import SviSetupExecutor
@@ -370,6 +372,8 @@ EXECUTORS = {
     "podcast_script": PodcastScript(),
     "avatar_adaptation": AdaptExecutor(),
     "avatar_source": SourceExecutor(),
+    "studio_reference": ReferenceExecutor(),
+    TakeReviewExecutor.name: TakeReviewExecutor(),
     "avatar_script": ScriptExecutor(),
     "assistant_web": AssistantWebExecutor(),
     "assistant_tool_setup": AssistantToolSetupExecutor(),

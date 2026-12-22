@@ -2531,3 +2531,12 @@ it("shows source review and the selected supporting passage", () => {
   expect(screen.getByText("Selected passage")).toBeTruthy();
   expect(screen.getByText(/Glass is made with heat/)).toBeTruthy();
 });
+
+it("keeps the web switch available in Auto for an image with a supplied link", () => {
+  const logo = { ...emptyOptions, image_artifact_ids: ["logo"] };
+  expect(mediaWebAllowed(logo, "Study https://example.org/ref")).toBe(true);
+  expect(mediaWebAllowed(logo, "Describe the mark")).toBe(false);
+  expect(
+    mediaWebAllowed({ ...logo, action: "chat" }, "https://example.org/ref"),
+  ).toBe(false);
+});

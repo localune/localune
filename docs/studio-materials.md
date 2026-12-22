@@ -358,3 +358,36 @@ symbols. The language model still has to interpret their number and color
 correctly. In the film conversation you can also ask to correct a counting
 diagram while keeping the shot times, voice and footage. This produces a new
 edit and requires another video export. Adding subtitles alone skips this step.
+
+## Make a new commercial from a reference
+
+In Chat, leave the action on Auto. Enable Web for public links. Add a logo with
+**Add images**, or include its direct PNG, JPEG or WebP URL. Try this brief
+with your own link and artwork.
+
+> Watch https://example.org/campaign.mp4 and make a similar 30-second ad
+> for my outdoor clothing label, North Ridge. Use the attached logo.
+
+Studio measures the pace of the edit, estimates the pulse of the soundtrack
+when available and asks a local vision model to describe sampled frames.
+It directs new footage, composes an instrumental score and reserves a final
+card for the supplied mark. Specify the target product if it differs from
+the one shown. Ask explicitly for narration or silence to change the soundtrack.
+
+Before export, the local vision model checks three frames per generated
+shot. It inspects faces separately in a larger still and prioritizes visible
+facial distortions. It can request simpler takes for up to two shots,
+compare each pair and keep the original if the verdict is unclear. This
+sampled check can miss problems between frames. Review the saved storyboard
+and the finished MP4 before publishing. Generated facilities, products and
+people are illustrative.
+
+The default standalone spot lasts 30 seconds. A public reference must be
+available anonymously, at most five minutes long, with a compatible MP4
+or WebM track within the reader's 96 MiB budget. A YouTube link may require
+verification or offer no usable stream. In that case use an accessible
+reference or attach an MP4. Remote logos must fit in 8 MiB. This workflow
+requires a local chat model, a vision model with its projector, text-to-video
+generation, Studio export and the selected audio engines. If the renderer
+shows as unavailable after updating, prepare it again in Studio. Each new take
+is a separate generation. Runtime depends on hardware and the number of cuts.

@@ -337,6 +337,10 @@ class StudioDirector:
         frozen = params["frozen"]
         from app.studio_longform import eligible, write_program
 
+        if frozen.get("reference_profile"):
+            from app.studio_montage import direct
+
+            return await direct(self, session, run, database, frozen)
         if frozen.get("diagram_revision"):
             from app.studio_diagrams import revise
 

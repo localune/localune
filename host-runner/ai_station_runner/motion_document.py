@@ -103,6 +103,14 @@ def document(composition: Composition, assets=None, *, audio=False):
         "editorial": "EB Garamond Variable",
         "mono": "JetBrains Mono Variable",
     }[composition.style.typography]
+    # A sequence of uncaptioned full-frame shots is a continuous film.
+    # Do not flash the presentation background or stamp a page number on a cut.
+    montage = not composition.presenter and all(
+        shot.layout == "full_bleed"
+        and shot.media
+        and not (shot.title or shot.body or shot.eyebrow or shot.points or shot.metrics or shot.illustration)
+        for shot in composition.scenes
+    )
     scenes, animation = [], []
     start = 0
     for index, scene in enumerate(composition.scenes):
@@ -119,7 +127,7 @@ def document(composition: Composition, assets=None, *, audio=False):
             for metric in scene.metrics
         )
         media = ""
-        reveal = not (
+        reveal = not montage and not (
             composition.cutaways and scene.media and not (scene.title or scene.body or scene.points)
         )
         # A staggered fromTo doesn't set the later children's starting state
@@ -139,7 +147,7 @@ def document(composition: Composition, assets=None, *, audio=False):
         if scene.media:
             path = owned_asset(assets, scene.media)
             if path.endswith(".mp4"):
-                volume = ' data-volume="0"' if composition.cutaways else ""
+                volume = ' data-volume="0"' if composition.cutaways or montage else ""
                 media = f'<video id="media-{index}" class="clip scene-media" src="{path}" data-start="{start / 30}" data-duration="{scene.duration_frames / 30}" data-media-start="{scene.media_start_seconds}"{volume} muted playsinline style="object-fit:{scene.media_fit}"></video>'
             else:
                 media = f'<img class="scene-media" src="{path}" alt="" style="object-fit:{scene.media_fit}">'
@@ -154,14 +162,19 @@ def document(composition: Composition, assets=None, *, audio=False):
         scenes.append(
             f'<section id="{sid}" class="scene layout-{scene.layout}{classes}{" has-media" if media else ""}{" has-copy" if content else ""}" data-scene-start="{start / 30}" data-scene-duration="{scene.duration_frames / 30}" style="z-index:{index}">'
             + (motion_illustrations.backdrop() if insert else "")
-            + '<div class="scene-inner"><span class="accent-rule"></span>'
+            + '<div class="scene-inner">'
+            + ("" if montage else '<span class="accent-rule"></span>')
             + motion_illustrations.illustration(scene.illustration)
             + '<div class="scene-copy">'
             + content
             + "</div>"
             + media
             + "</div>"
-            + f"<footer><span>{text(composition.style.brand)}</span><span>{index + 1:02} / {len(composition.scenes):02}</span></footer>"
+            + (
+                ""
+                if montage
+                else f"<footer><span>{text(composition.style.brand)}</span><span>{index + 1:02} / {len(composition.scenes):02}</span></footer>"
+            )
             + "</section>"
         )
         time = start / 30
