@@ -350,3 +350,18 @@ def test_deeper_research_uses_only_public_terms_and_distinct_new_sources(monkeyp
     monkeypatch.setattr("app.episode_research.evidence", results)
     extra = asyncio.run(chapter_sources(proposal, "PrivateSecret", [page], [page]))
     assert [p["id"] for p in extra] == [8] and extra[0]["publisher"] == "second.example"
+
+
+def test_outline_retries_incomplete_reviews_without_mutating_pitch():
+    from app.episode_editor import review_outline
+
+    original = {"chapters": ["a", "b"], "shorts": ["c"], "title": "lead", "description": "draft"}
+    replies = [{"chapters": [{}, "two"]}, {"shorts": []}, {"chapters": ["one", "two"], "title": "reviewed"}]
+
+    async def review(prompt, packet, limit):
+        assert packet["chapter_count"] == 2 and packet["short_count"] == 1
+        assert packet["pitch"]["title"] == "lead"
+        return {**original, **replies.pop(0)}
+
+    result = asyncio.run(review_outline(review, original, []))
+    assert result["title"] == "reviewed" and original["chapters"] == ["a", "b"]
