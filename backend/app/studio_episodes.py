@@ -361,7 +361,7 @@ def episodes(session: DB):
 @router.post("", status_code=202)
 def pilot(body: Episode, session: DB):
     run = start(session, body)
-    session.flush()
+    session.commit()
     return summary(session, run)
 
 
@@ -370,4 +370,6 @@ def stop(identity: UUID, session: DB):
     root = session.get(Run, str(identity))
     if not root or root.executor_type != NAME:
         raise HTTPException(404, "Unknown episode")
-    return cancel_task(session, root.task)
+    result = cancel_task(session, root.task)
+    session.commit()
+    return result
