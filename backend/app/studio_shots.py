@@ -46,7 +46,7 @@ def shot_prompt(revision, shot):
     return visual_color_words("\n\n".join(parts))
 
 
-def enqueue_shot(session, material_id, body, *, observed_video_profile=None):
+def enqueue_shot(session, material_id, body, *, observed_video_profile=None, alternate=None):
     row = get_material(session, material_id, lock=True, active=True)
     revision = get_revision(session, row, body.revision_id)
     plan = Storyboard.model_validate(revision.storyboard)
@@ -63,6 +63,12 @@ def enqueue_shot(session, material_id, body, *, observed_video_profile=None):
     ):
         raise HTTPException(422, "Choose the model for this shot's medium")
     fingerprint = digest(body.model_dump(mode="json", exclude={"client_request_id"}))
+    if alternate:
+        if shot.visual_kind != "video" or shot.reference_artifact_ids or len(alternate) > 500:
+            raise ValueError("A retake requires an original generated shot")
+        fingerprint = digest([fingerprint, alternate])
+        look = shot.visual_brief.rpartition("\n")[2] if "\n" in shot.visual_brief else ""
+        shot = shot.model_copy(update={"visual_brief": alternate + "\n" + look})
     key = "studio-shot:" + str(body.client_request_id)
     prior = session.scalar(
         select(Run).where(

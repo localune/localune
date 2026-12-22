@@ -512,6 +512,10 @@ class StudioProductionExecutor:
                 state["bindings"][scene] = complete_media(
                     session, outputs[0].id, shot.visual_kind, verify=True
                 )
+            elif pending["kind"] == "take_review":
+                from app.studio_take_review import apply_review
+
+                apply_review(state, child)
             elif pending["kind"] in {"presenter_narration", "presenter"}:
                 from app.studio_presenter import observe
 
@@ -586,13 +590,22 @@ class StudioProductionExecutor:
                 ),
                 None,
             )
-            if missing is not None:
+            from app.studio_take_review import review_needed, schedule
+
+            if missing is None and review_needed(root, state, plan):
+                child = schedule(session, root)
+                attach(session, run, root, child)
+                follow(session, run, root, {"kind": "take_review", "run_id": child.id})
+            elif missing is not None:
+                alternate = state.get("retakes", {}).get(str(missing))
                 shot = plan.scenes[missing]
                 child = enqueue_shot(
                     session,
                     row.id,
                     ShotRequest(
-                        client_request_id=uuid5(UUID(root.id), "shot:" + str(missing)),
+                        client_request_id=uuid5(
+                            UUID(root.id), ("retake:" if alternate else "shot:") + str(missing)
+                        ),
                         revision_id=revision.id,
                         scene=missing,
                         image_model=root.parameters["image_choices"][
@@ -603,6 +616,7 @@ class StudioProductionExecutor:
                         video_model_id=body.video_model_id if shot.visual_kind == "video" else None,
                     ),
                     observed_video_profile=root.parameters.get("video_profile"),
+                    **({"alternate": alternate} if alternate else {}),
                 )
                 attach(session, run, root, child)
                 follow(session, run, root, {"kind": "shot", "run_id": child.id, "scene": missing})

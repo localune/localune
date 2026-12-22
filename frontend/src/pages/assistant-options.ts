@@ -51,9 +51,5 @@ export function mediaWebAllowed(options: AssistantOptions, draft: string) {
   if (options.source_video_id || options.source_podcast_id) return false;
   if (!options.audio_artifact_id && !options.image_artifact_ids.length)
     return true;
-  return (
-    options.action === "auto" &&
-    !!options.audio_artifact_id &&
-    /https?:\/\//i.test(draft)
-  );
+  return options.action === "auto" && /https?:\/\//i.test(draft);
 }

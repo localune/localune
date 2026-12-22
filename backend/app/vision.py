@@ -184,7 +184,7 @@ def prepare_runtime(session, parent):
                 projector_file_id=projector.id,
                 gpus=indexes,
                 context_size=32768,
-                cache_type="f16",
+                cache_type="q8_0",
             ),
             session,
             task=parent.task,

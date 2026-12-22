@@ -2160,3 +2160,14 @@ one frame of lookahead. LivePortrait renders continuous lip, gaze and head
 motion from the fixed portrait. Each available renderer takes the latest unclaimed window. The microphone sequence number drives the same gestures on both GPUs. Late results that would reverse time are discarded. The broker sends each published JPEG to the
 supervised camera and independently to the preview. The meeting app captures
 the original microphone directly, so video can trail the voice under load.
+
+### Reference-led films
+
+Chat binds the reference and optional brand artwork to separate input aliases.
+A new Studio production can place an owned reference Task before planning.
+The worker uses the existing local vision loader and an in-memory contact
+sheet. It estimates cut spacing and, when possible, musical pulse. The director
+receives descriptive observations and timings. It writes one original action
+per planned take. The compositor gets the supplied artwork on a fitted card.
+Only this card can enter the new storyboard as an existing visual. Ordinary
+Studio music, shot, export and Library workflows handle the result.
