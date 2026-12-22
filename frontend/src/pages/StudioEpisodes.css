@@ -144,3 +144,27 @@
 .episode-repeat > span {
   margin-right: 16px;
 }
+.episode-evidence {
+  grid-column: 1/-1;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.episode-evidence summary {
+  color: inherit;
+  margin-bottom: 8px;
+}
+.episode-evidence a {
+  color: var(--accent);
+}
+.episode-part {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+.episode-part span:last-child {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}

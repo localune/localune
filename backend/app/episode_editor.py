@@ -139,7 +139,10 @@ class EpisodeEditor(StudioDirector):
         return "done"
 
     async def write_episode(self, ask, save, cfg, recent):
-        signals = await research.trends()
+        avoid = {title.casefold() for title in recent if title}
+        signals = [s for s in await research.trends() if s["title"].casefold() not in avoid]
+        if not signals:
+            raise ValueError("No unused current leads")
         await save("trends", signals=signals)
         candidates = await ask(
             """Pick three different timely leads with strong public evidence, a mystery, an unexpected mechanism and a visual payoff. Favor measurable interest or multiple news signals. Look behind a headline for a well documented true story with enough depth for a long film. Respect remit and avoid recent stories. Copy the exact feed headline to identify your selection. Return {"leads":[{"headline":"verbatim title from signals","question":"concrete central mystery","why":"actual reason for selecting it now, no signal IDs"}]}.""",

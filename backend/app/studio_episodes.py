@@ -48,18 +48,26 @@ def start(session, body):
         from app.studio_presenter_sources import portrait_snapshot
 
         portrait_snapshot(session, body.portrait)
-    recent = list(
-        session.scalars(
-            select(Run.metadata_json["title"].as_string())
-            .where(
-                Run.executor_type == NAME,
-                Run.status == "succeeded",
-                Run.parameters["episode"]["channel"].as_string() == body.channel,
-            )
-            .order_by(Run.created_at.desc())
-            .limit(40)
+    recent = []
+    for title, author in session.execute(
+        select(Run.metadata_json["title"].as_string(), Run.metadata_json["editor"].as_string())
+        .where(
+            Run.executor_type == NAME,
+            Run.status == "succeeded",
+            Run.parameters["episode"]["channel"].as_string() == body.channel,
         )
-    )
+        .order_by(Run.created_at.desc())
+        .limit(40)
+    ):
+        recent.append(title)
+        if author:
+            headline = session.scalar(
+                select(Run.metadata_json["lead"]["headline"].as_string()).where(
+                    Run.id == author, Run.executor_type == EpisodeEditor.name
+                )
+            )
+            if headline:
+                recent.append(headline)
     task = create_task(
         session, title="Documentary · " + body.channel, prompt=body.remit, capability=NAME, intent=NAME
     )
@@ -348,6 +356,18 @@ def summary(session, run):
     phase = editor.metadata_json.get("stage", editor.status)
     if editor.status == "succeeded":
         phase = "assembling" if len(meta["clips"]) == len(editor.metadata_json["parts"]) else "producing"
+    lead = editor.metadata_json.get("lead") or {}
+    signal = next((x for x in editor.metadata_json.get("signals", []) if x["id"] == lead.get("signal")), None)
+    pieces = []
+    for index, part in enumerate(editor.metadata_json.get("parts", [])):
+        pieces.append(
+            {
+                "title": part["title"],
+                "vertical": part["vertical"],
+                "words": sum(len(beat["line"].split()) for beat in part["beats"]),
+                "seconds": meta["clips"][index]["frames"] / 30 if index < len(meta["clips"]) else None,
+            }
+        )
     return {
         "id": run.id,
         "task_id": run.task_id,
@@ -356,7 +376,13 @@ def summary(session, run):
         "title": meta.get("title") or (editor.metadata_json.get("pitch") or {}).get("title"),
         "status": run.status,
         "stage": phase,
-        "written": len(editor.metadata_json.get("parts", [])),
+        "signal": signal,
+        "parts": pieces,
+        "sources": [
+            {k: p[k] for k in ("id", "url", "title", "publisher")}
+            for p in editor.metadata_json.get("pages", [])
+        ],
+        "written": len(pieces),
         "done": len(meta["clips"]),
         "outputs": meta.get("outputs", []),
         "error": run.error_message,
@@ -396,3 +422,56 @@ def stop(identity: UUID, session: DB):
     result = cancel_task(session, root.task)
     session.commit()
     return result
+
+
+@router.get("/{identity}/subtitles/{cut}")
+def subtitles(identity: UUID, cut: int, session: DB):
+    """Derive a download from immutable per-shot clocks, without a second transcription."""
+    from fastapi import Response
+
+    from app.studio_caption_track import cues, sidecar
+
+    root = session.get(Run, str(identity))
+    if (
+        not root
+        or root.executor_type != NAME
+        or root.status != "succeeded"
+        or cut < 0
+        or cut >= len(root.metadata_json["outputs"]) - 1
+    ):
+        raise HTTPException(404, "Unknown cut")
+    item = session.get(Artifact, root.metadata_json["outputs"][cut])
+    if not item or item.purged_at or item.trashed_at:
+        raise HTTPException(404, "Unavailable cut")
+    parts = writer(session, root).metadata_json["parts"]
+    clock = 0
+    windows = []
+    vertical = 0
+    for part, production in zip(parts, children(session, root), strict=True):
+        if part["vertical"]:
+            vertical += 1
+        if cut != vertical:
+            continue
+        render = session.get(Run, production.metadata_json["render_run_id"])
+        if not (
+            render
+            and render.executor_type == "motion_render"
+            and render.status == "succeeded"
+            and render.owner_id == root.owner_id
+            and render.task.metadata_json.get("studio_production_root_id") == production.id
+        ):
+            raise HTTPException(409, "Cannot confirm shot timing")
+        for beat, shot in zip(part["beats"], render.parameters["composition"]["scenes"], strict=True):
+            left = round(clock * 1000 / 30)
+            clock += shot["duration_frames"]
+            windows.append((left, round(clock * 1000 / 30), beat["line"]))
+    if not windows or clock != item.metadata_json["frames"]:
+        raise HTTPException(409, "The recorded shot clock does not match the delivered film")
+    return Response(
+        sidecar(cues(windows, [w[2] for w in windows])),
+        media_type="application/x-subrip",
+        headers={
+            "Content-Disposition": f'attachment; filename="cut-{cut}.en.srt"',
+            "Cache-Control": "private, no-store",
+        },
+    )

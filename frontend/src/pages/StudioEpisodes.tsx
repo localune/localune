@@ -36,6 +36,21 @@ type Episode = {
   title: string | null;
   error: string;
   stage: string;
+  signal?: {
+    title: string;
+    feed: string;
+    date: string;
+    views?: number;
+    week_earlier?: number;
+    interest?: string;
+  };
+  sources?: { id: number; url: string; title: string; publisher: string }[];
+  parts?: {
+    title: string;
+    vertical: boolean;
+    words: number;
+    seconds: number | null;
+  }[];
   written: number;
   done: number;
   outputs: string[];
@@ -85,12 +100,11 @@ export default function StudioEpisodes() {
   const schedule = useMutation({
     mutationFn: ({ id, days }: { id: string; days: number }) =>
       api(endpoint + "/" + id + "/schedule", {
-        ...creativeJson("POST", {
+        ...creativeJson("PUT", {
           every_days: days,
           timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           hour: 21,
         }),
-        method: "PUT",
       }),
     onSuccess: () => cache.invalidateQueries({ queryKey: key }),
   });
@@ -161,6 +175,60 @@ export default function StudioEpisodes() {
                   )
                 )}
               </div>
+              {row.signal && (
+                <details className="episode-evidence">
+                  <summary>Story selection and sources</summary>
+                  <small>
+                    {row.signal.feed} · {row.signal.date}
+                  </small>
+                  <p>{row.signal.title}</p>
+                  {row.signal.views && (
+                    <p>
+                      {row.signal.views.toLocaleString()} page views{" "}
+                      {row.signal.week_earlier
+                        ? " · " +
+                          row.signal.week_earlier.toLocaleString() +
+                          " a week earlier"
+                        : ""}
+                    </p>
+                  )}
+                  {row.signal.interest && (
+                    <p>{row.signal.interest} estimated searches</p>
+                  )}
+                  <ol>
+                    {row.sources?.map((s) => (
+                      <li key={s.id} value={s.id}>
+                        <a
+                          href={s.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          {s.title}
+                        </a>{" "}
+                        · {s.publisher}
+                      </li>
+                    ))}
+                  </ol>
+                  {row.parts?.map((part, i) => (
+                    <div className="episode-part" key={i}>
+                      <span>
+                        {part.vertical ? "Short" : "Chapter " + (i + 1)} ·{" "}
+                        {part.title}
+                      </span>
+                      <span>
+                        {part.seconds
+                          ? Math.floor(part.seconds / 60) +
+                            ":" +
+                            String(Math.floor(part.seconds % 60)).padStart(
+                              2,
+                              "0",
+                            )
+                          : part.words + " words"}
+                      </span>
+                    </div>
+                  ))}
+                </details>
+              )}
               {row.status === "succeeded" && (
                 <div className="episode-repeat">
                   {row.schedule?.next ? (
@@ -238,6 +306,22 @@ export default function StudioEpisodes() {
                           <Download size={16} />
                           {notes && label}
                         </a>
+                        {!notes && (
+                          <a
+                            href={
+                              "/api" +
+                              endpoint +
+                              "/" +
+                              row.id +
+                              "/subtitles/" +
+                              i
+                            }
+                            download
+                            aria-label={"English subtitles for " + label}
+                          >
+                            SRT
+                          </a>
+                        )}
                       </div>
                     );
                   })}

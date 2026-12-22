@@ -391,3 +391,58 @@ requires a local chat model, a vision model with its projector, text-to-video
 generation, Studio export and the selected audio engines. If the renderer
 shows as unavailable after updating, prepare it again in Studio. Each new take
 is a separate generation. Runtime depends on hardware and the number of cuts.
+
+## Produce a documentary series
+
+Open **Studio → Documentary series → New episode**. Name the series and describe
+what should make a story worth telling. For example, try “Look for a true
+story behind a current headline. Start with one puzzling object, follow its
+history and end with what the evidence still cannot tell us.” The editor
+chooses a topic. It does not need a script, footage or a channel login.
+
+Start with a pilot. The current workflow produces an English 16:9 film
+(target 4–36 minutes) and one to three individually scripted 9:16 shorts.
+Length follows the measured narration. Choose the local editor and either
+packaged synthetic voice. The same voice sample, visual direction and score
+brief guide every part. The score is generated separately for each chapter.
+Use **Use settings** to make another episode with the same profile.
+A compatible text-to-video model can animate short chapter openings.
+Other shots use newly generated illustrations and camera moves. With an
+authorized portrait, the speaker appears at chapter boundaries instead.
+
+Prepare local chat, image generation, Chatterbox English, instrumental music
+and Studio export. Transcription enables automated narration checks and
+limited retakes. Presenter shots also need the local avatar runtime.
+A full production can keep the workstation busy for hours. Stop it from the
+episode row. Completed chapters remain available in Studio.
+
+The editor reads public search-interest and news feeds, popular Wikipedia
+pages, search results and bounded excerpts. The topic picker sees your brief
+and recent titles locally. Search phrases are built separately from public
+headlines and public excerpts. Trends and search requests require internet
+access. Search providers and publishers can observe those requests. Fresh
+headlines can refer to old work. Popularity signals do not measure predicted
+views on any specific platform.
+
+Review the sources, description, spoken script and chapter timing in the
+episode's editorial notes. Each line references page IDs. Three domains
+can still repeat a single source. The local model checks its own work and
+can make mistakes. Check factual claims against original evidence, consider
+rights to any supplied likeness and apply appropriate disclosure for synthetic
+media. The SRT links use the measured scene clock and estimate cue breaks
+within each line. They do not perform word alignment.
+
+The final film, shorts and notes appear in Library. Untouched intermediates
+move to Working after successful assembly. No files are automatically posted.
+There is no social account connection.
+
+### Optional evening production
+
+Scheduling starts off. After reviewing a successful pilot, open **Schedule
+future episodes** to explicitly enable a 21:00 start every evening or every
+other evening in the browser's time zone. Leave the station running.
+The scheduler skips missed starts after one hour and skips a slot while
+another episode is active for this owner. An unsuccessful scheduled episode
+pauses subsequent production. **Turn off schedule** stops future starts.
+Use **Stop production** separately to stop current work. Start time does
+not guarantee completion by morning.

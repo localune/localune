@@ -123,9 +123,10 @@ def test_whole_episode_serializes_productions_and_organizes_only_its_work(movie,
     monkeypatch.setattr("app.transcription.capabilities", lambda: {"available": False})
 
     def fake_join(sources, stream, check):
-        assert len(list(sources)) == 2
+        lengths = [length for _, length in sources]
+        assert len(lengths) == 2
         stream.write(b"simulated")
-        return {"frames": 60}
+        return {"frames": sum(lengths)}
 
     monkeypatch.setattr("app.episode_join.concatenate", fake_join)
     with TestClient(app) as api:
@@ -154,6 +155,10 @@ def test_whole_episode_serializes_productions_and_organizes_only_its_work(movie,
                 == 1
             )
             assert json.loads(json.dumps(done))["done"] == 3
+        base = f"{URL}/{row['id']}/subtitles/"
+        assert api.get(base + "0").text.count("Look at the dome.") == 2
+        assert api.get(base + "1").text.count("Look at the dome.") == 1
+        assert api.get(base + "2").status_code == 404
 
 
 def test_match_measured_signal_by_headline_even_if_model_hallucinates_an_index():
