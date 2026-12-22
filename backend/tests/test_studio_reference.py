@@ -1,0 +1,124 @@
+"""Offline checks for reference analysis, isolation and shot planning."""
+
+import asyncio
+import io
+import json
+from types import SimpleNamespace
+from uuid import uuid4
+
+import av
+import pytest
+from app.studio_assistant_contract import StudioIntent, ready_studio_action
+from app.studio_montage import direct, rhythm
+from app.studio_reference import bind
+from app.studio_reference_media import brand_card, inspect_track
+from PIL import Image
+
+
+def test_public_reference_roles_are_frozen_by_alias_not_keywords():
+    sources = {"input:source:1": "https://example.org/a", "input:source:2": "https://example.org/b"}
+    root = SimpleNamespace(
+        parameters={
+            "controller_reference_policy": "film-v1",
+            "content": " / ".join(sources.values()),
+            "web_search": {"enabled": True},
+        }
+    )
+    intent = StudioIntent(reference_film="input:source:2", brand_logo="input:source:1")
+    assert bind(root, intent, {}) == {
+        "film": {"url": sources["input:source:2"]},
+        "logo": {"url": sources["input:source:1"]},
+    }
+    root.parameters["web_search"]["enabled"] = False
+    with pytest.raises(ValueError, match="Enable Web"):
+        bind(root, intent, {})
+    root.parameters["web_search"]["enabled"] = True
+    with pytest.raises(ValueError, match="supplied inputs"):
+        bind(root, StudioIntent(reference_film="https://example.org/new"), {})
+    root.parameters["mcp_capabilities"] = ["studio"]
+    with pytest.raises(ValueError, match="local Chat"):
+        bind(root, intent, {})
+
+
+def test_attachment_role_and_action_use_only_supplied_inputs():
+    intent = StudioIntent(reference_film="input:source:1", brand_logo="input:image:1")
+    item = {"kind": "studio_material", "description": "Campaign", "studio": intent.model_dump()}
+    context = dict(
+        missing_outcomes=[item],
+        outcomes=[item],
+        tools=["studio.produce"],
+        instruction="make a film",
+        sources={"input:source:1": "https://example.org/source"},
+    )
+    action = ready_studio_action(context)
+    assert action["arguments"]["references"] == ["input:image:1"]
+    assert ready_studio_action(dict(context, observations=[{"tool": "studio.produce"}])) is None
+    with pytest.raises(ValueError, match="distinct"):
+        StudioIntent(reference_film="input:source:1", brand_logo="input:source:1")
+
+
+def test_contact_sheet_measures_time_and_discontinuities():
+    data = io.BytesIO()
+    with av.open(data, mode="w", format="mp4") as output:
+        stream = output.add_stream("mpeg4", rate=10)
+        stream.width, stream.height = 80, 48
+        for color in ("black", "white", "black"):
+            for _ in range(10):
+                for packet in stream.encode(av.VideoFrame.from_image(Image.new("RGB", (80, 48), color))):
+                    output.mux(packet)
+        for packet in stream.encode():
+            output.mux(packet)
+    stats, sheet = inspect_track(data.getvalue(), lambda: None)
+    assert stats["cuts_estimate"] == 2
+    assert stats["samples"] == 3 and stats["aspect"] == "landscape"
+    assert sheet["image_url"]["url"].startswith("data:image/jpeg;base64,")
+
+    def stop():
+        raise RuntimeError("cancel")
+
+    with pytest.raises(RuntimeError, match="cancel"):
+        inspect_track(data.getvalue(), stop)
+    with pytest.raises(ValueError):
+        inspect_track(b"#EXTM3U", lambda: None)
+
+
+@pytest.mark.parametrize("color", ["black", "white"])
+def test_brand_card_preserves_contrast_and_safe_margins(color):
+    data = io.BytesIO()
+    Image.new("RGB", (180, 36), color).save(data, "PNG")
+    card = Image.open(io.BytesIO(brand_card(data.getvalue(), "landscape")))
+    assert card.size == (1920, 1080)
+    assert abs(card.getpixel((960, 540))[0] - card.getpixel((0, 0))[0]) > 200
+
+
+def test_reference_montage_uses_new_unique_takes_and_one_real_logo():
+    measured = {"median_shot_seconds": 2.4, "pulse_bpm_estimate": 122}
+    for sec in (5, 10, 30, 60, 180, 600):
+        frames, end = rhythm(measured, sec, True)
+        assert sum(frames) + end == sec * 30 and len(frames) <= 59
+        assert min(frames) >= 30 and max(frames) <= 2700
+
+    async def consume(_session, _run, messages, _database):
+        n = json.loads(messages[-1]["content"])["shots_required"]
+        return json.dumps(
+            dict(
+                title="Fjord",
+                concept="launch",
+                look="morning light",
+                score="piano",
+                shots=[f"Close-up of boat {i} on water" for i in range(n)],
+            )
+        )
+
+    logo = str(uuid4())
+    frozen = dict(
+        options={"duration_seconds": 20, "audio": "music", "aspect": "landscape"},
+        reference_profile=measured,
+        brand_card=logo,
+        brief="boat launch",
+        project_snapshot={},
+    )
+    plan = asyncio.run(direct(SimpleNamespace(consume=consume), None, None, None, frozen))
+    assert plan.frames == 600 and plan.music_brief.startswith("122 BPM")
+    assert str(plan.scenes[-1].source_artifact_id) == logo
+    assert all(shot.visual_kind == "video" and not shot.reference_artifact_ids for shot in plan.scenes[:-1])
