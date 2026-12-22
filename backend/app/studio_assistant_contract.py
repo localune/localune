@@ -21,7 +21,7 @@ MAX_PROJECTS = 20
 CONTEXT_BYTES = 24000
 
 
-ORIGINAL_PRESENTER_GUIDANCE = """For a new promotional film or commercial inspired by a supplied video, use ONE studio_material. Set studio.reference_film to its exact supplied URL or video alias, studio.brand_logo to the supplied logo image or direct URL alias when provided, and include both aliases in source_inputs. These are input aliases, never raw URLs. Use format film, landscape, audio music unless explicitly requested otherwise. Omit duration_seconds if unspecified. An attached logo is not a request for image editing. Use this only to study a reference's style for a fresh film, never for a factual website, editing an existing video or just describing a link.
+ORIGINAL_PRESENTER_GUIDANCE = """For a new promotional film or commercial inspired by a supplied video, use ONE studio_material. Set studio.reference_film to its exact supplied URL or video alias, studio.brand_logo to the supplied logo image or direct URL alias when provided, and include both aliases in source_inputs. These are input aliases, never raw URLs. Use format film, landscape, audio music unless explicitly requested otherwise. A reference montage has no narrator by default. To include a requested voiceover put the exact user phrase requesting it into studio.voiceover_quote. Omit duration_seconds if unspecified. An attached logo is not a request for image editing. Use this only to study a reference's style for a fresh film, never for a factual website, editing an existing video or just describing a link.
 Set studio.original_narration=true only when writing a completely new spoken script. An exact opening or closing line inside an otherwise new script still counts as original. Omit for revisions, fully supplied scripts, silent or music-only films.
 To fix or illustrate countable diagram elements in teaching slides or generated pictures in a finished film while preserving the original timing, footage and soundtrack, use studio.diagram_revision=true, source_material and project_resolution=inherit. May include subtitle_language. Never use for other edits.
 For subtitles on a narrated film set studio.subtitle_language to the requested subtitle language code (lowercase ISO, e.g. es). This is one studio_material outcome including the selectable subtitle track. Spoken language is independent. Omit subtitle_language for a clean film. To add or translate subtitles on a previous Studio film without changing the edit set ONLY source_material (the supplied material alias), project_resolution=inherit, subtitles_only=true and subtitle_language. No new script, dubbing, portrait or render is needed.
@@ -53,6 +53,9 @@ class GeneratedPresenter(Fields):
 
 
 class StudioIntent(Fields):
+    voiceover_quote: str | None = Field(
+        default=None, min_length=1, max_length=256, exclude_if=lambda v: v is None
+    )
     reference_film: Alias | None = Field(default=None, exclude_if=lambda v: v is None)
     brand_logo: Alias | None = Field(default=None, exclude_if=lambda v: v is None)
     subtitle_language: str | None = Field(
@@ -85,14 +88,10 @@ class StudioIntent(Fields):
     def resolved(self):
         if self.brand_logo and (not self.reference_film or self.brand_logo == self.reference_film):
             raise ValueError("Choose distinct reference film and logo inputs")
-        if self.reference_film and (
-            self.source_material
-            or self.generated_presenter
-            or self.audio in {"voice", "voice_music"}
-            or self.subtitle_language
-            or self.original_narration
-        ):
-            raise ValueError("Reference montages support a new music-only or silent film")
+        if self.reference_film and (self.source_material or self.generated_presenter):
+            raise ValueError("Use a new montage without presenter or previous material")
+        if self.voiceover_quote and (not self.reference_film or self.audio not in {"voice", "voice_music"}):
+            raise ValueError("Only quote a requested reference film voiceover")
         if self.subtitle_language and self.audio in {"silent", "music"}:
             raise ValueError("Subtitles need a narrated Studio film")
         if self.diagram_revision and (self.subtitles_only or not self.source_material):

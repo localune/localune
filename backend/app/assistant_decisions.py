@@ -143,6 +143,14 @@ def validate_intent(text, context):
         if item.studio:
             item.studio.narration_words_quote = None
             if item.studio.reference_film:
+                # Do not silently add an inferred narrator to a visual style reference.
+                quote = " ".join((item.studio.voiceover_quote or "").split())
+                if quote and quote not in " ".join(context.get("instruction", "").split()):
+                    raise ValueError("Quote the exact request for a voiceover or use instrumental music")
+                if not quote and not item.studio.narration_words and not item.studio.subtitle_language:
+                    if item.studio.audio in {"voice", "voice_music"}:
+                        item.studio.audio = "music"
+                    item.studio.original_narration = False
                 bound = {item.studio.reference_film}
                 if item.studio.brand_logo:
                     bound.add(item.studio.brand_logo)
@@ -1045,7 +1053,7 @@ class AssistantDecisionExecutor:
                             continue
                         correction = {
                             "role": "user",
-                            "content": "Return a corrected outcome object matching outcome_schema. Validation: "
+                            "content": "Return a corrected outcome object matching outcome_schema. Preserve the requested deliverables. Do not replace an artifact with a direct text reply to avoid a validation error. Validation: "
                             + detail,
                         }
                         rejected = {"role": "assistant", "content": text}
