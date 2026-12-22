@@ -593,3 +593,56 @@ def test_marking_a_film_final_groups_only_untouched_siblings(accounts, director,
     assert ids("working") == before - {film, keep}
     assert ids("trash") == set()
     assert alice.get(url + "/file").status_code == 200
+
+
+def test_reference_stage_is_bound_recoverable_and_stoppable(accounts, director, movie, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.studio_reference import verify
+    from test_account_private_api import upload
+
+    _, alice, bob = accounts
+    logo, _ = upload(alice, "red")
+    director["studio"].update(
+        reference_film="input:source:1",
+        brand_logo="input:image:1",
+        audio="voice_music",
+        original_narration=True,
+    )
+    model = SimpleNamespace(id="fixture")
+    runtime = SimpleNamespace(endpoint="llamacpp:test", status="ready")
+    monkeypatch.setattr("app.vision.prepare_runtime", lambda db, row: (runtime, model, model, None))
+    monkeypatch.setattr("app.studio_reference.snapshot_provider", lambda db, selected: {"location": "local"})
+    result = submit(
+        alice,
+        "Make a similar ad for our studio using https://example.org/ref.mp4 and our attached mark",
+        image_artifact_ids=[logo],
+        web_search={"enabled": True},
+    )
+    advance(movie, count=4)
+    with control_session_factory()() as db:
+        child = claim_next(db, "replaced-worker")
+        assert child and child.executor_type == "studio_reference", [
+            (r.executor_type, r.error_message) for r in db.scalars(select(Run))
+        ]
+        assert (
+            "network_read" in child.effective_permissions
+            and "network_external" not in child.effective_permissions
+        )
+        child.lease_expires_at = utcnow() - timedelta(seconds=1)
+        db.commit()
+        assert child.id in recover_stale(db)
+        db.commit()
+    with owned(bob) as db:
+        assert db.get(Run, child.id) is None
+    with owned(alice) as db:
+        root = db.get(Run, result["run"]["id"])
+        child = db.get(Run, child.id)
+        assert child.status == "queued"
+        wrapper = verify(db, child)
+        assert wrapper.parameters["options"]["audio"] == "music"
+        assert wrapper.parameters["reference_media"]["logo"]["artifact"]["id"] == logo
+        cancel_task(db, root.task)
+        db.commit()
+        assert child.status == "canceled"
+        assert len(child_tasks(db, wrapper)) == 1

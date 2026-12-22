@@ -69,6 +69,10 @@ def test_contact_sheet_measures_time_and_discontinuities():
         for packet in stream.encode():
             output.mux(packet)
     stats, sheet = inspect_track(data.getvalue(), lambda: None)
+    from app.studio_reference_media import pulse
+
+    with pytest.raises(ValueError, match="no audio track"):
+        pulse(data.getvalue(), lambda: None)
     assert stats["cuts_estimate"] == 2
     assert stats["samples"] == 3 and stats["aspect"] == "landscape"
     assert sheet["image_url"]["url"].startswith("data:image/jpeg;base64,")

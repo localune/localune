@@ -55,6 +55,8 @@ def extract_audio(data, seconds, check, *, video_required):
         ) as media,
         wave.open(buf, "wb") as target,
     ):
+        # wave.close() validates the header even on an early input error.
+        target.setparams((1, 2, 16000, 0, "NONE", ""))
         if video_required and not media.streams.video:
             raise ValueError("Choose a video with a picture and speech")
         if not media.streams.audio:
@@ -66,7 +68,6 @@ def extract_audio(data, seconds, check, *, video_required):
         ):
             raise ValueError("Use mono or stereo speech")
         stream.thread_count = 1
-        target.setparams((1, 2, 16000, 0, "NONE", ""))
         resampler = av.AudioResampler(format="s16", layout="mono", rate=16000)
 
         def write(frame):
