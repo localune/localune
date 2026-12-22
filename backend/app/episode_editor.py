@@ -14,6 +14,7 @@ from pydantic import Field, StrictInt
 from app import episode_research as research
 from app.creative_sessions import Fields
 from app.db import utcnow
+from app.episode_evidence import verify_script
 from app.episode_script import direct, radio_edit, segment, write_script
 from app.events import append_event
 from app.permissions import require
@@ -214,10 +215,10 @@ class EpisodeEditor(StudioDirector):
         pitch["title"] = pitch["title"][:90]
         await save("outline", pitch=pitch, pages=pages)
         parts = []
-        packet = [{k: p[k] for k in ("id", "publisher", "text")} for p in pages]
+        packet = [{k: p[k] for k in ("id", "publisher", "title", "text")} for p in pages]
         for index, angle in enumerate([*pitch["chapters"], *pitch["shorts"][: cfg.shorts]]):
             short = index >= chapters
-            target = 85 if short else round(cfg.minutes * 146 / chapters)
+            target = 85 if short else round(cfg.minutes * 162 / chapters)
             previous = " ".join(b["line"] for part in parts for b in part["beats"])
             # The writer must not narrate the entire film in every chapter.
             # Only the editor gets the complete outline for boundary checks.
@@ -226,11 +227,16 @@ class EpisodeEditor(StudioDirector):
                 extra = await research.chapter_sources(ask, angle, evidence, pages)
                 if extra:
                     pages = [*pages, *extra]
-                    expanded = [*packet, *[{k: p[k] for k in ("id", "publisher", "text")} for p in extra]]
+                    expanded = [
+                        *packet,
+                        *[{k: p[k] for k in ("id", "publisher", "title", "text")} for p in extra],
+                    ]
                     evidence = research.focused_pages(expanded, pitch["chapters"], index)
                     await save("research", pages=pages)
             data = {
                 "focus": angle,
+                "central_event_sources": pitch["core_sources"],
+                "source_rule": "Distinguish the event under investigation from similar events in other sources. Keep background examples separate, identify them explicitly. Do not mix their methods, dates, participants or results.",
                 "pages": evidence,
                 "previous_end": "" if short else previous[-1500:],
                 "covered": [] if short else [p["title"] for p in parts],
@@ -248,7 +254,7 @@ class EpisodeEditor(StudioDirector):
                         [Beat(**row, shot="Pending direction") for row in segment(paragraphs, short)]
                     )
                     budget = (
-                        target if short else max(round(target * 0.76), min(narration_size(beats), target))
+                        target if short else max(round(target * 0.90), min(narration_size(beats), target))
                     )
                     beats = await edit_lines(ask, beats, pages, previous, budget)
                     line_check(beats, pages, previous, budget)
@@ -288,11 +294,15 @@ class EpisodeEditor(StudioDirector):
                         )
                     beats = unique_lines([b for i, b in enumerate(beats) if i not in remove])
                     budget = (
-                        target if short else max(round(target * 0.76), min(narration_size(beats), target))
+                        target if short else max(round(target * 0.90), min(narration_size(beats), target))
                     )
                     beats = await edit_lines(ask, beats, pages, previous, budget)
                     line_check(beats, pages, previous, budget)
-                    shots = await direct(ask, beats, {**data, "pages": pages})
+                    proposed = beats
+                    beats, passages = await verify_script(ask, beats, pages, pitch["core_sources"], headline)
+                    changes = sum(a.line != b.line for a, b in zip(proposed, beats, strict=True))
+                    line_check(beats, pages, previous, budget)
+                    shots = await direct(ask, beats, data, passages=passages)
                     break
                 except ValueError as exc:
                     await save("revision", feedback=str(exc)[:320])
@@ -304,7 +314,7 @@ class EpisodeEditor(StudioDirector):
                     "title": title,
                     "vertical": short,
                     "beats": shots,
-                    "corrections": len(audit["fixes"]),
+                    "corrections": len(audit["fixes"]) + changes,
                 }
             )
             await save("written", parts=list(parts))
@@ -384,7 +394,7 @@ async def review_outline(ask, pitch, pages):
                 "chapter_count": len(pitch["chapters"]),
                 "short_count": len(pitch["shorts"]),
                 "pitch": pitch,
-                "pages": [{k: p[k] for k in ("id", "publisher", "text")} for p in pages],
+                "pages": [{k: p[k] for k in ("id", "publisher", "title", "text")} for p in pages],
             },
             4200,
         )

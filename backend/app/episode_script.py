@@ -132,7 +132,7 @@ def segment(paragraphs, short):
     return lines
 
 
-async def direct(ask, beats, data):
+async def direct(ask, beats, data, *, passages=None):
     instructions = """Design a sequence of distinct, cinematic wordless physical shots for the supplied locked narration. Each must communicate its own idea. Design a consistent world across frames. Provide a real object, material, time period, location, lighting, composition and camera angle each time. Alternate macro evidence, scale, wide views, overhead cutaways and physical demonstrations. Keep people anonymous. The opener is a real action with one subtle camera move. Avoid pages, symbols, diagrams with labels, screens, letters, logos and printed surfaces. Never instruct the camera to draw text. Use each index exactly once. Return {"shots":[{"index":0,"picture":"concrete English visual brief"}]}."""
     pictures = {}
     for _ in range(3):
@@ -162,7 +162,9 @@ async def direct(ask, beats, data):
         dict(
             b.model_dump(),
             shot=pictures[i],
-            passages=research.anchors(b.line, [p for p in data["pages"] if p["id"] in b.sources])[:2],
+            passages=passages[i]
+            if passages is not None
+            else research.anchors(b.line, [p for p in data["pages"] if p["id"] in b.sources])[:2],
         )
         for i, b in enumerate(beats)
     ]

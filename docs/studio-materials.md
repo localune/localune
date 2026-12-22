@@ -425,7 +425,11 @@ headlines can refer to old work. Popularity signals do not measure predicted
 views on any specific platform.
 
 Review the sources, description, spoken script and chapter timing in the
-episode's editorial notes. Each line references page IDs. Three domains
+episode's editorial notes. The final script review asks the local model to
+distinguish the event in the headline from related events, and select supporting
+passages for every spoken line after edits. The server verifies the reference IDs
+and records original excerpt offsets. Missing assessments or unresolved edits
+block recording. This checks traceability, not factual accuracy. Three domains
 can still repeat a single source. The local model checks its own work and
 can make mistakes. Check factual claims against original evidence, consider
 rights to any supplied likeness and apply appropriate disclosure for synthetic
@@ -449,8 +453,8 @@ not guarantee completion by morning.
 
 ### Voice continuity
 
-The current speech finisher keeps the end of a word audible when a quiet
-tail follows it. A brief gap between adjacent takes keeps the underscore
+The speech finisher no longer reduces gain on preceding words just because
+a quiet pause follows them. The original delivery can still soften. A brief gap between adjacent takes keeps the underscore
 at its narration level. There is no need to change the narration prompt.
 
 For pilots made with the earlier speech profile, an internal maintenance

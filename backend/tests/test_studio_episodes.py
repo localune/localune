@@ -464,3 +464,56 @@ def test_sound_refresh_reuses_the_original_picture_and_cancel_is_atomic(movie, m
                 assert db.get(Artifact, first[i]).metadata_json["library_role"] == "working"
                 assert item.metadata_json["library_role"] == "final"
                 assert item.metadata_json["sound_revision"]["video_timestamps_preserved"]
+
+
+def test_final_read_keeps_research_events_separate_and_rechecks_edits():
+    from app.episode_evidence import verify_script
+
+    pages = [
+        {"id": 8, "title": "Field test", "text": "The river team tested glass from an earlier expedition."},
+        {"id": 9, "title": "New expedition", "text": "The later team recovered tiny fragments of metal."},
+    ]
+    beats = [
+        Beat(line="The later team tested glass.", shot="Close view.", sources=[8]),
+        Beat(line="They recovered tiny fragments.", shot="Wide view.", sources=[9]),
+    ]
+    calls = []
+
+    async def review(prompt, packet, limit):
+        calls.append(packet)
+        if len(calls) == 1:
+            assert {s["page"] for s in packet["sources"]} == {8, 9}
+            return {
+                "checks": [
+                    {
+                        "index": 0,
+                        "support": [],
+                        "reason": "Different expedition",
+                        "replacement": "The later team found metal.",
+                    },
+                    {"index": 1, "support": [1]},
+                ]
+            }
+        assert len(packet["lines"]) == 1
+        line = packet["lines"][0]
+        assert line["voice"] == "The later team found metal."
+        index = next(x["id"] for x in line["excerpts"] if x["page"] == 9)
+        return {"checks": [{"index": 0, "support": [index], "excerpt": "invented"}]}
+
+    corrected, excerpts = asyncio.run(verify_script(review, beats, pages, [9], "New expedition"))
+    assert len(calls) == 2
+    assert corrected[0].sources == [9] and beats[0].sources == [8]
+    assert excerpts[0][0]["excerpt"] == pages[1]["text"]
+
+
+@pytest.mark.parametrize("support", [None, [], [True], [0], [99], ["1"]])
+def test_final_read_rejects_missing_or_invented_support(support):
+    from app.episode_evidence import verify_script
+
+    async def review(*args):
+        return {"checks": [{"index": 0, "support": support}]}
+
+    pages = [{"id": 1, "title": "A device", "text": "The team built a new device in the lab."}]
+    beats = [Beat(line="A device was built.", shot="Overhead view", sources=[1])]
+    with pytest.raises(ValueError, match="source review|Unsupported"):
+        asyncio.run(verify_script(review, beats, pages, [1], "Device"))
