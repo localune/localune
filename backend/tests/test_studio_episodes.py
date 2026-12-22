@@ -255,3 +255,35 @@ def test_retrieved_support_is_traceable_to_an_actual_page_range():
     assert "dismantled" in hits[0]["excerpt"]
     assert all(text[h["start"] : h["end"]].strip() == h["excerpt"] for h in hits)
     assert not anchors("A distant galaxy", [{"id": 8, "text": text}])
+
+
+def test_repair_only_the_matching_spoken_span_even_across_a_cut():
+    from app.episode_editor import edit_lines, repeated_lines
+
+    beats = [
+        Beat(line=text, shot="Overhead camera", sources=[1, 2])
+        for text in (
+            "Consider that experiment.",
+            "We took the parcel to the distant",
+            "outpost just before the sun came up.",
+            "The seal was intact.",
+        )
+    ]
+    pages = [
+        {"id": 1, "publisher": "x", "text": beats[1].line + " " + beats[2].line},
+        {"id": 2, "publisher": "y", "text": "other"},
+    ]
+
+    async def edit(prompt, data, limit):
+        assert [x["index"] for x in data["lines"]] == [1, 2]
+        return {
+            "changes": [
+                {"index": 1, "line": "Before sunrise, our team made the trip."},
+                {"index": 2, "line": "The parcel arrived at a remote post."},
+            ]
+        }
+
+    assert repeated_lines(beats, pages, "") == {1, 2}
+    revised = asyncio.run(edit_lines(edit, beats, pages, "", 20))
+    assert not repeated_lines(revised, pages, "")
+    line_check(revised, pages, "", 20)

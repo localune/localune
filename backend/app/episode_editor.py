@@ -258,6 +258,7 @@ class EpisodeEditor(StudioDirector):
                     if len(beats) >= 3:
                         beats = await develop_copy(ask, beats, data, target)
                     beats = unique_lines(beats)
+                    beats = await edit_lines(ask, beats, pages, previous, target)
                     line_check(beats, pages, previous, target)
                     audit = await ask(
                         FACT_CHECK,
@@ -290,6 +291,7 @@ class EpisodeEditor(StudioDirector):
                             {**beats[i].model_dump(), "line": fix.get("line"), "sources": fix.get("sources")}
                         )
                     beats = unique_lines(beats)
+                    beats = await edit_lines(ask, beats, pages, previous, target)
                     line_check(beats, pages, previous, target)
                     break
                 except ValueError as exc:
@@ -401,3 +403,54 @@ async def develop_copy(ask, beats, data, target):
             count += words
         beats = [b for i, base in enumerate(beats) for b in [base, *additions.get(i, [])]]
     return consolidate(beats, min(25, round(target / 20) + 2))
+
+
+def repeated_lines(beats, pages, previous):
+    banned = research.windows(previous)
+    for page in pages:
+        banned.update(research.windows(page["text"]))
+    indexed = [(token, i) for i, b in enumerate(beats) for token in re.findall(r"\w+", b.line.casefold())]
+    affected = set()
+    for i in range(len(indexed) - 11):
+        group = indexed[i : i + 12]
+        if tuple(word for word, _ in group) in banned:
+            affected.update(index for _, index in group)
+    return affected
+
+
+async def edit_lines(ask, beats, pages, previous, target):
+    """Repair a local flaw without throwing away the chapter or changing the shot order."""
+    for _ in range(3):
+        count = narration_size(beats)
+        repeated = repeated_lines(beats, pages, previous)
+        selected = repeated | {i for i, b in enumerate(beats) if len(b.line.split()) > 40}
+        if not target * 0.82 <= count <= target * 1.16:
+            selected.update(range(1, len(beats)))
+        if not selected:
+            return beats
+        unchanged = sum(len(b.line.split()) for i, b in enumerate(beats) if i not in selected)
+        words = max(7, min(33, round((target - unchanged) / len(selected))))
+        edits = await ask(
+            """Edit only the listed English voice lines. Keep their meaning and each line's factual limits, its matching visual, its place in the story and its sources. Write fresh language. Restructure any copied phrase rather than changing single words. Keep names and numbers accurate, spelled out for speech. Aim for the supplied word budget PER LINE. Expand by unpacking the core idea in plain speech, not by adding facts. Return {"changes":[{"index":1,"line":"complete new spoken words"}]}.""",
+            {
+                "word_budget_per_line": words,
+                "lines": [
+                    {"index": i, "line": beats[i].line, "rewrite_overlap": i in repeated}
+                    for i in sorted(selected)
+                ],
+            },
+            2500,
+        )
+        if not isinstance(edits.get("changes"), list):
+            continue
+        for change in edits["changes"]:
+            if (
+                not isinstance(change, dict)
+                or type(change.get("index")) is not int
+                or change["index"] not in selected
+            ):
+                continue
+            index = change["index"]
+            revised = Beat.model_validate({**beats[index].model_dump(), "line": change.get("line")})
+            beats[index] = revised
+    return beats
