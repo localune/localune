@@ -73,6 +73,8 @@ def test_contact_sheet_measures_time_and_discontinuities():
 
     with pytest.raises(ValueError, match="no audio track"):
         pulse(data.getvalue(), lambda: None)
+    strip = inspect_track(data.getvalue(), lambda: None, take_seconds=3)
+    assert len(strip) == 3 and strip[0].getpixel((0, 0))[0] < 10 and strip[1].getpixel((0, 0))[0] > 240
     assert stats["cuts_estimate"] == 2
     assert stats["samples"] == 3 and stats["aspect"] == "landscape"
     assert sheet["image_url"]["url"].startswith("data:image/jpeg;base64,")
@@ -197,3 +199,46 @@ def test_pacing_tracks_fast_and_slow_passages_without_duration_drift():
             frames, card = rhythm(dict(profile, pulse_bpm_estimate=bpm), seconds, True)
             assert all(30 <= f <= 2700 for f in frames)
             assert sum(frames) + card == seconds * 30
+
+
+def test_review_prioritizes_two_defects_and_retains_original_on_uncertainty():
+    from app.studio_schema import Shot
+    from app.studio_take_review import TakeReviewExecutor, apply_review, review_needed
+
+    plan = SimpleNamespace(
+        scenes=[
+            Shot(purpose="Ocean", visual_brief="A cresting wave", visual_kind="video", duration_frames=90)
+        ]
+    )
+    root = SimpleNamespace(parameters={"review_montage": True, "request": {"bindings": [{}]}})
+    state = {"bindings": {str(i): f"old-{i}" for i in range(5)}}
+    assert not review_needed(root, state, plan)
+    root.parameters["request"] = {}
+    assert review_needed(root, state, plan)
+
+    def review(data):
+        return SimpleNamespace(
+            status="succeeded", executor_type=TakeReviewExecutor.name, metadata_json={"review": data}
+        )
+
+    def issue(severity):
+        return dict(
+            severity=severity,
+            evidence="The horizon splits",
+            alternate="A calmer wave moving toward the shoreline.",
+        )
+
+    apply_review(
+        state,
+        review(
+            {"0": None, "1": issue("major"), "2": issue("minor"), "3": issue("major"), "4": issue("severe")}
+        ),
+    )
+    assert list(state["retakes"]) == ["4", "1"]
+    assert state["bindings"] == {"0": "old-0", "2": "old-2", "3": "old-3"}
+    state["bindings"].update({"4": "new-4", "1": "new-1"})
+    apply_review(state, review({"4": None, "1": dict(prefer="bottom", evidence="Only one horizon")}))
+    assert state["bindings"]["4"] == "old-4" and state["bindings"]["1"] == "new-1"
+    assert not review_needed(root, state, plan)
+    with pytest.raises(ValueError, match="repeated"):
+        apply_review(state, review({}))

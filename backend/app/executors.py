@@ -105,6 +105,7 @@ from app.studio_reference import ReferenceExecutor
 from app.studio_render import StudioRenderExecutor
 from app.studio_soundtrack import StudioSoundtrackExecutor
 from app.studio_subtitles import StudioSubtitles
+from app.studio_take_review import TakeReviewExecutor
 from app.summary_executor import SummaryExecutor
 from app.svi_executor import SviExecutor
 from app.svi_setup_job import SviSetupExecutor
@@ -372,6 +373,7 @@ EXECUTORS = {
     "avatar_adaptation": AdaptExecutor(),
     "avatar_source": SourceExecutor(),
     "studio_reference": ReferenceExecutor(),
+    TakeReviewExecutor.name: TakeReviewExecutor(),
     "avatar_script": ScriptExecutor(),
     "assistant_web": AssistantWebExecutor(),
     "assistant_tool_setup": AssistantToolSetupExecutor(),

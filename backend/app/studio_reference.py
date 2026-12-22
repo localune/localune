@@ -59,8 +59,6 @@ def bind(root, intent, entries):
 
 
 def enqueue(session, wrapper):
-    from app.vision import prepare_runtime
-
     task = create_task(
         session,
         title="Inspect reference footage",
@@ -87,6 +85,12 @@ def enqueue(session, wrapper):
         retry_class="safe",
         parameters={"execution_deadline_at": wrapper.parameters["execution_deadline_at"]},
     )
+    return bind_vision(session, row)
+
+
+def bind_vision(session, row):
+    from app.vision import prepare_runtime
+
     runtime, model, projector, load = prepare_runtime(session, row)
     row.parameters = {
         **row.parameters,
@@ -193,6 +197,7 @@ class ReferenceExecutor:
     def execute(self, session, run):
         if not start(session, run):
             return
+        require(run.effective_permissions, "manage_models")
         claim = run.worker_id, run.claimed_at
         deadline = datetime.fromisoformat(run.parameters["execution_deadline_at"])
         wrapper = verify(session, run)

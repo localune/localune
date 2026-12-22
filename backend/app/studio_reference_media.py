@@ -12,7 +12,7 @@ from PIL import Image, ImageOps
 from app.source_media import extract_audio, media_format
 
 
-def inspect_track(data, check):
+def inspect_track(data, check, *, take_seconds=None):
     """Sample by media time, not frame number, including variable frame rate clips."""
     options = {"enable_drefs": "0", "use_absolute_path": "0", "protocol_whitelist": "pipe"}
     with av.open(io.BytesIO(data), format=media_format(data), options=options) as container:
@@ -43,7 +43,9 @@ def inspect_track(data, check):
             if previous is not None and t - cuts[-1] > 0.65 and np.abs(small - previous).mean() > 36:
                 cuts.append(t)
             previous = small
-            if len(frames) <= t:
+            if take_seconds and t >= take_seconds:
+                break
+            if len(frames) <= t * (4 if take_seconds else 1):
                 w, h = frame.width, frame.height
                 scale = min(320 / w, 240 / h)
                 frames.append(
@@ -51,6 +53,8 @@ def inspect_track(data, check):
                         width=max(1, int(w * scale)), height=max(1, int(h * scale)), format="rgb24"
                     ).to_image()
                 )
+        if take_seconds and frames:
+            return [frames[round((len(frames) - 1) * fraction)] for fraction in (0.1, 0.5, 0.9)]
         if len(frames) < 2:
             raise ValueError("The reference has too little timed footage")
         seconds = round(t, 2)

@@ -648,7 +648,10 @@ def test_reference_stage_is_bound_recoverable_and_stoppable(accounts, director, 
         assert len(child_tasks(db, wrapper)) == 1
 
 
-def test_reference_direct_links_reach_original_shots_with_exact_card(accounts, director, movie, monkeypatch):
+@pytest.mark.parametrize("stop", [False, True])
+def test_reference_direct_links_reach_original_shots_with_exact_card(
+    accounts, director, movie, monkeypatch, stop
+):
     import io
     from types import SimpleNamespace
 
@@ -694,12 +697,86 @@ def test_reference_direct_links_reach_original_shots_with_exact_card(accounts, d
         "Use our logo https://example.org/mark.png in a new ad like https://example.org/ref.mp4",
         web_search={"enabled": True},
     )
-    for _ in range(12):
+    from pathlib import Path
+    from tempfile import NamedTemporaryFile
+
+    from app.artifacts import register_file
+    from app.runs import transition
+    from app.state import RunStatus
+
+    takes = []
+
+    class Video:
+        def execute(self, session, run):
+            transition(session, run, RunStatus.PREPARING, event_type="executor.preparing")
+            transition(session, run, RunStatus.RUNNING, event_type="executor.started")
+            if run.executor_type == "media_compose":
+                with NamedTemporaryFile(suffix=".mp4") as out:
+                    out.write(b"synthetic footage for offline tests")
+                    out.flush()
+                    asset = register_file(
+                        session,
+                        source=Path(out.name),
+                        artifact_type="video",
+                        mime_type="video/mp4",
+                        original_filename="take.mp4",
+                        run_id=run.id,
+                    )
+                    takes.append(
+                        (
+                            run.parameters["studio_scene"],
+                            asset.id,
+                            run.parameters["studio_shot"]["visual_brief"],
+                        )
+                    )
+            transition(session, run, RunStatus.SUCCEEDED, event_type="run.completed")
+            return "done"
+
+    def evaluate(session, run, shot, pair, check):
+        assert "network_read" not in run.effective_permissions
+        if len(pair) == 2:
+            return dict(prefer="bottom", evidence="The complete board is now visible")
+        if "surfboard" in shot.purpose:
+            return dict(
+                severity="major",
+                evidence="The surfboard melts into the sand",
+                alternate="A clean surfboard on a rack beside the beach",
+            )
+        return None
+
+    monkeypatch.setattr("app.studio_take_review.evaluate", evaluate)
+    monkeypatch.setattr(
+        "app.video_models.profile_for", lambda *a, **kw: {"available": True, "memory_estimate_mib": 16384}
+    )
+    movie.update(wan_video=Video(), media_compose=Video())
+    for _ in range(35):
         advance(movie, count=1)
         with owned(alice) as db:
-            rev = db.scalar(select(StudioRevision))
-            if rev:
-                break
+            review = db.scalar(select(Run).where(Run.executor_type == "studio_take_review"))
+        if review:
+            # The parent can be due to observe its current child first.
+            with control_session_factory()() as db:
+                candidate = claim_next(db, "probe")
+                matched = candidate and candidate.id == review.id
+                db.rollback()
+                if matched:
+                    break
+    with control_session_factory()() as db:
+        child = claim_next(db, "replaced-reviewer")
+        assert child and child.id == review.id, (child.executor_type if child else None, review.status)
+        assert set(child.effective_permissions) == {"filesystem_read", "workspace_write", "manage_models"}
+        child.lease_expires_at = utcnow() - timedelta(seconds=1)
+        db.commit()
+        assert child.id in recover_stale(db)
+        db.commit()
+    if stop:
+        with owned(alice) as db:
+            cancel_task(db, db.get(Run, result["run"]["id"]).task)
+            db.commit()
+            assert db.get(Run, review.id).status == "canceled"
+            assert len(takes) == 2
+            return
+    advance(movie)
     with owned(alice) as db:
         root = db.get(Run, result["run"]["id"])
         rev = db.scalar(select(StudioRevision))
@@ -708,5 +785,15 @@ def test_reference_direct_links_reach_original_shots_with_exact_card(accounts, d
         scenes = rev.storyboard["scenes"]
         assert [s["visual_kind"] for s in scenes] == ["video", "video", "library"]
         assert scenes[-1]["source_artifact_id"] == ref.metadata_json["brand_card"]
-        cancel_task(db, root.task)
-        db.commit()
+        assert root.status == "succeeded", [
+            (r.executor_type, r.error_message) for r in db.scalars(select(Run)) if r.status != "succeeded"
+        ]
+        assert [row[0] for row in takes] == [0, 1, 0]
+        assert "on a rack" in takes[-1][2]
+        export = db.scalar(select(Run).where(Run.executor_type == "motion_render"))
+        assert [v["media"] for v in export.parameters["composition"]["scenes"]] == [
+            takes[2][1],
+            takes[1][1],
+            ref.metadata_json["brand_card"],
+        ]
+        assert len(controller_results(db, root)["artifacts"]) == 1

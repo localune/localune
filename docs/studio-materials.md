@@ -373,8 +373,13 @@ when available and asks a local vision model to describe sampled frames.
 It directs new footage, composes an instrumental score and reserves a final
 card for the supplied mark. Specify the target product if it differs from
 the one shown. Ask explicitly for narration or silence to change the soundtrack.
-Review the saved storyboard and the finished MP4 before publishing. Generated
-facilities, products and people are illustrative.
+
+Before export, the local vision model checks three frames per generated
+shot. It can request a simpler take for up to two shots with visible defects,
+compare each pair and keep the original if the verdict is unclear. This
+sampled check can miss problems between frames. Review the saved storyboard
+and the finished MP4 before publishing. Generated facilities, products and
+people are illustrative.
 
 The default standalone spot lasts 30 seconds. A public reference must be
 available anonymously, at most five minutes long, with a compatible MP4
@@ -382,5 +387,6 @@ or WebM track within the reader's 96 MiB budget. A YouTube link may require
 verification or offer no usable stream. In that case use an accessible
 reference or attach an MP4. Remote logos must fit in 8 MiB. This workflow
 requires a local chat model, a vision model with its projector, text-to-video
-generation, Studio export and the selected audio engines. Each new take
+generation, Studio export and the selected audio engines. If the renderer
+shows as unavailable after updating, prepare it again in Studio. Each new take
 is a separate generation. Runtime depends on hardware and the number of cuts.

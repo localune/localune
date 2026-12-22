@@ -938,6 +938,8 @@ class AssistantStudioExecutor:
                         timing_policy=run.parameters.get("timing_policy"),
                     ),
                 )
+                if params.get("reference_media"):
+                    production.parameters = {**production.parameters, "review_montage": True}
                 attach(session, run, production, "production")
                 wait_for(session, run, stage_runs(session, "production", production))
             else:
