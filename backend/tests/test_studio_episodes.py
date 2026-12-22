@@ -1,0 +1,154 @@
+"""Private, one-shot documentary workflow. No public network or models in these tests."""
+
+import asyncio
+import json
+from datetime import date
+from uuid import uuid4
+
+import pytest
+from app.api import app
+from app.db import session_factory
+from app.engine import tick
+from app.episode_editor import Beat, EpisodeEditor, line_check
+from app.episode_research import headlines, pageviews, safe_queries
+from app.models import Artifact, Run
+from app.runs import transition
+from app.state import RunStatus
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from test_studio_audio_production import generators as generators
+from test_studio_production import movie as movie
+from test_studio_production import ready as ready
+
+URL = "/api/studio/episodes"
+
+
+def body():
+    return dict(client_request_id=str(uuid4()), channel="Desk", minutes=4, shorts=1, model="fake-local")
+
+
+def test_time_window_and_untrusted_inputs():
+    rss = "<item><title><![CDATA[A & B]]></title><pubDate>Tue, 22 Dec 2026 10:00:00 GMT</pubDate></item>"
+    assert list(headlines(rss, date(2026, 12, 22)))[0]["title"] == "A & B"
+    assert not list(headlines(rss, date(2027, 1, 1)))
+    assert list(pageviews('{"articles":[{"article":"A_B","views":40},{"article":')) == [("A B", 40)]
+    assert safe_queries(["https://example.com", "bad\nquery", "train invention", "train invention"]) == [
+        "train invention"
+    ]
+
+
+def test_repetition_and_missing_evidence_block_recording():
+    pages = [dict(id=i, publisher=str(i), text="sample page") for i in [1, 2]]
+    beats = [
+        Beat(line=f"Take number {i} and turn it around.", shot="a balanced scale", sources=[1, 2])
+        for i in range(4)
+    ]
+    line_check(beats, pages, "", 28)
+    with pytest.raises(ValueError, match="original wording"):
+        line_check(beats, pages, " ".join(b.line for b in beats), 28)
+    beats[0].sources = [99]
+    with pytest.raises(ValueError, match="numbered source"):
+        line_check(beats, pages, "", 28)
+
+
+def test_failed_research_cannot_request_footage(monkeypatch):
+    async def trends():
+        return [{"id": 1, "title": "Tree"}]
+
+    async def evidence(queries):
+        return [{"publisher": "only.example"}] * 4
+
+    async def ask(*args):
+        return {"leads": [{"headline": "Tree"}], "queries": ["a tree"]}
+
+    async def save(*args, **kwargs):
+        pass
+
+    from app.episode_editor import Episode
+
+    monkeypatch.setattr("app.episode_research.trends", trends)
+    monkeypatch.setattr("app.episode_research.evidence", evidence)
+    with pytest.raises(ValueError, match="three-publisher"):
+        asyncio.run(EpisodeEditor().write_episode(ask, save, Episode(**body()), []))
+
+
+def test_receipt_limits_and_stop():
+    with TestClient(app) as api:
+        config = body()
+        for change in (
+            {"minutes": 37},
+            {"shorts": 4},
+            {"publish": True},
+            {"minutes": True},
+            {"schedule": "now"},
+        ):
+            assert api.post(URL, json={**config, **change}).status_code == 422
+        response = api.post(URL, json=config)
+        assert response.status_code == 202, response.text
+        row = response.json()
+        assert api.get(URL).json() == [row]
+        assert api.post(URL, json=config).json()["id"] == row["id"]
+        assert api.post(URL, json={**config, "voice": "female"}).status_code == 409
+        assert api.post(f"{URL}/{row['id']}/stop").is_success
+        with session_factory()() as db:
+            assert [r.status for r in db.scalars(select(Run).where(Run.task_id == row["task_id"]))] == [
+                "canceled"
+            ] * 2
+
+
+class FakeWriter:
+    def execute(self, session, run):
+        transition(session, run, RunStatus.PREPARING, event_type="executor.preparing")
+        transition(session, run, RunStatus.RUNNING, event_type="executor.started")
+        beat = {
+            "label": "",
+            "shot": "Snow falls over a glass dome",
+            "line": "Look at the dome.",
+            "sources": [1, 2],
+        }
+        run.metadata_json = {
+            "parts": [dict(title="Dome", vertical=short, beats=[beat]) for short in (False, False, True)],
+            "signals": [{"id": 1}],
+            "lead": {"signal": 1},
+            "pages": [],
+            "pitch": {"title": "The dome"},
+        }
+        transition(session, run, RunStatus.SUCCEEDED, event_type="run.completed")
+        return "done"
+
+
+def test_whole_episode_serializes_productions_and_organizes_only_its_work(movie, monkeypatch):
+    monkeypatch.setattr("app.transcription.capabilities", lambda: {"available": False})
+
+    def fake_join(sources, stream, check):
+        assert len(list(sources)) == 2
+        stream.write(b"simulated")
+        return {"frames": 60}
+
+    monkeypatch.setattr("app.episode_join.concatenate", fake_join)
+    with TestClient(app) as api:
+        row = api.post(URL, json=body()).json()
+        for _ in range(120):
+            with session_factory()() as db:
+                if not tick(db, "episode-test", executors={**movie, "episode_editor": FakeWriter()}):
+                    break
+        done = api.get(URL).json()[0]
+        with session_factory()() as db:
+            assert done["status"] == "succeeded", [
+                (r.executor_type, r.status, r.error_message)
+                for r in db.scalars(select(Run).where(Run.status != "succeeded"))
+            ]
+            root = db.get(Run, row["id"])
+            assert len(root.metadata_json["productions"]) == 3
+            assert len(done["outputs"]) == 3
+            assert all(db.get(Artifact, i).metadata_json["library_role"] == "final" for i in done["outputs"])
+            assert (
+                len(
+                    set(
+                        db.get(Run, k).parameters["request"]["voice"]["reference_artifact_id"]
+                        for k in root.metadata_json["productions"]
+                    )
+                )
+                == 1
+            )
+            assert json.loads(json.dumps(done))["done"] == 3

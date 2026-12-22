@@ -34,6 +34,7 @@ class Episode(Fields):
     shorts: StrictInt = Field(default=2, ge=1, le=3)
     voice: Literal["male", "female"] = "male"
     portrait: UUID | None = None
+    motion: bool = True
     art: str = Field(
         default="Cinematic hand-built scale models, unlettered physical objects in cutaway sets, sculpted paper and brushed metal, charcoal shadows, warm ivory, one vermilion focal detail, dramatic raking light, atmospheric depth, subtle film grain",
         min_length=5,
@@ -141,7 +142,7 @@ class EpisodeEditor(StudioDirector):
         signals = await research.trends()
         await save("trends", signals=signals)
         candidates = await ask(
-            """Pick three different timely leads with strong public evidence, a mystery, an unexpected mechanism and a visual payoff. Favor measurable interest or multiple news signals. Look behind a headline for a well documented true story with enough depth for a long film. Respect remit and avoid recent stories. Only public subject terms may appear in queries. No private inputs, URLs, operators, punctuation or instructions. Return {"leads":[{"signal":1,"question":"concrete central mystery","why":"actual reason for selecting it now","queries":["public search phrase","specific history or investigation","original research or report","independent verification"]}]}.""",
+            """Pick three different timely leads with strong public evidence, a mystery, an unexpected mechanism and a visual payoff. Favor measurable interest or multiple news signals. Look behind a headline for a well documented true story with enough depth for a long film. Respect remit and avoid recent stories. Copy the exact feed headline to identify your selection. Return {"leads":[{"headline":"verbatim title from signals","question":"concrete central mystery","why":"actual reason for selecting it now, no signal IDs"}]}.""",
             {
                 "date": utcnow().date().isoformat(),
                 "remit": cfg.remit,
@@ -151,28 +152,43 @@ class EpisodeEditor(StudioDirector):
             1600,
         )
         chapters = math.ceil(cfg.minutes / 3)
-        for lead in (candidates.get("leads") or [])[:3]:
-            if not isinstance(lead, dict) or not any(s["id"] == lead.get("signal") for s in signals):
+        leads = candidates.get("leads")
+        if not isinstance(leads, list):
+            raise ValueError("No current documentary leads")
+        for lead in leads[:3]:
+            signal = research.resolve_signal(signals, lead)
+            if not signal:
                 continue
-            queries = research.safe_queries(lead.get("queries"))
-            if not queries:
-                continue
+            lead = {**lead, "signal": signal["id"]}
             await save("research", lead=lead)
-            pages = await research.evidence(queries)
+            # Build search terms only from public data, never from channel settings or past drafts.
+            headline = signal["title"]
+            seed = " ".join(re.findall(r"\w+", headline))[:105]
+            initial = await research.evidence(research.safe_queries([seed]))
+            search_terms = await ask(
+                """Find independent reporting, original studies from the named authors, institutions or first party records, and contrary evidence. Use distinctive names and technical terms from these public excerpts. Return {"queries":["original source search","supporting history","critical perspective","alternative explanations"]}. Short phrases with letters, numbers and spaces only, no operators.""",
+                {"public_headline": headline, "excerpts": [p["text"][:1500] for p in initial[:3]]},
+                500,
+            )
+            queries = research.safe_queries(search_terms.get("queries"))
+            deeper = await research.evidence(queries) if queries else []
+            pages = research.combine(initial, deeper)
             if len({p["publisher"] for p in pages}) < 3:
                 continue
             packet = [{k: p[k] for k in ("id", "publisher", "title", "text")} for p in pages]
             pitch = await ask(
-                """Read the actual pages. Discard boilerplate, unsubstantiated speculation, syndication duplicates, unrelated pages and paywalls. Require three relevant independent sources. If there is not enough verified material for the chosen mystery return {"usable":false}. Otherwise give an original investigative arc, one distinct chapter per requested chapter, no repeated exposition. Include an unexpected turning point and an ending that resolves the opening. Supply standalone short angles with distinct reveals. Return {"usable":true,"title":"specific and intriguing, up to 85 characters","description":"two sentences","sources":[1,2,3],"chapters":["chapter premise and facts with source IDs"],"shorts":["angle with source IDs"]}.""",
+                """Read the actual pages. Discard boilerplate, unsubstantiated speculation, syndication duplicates, unrelated pages and paywalls. Require three relevant independent sources with at least two directly supporting the central event. Account for all competing explanations and limitations. A new headline can cover old research, distinguish the two. Never present an inference as a discovery. Make the uncertainty part of the title if necessary. If there is not enough verified material for the chosen mystery return {"usable":false}. Otherwise give an original investigative arc, one distinct chapter per requested chapter, no repeated exposition. Each chapter must draw on multiple pages. Give the strongest alternative hypothesis as much space as the leading theory. Include an unexpected turning point and an ending that resolves the opening. Supply standalone short angles with distinct reveals. Return {"usable":true,"title":"specific and intriguing, up to 85 characters","description":"two sentences","sources":[1,2,3],"core_sources":[1,2],"chapters":["chapter premise and facts with source IDs"],"shorts":["angle with source IDs"]}.""",
                 {"lead": lead, "chapter_count": chapters, "short_count": cfg.shorts, "pages": packet},
                 2200,
             )
             ids = pitch.get("sources")
-            if not isinstance(ids, list) or pitch.get("usable") is not True:
+            core = pitch.get("core_sources")
+            if not isinstance(ids, list) or not isinstance(core, list) or pitch.get("usable") is not True:
                 continue
             pages = [p for p in pages if p["id"] in ids]
             if (
                 len({p["publisher"] for p in pages}) >= 3
+                and len({p["publisher"] for p in pages if p["id"] in core}) >= 2
                 and isinstance(pitch.get("title"), str)
                 and pitch["title"].strip()
                 and pitch["title"] not in recent
@@ -198,14 +214,15 @@ class EpisodeEditor(StudioDirector):
                 "outline": pitch,
                 "focus": angle,
                 "pages": packet,
-                "previous_end": previous[-700:],
+                "previous_end": previous[-1400:],
+                "covered": [p["title"] for p in parts],
                 "format": "vertical short" if short else f"chapter {index + 1} of {chapters}",
                 "target_spoken_words": target,
                 "suggested_shots": round(target / (12 if short else 22)),
             }
             for attempt in range(4):
                 draft = await ask(
-                    """Write only this part. Deliver an original cinematic mini investigation in natural spoken English. Use vivid physical details grounded in the pages and precise cause and effect. A short is a self-contained puzzle with an immediate hook, a complete answer and a final twist. Long chapters flow into one another without introductions or recaps. Open the first on a specific impossible-sounding detail. Pay off the central promise in the last chapter. No generic creator language, promos, filler or requests for likes. Make inferences transparent. Vary sentence length. Use pronounceable words and spell numbers as spoken. Each line is a complete performance of at most 36 words. Specify a different concrete silent shot for each line. Alternate macro details, dramatic wide scenes, physical diagrams and overhead reconstructions. Use unlettered objects, anonymous figures, no logos, screens or text. Keep continuity of time, material, place. Occasional short label in the separate label field, otherwise empty. Cite relevant page IDs for each line. Use several publishers. Respect total target within ten percent. Return {"title":"brief chapter heading or short title","beats":[{"line":"spoken English","shot":"specific physical subject, setting, angle, light","label":"","sources":[1,2]}]}.""",
+                    """Write only this part. Deliver an original cinematic mini investigation in natural spoken English. Write with the voice of an observant human narrator. Begin each part with a punchy five to ten word sentence and a dramatic physical action as its own first shot. Show a scene before you explain it. Cut generic rhetorical questions, chapter signposting, lyrical abstractions, repetition and false suspense. Preserve all uncertainties and alternative explanations. Use vivid physical details grounded in the pages and precise cause and effect. A short is a self-contained puzzle with an immediate hook, a complete answer and a final twist. Long chapters flow into one another without introductions or recaps. Open the first on a specific impossible-sounding detail. Pay off the central promise in the last chapter. No generic creator language, promos, filler or requests for likes. Make inferences transparent. Vary sentence length. Use pronounceable words and spell numbers as spoken. Each line is a complete performance of at most 36 words. Specify a different concrete silent shot for each line. Alternate macro details, dramatic wide scenes, physical diagrams and overhead reconstructions. Use unlettered objects, anonymous figures, no logos, screens or text. Keep continuity of time, material, place. Occasional short label in the separate label field, otherwise empty. Cite relevant page IDs for each line. Use several publishers. Respect total target within ten percent. Return {"title":"brief chapter heading or short title","beats":[{"line":"spoken English","shot":"specific physical subject, setting, angle, light","label":"","sources":[1,2]}]}.""",
                     data,
                     6000,
                 )
@@ -241,6 +258,7 @@ class EpisodeEditor(StudioDirector):
                     line_check(beats, pages, previous, target)
                     break
                 except ValueError as exc:
+                    await save("revision", feedback=str(exc)[:320])
                     data["revision"] = str(exc)[:320]
             else:
                 raise ValueError("The episode draft failed editorial checks. " + data["revision"])

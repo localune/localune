@@ -28,7 +28,9 @@ def concatenate(sources, output, check):
     with av.open(output, "w", format="mp4") as dest:
         for source, frames in sources:
             check()
-            with av.open(source, "r", format="mov") as clip:
+            with av.open(
+                source, "r", format="mov", options={"enable_drefs": "0", "use_absolute_path": "0"}
+            ) as clip:
                 if len(clip.streams.video) != 1 or len(clip.streams.audio) != 1:
                     raise ValueError("Chapters require one picture and one soundtrack")
                 v, a = clip.streams.video[0], clip.streams.audio[0]

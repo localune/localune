@@ -137,7 +137,7 @@ async def evidence(queries):
                     "title": candidates[url],
                     "publisher": host,
                     "url": page["url"],
-                    "text": text[:5600],
+                    "text": text[:7800],
                 }
             )
         if len(pages) >= 6 and len({p["publisher"] for p in pages}) >= 3:
@@ -160,3 +160,27 @@ def safe_queries(values):
 def windows(text, n=12):
     words = re.findall(r"\w+", text.casefold())
     return {tuple(words[i : i + n]) for i in range(len(words) - n + 1)}
+
+
+def resolve_signal(signals, lead):
+    if not isinstance(lead, dict) or not isinstance(lead.get("headline"), str):
+        return None
+
+    def normalize(title):
+        return re.findall(r"\w+", title.casefold())
+
+    return next((row for row in signals if normalize(row["title"]) == normalize(lead["headline"])), None)
+
+
+def combine(initial, deeper):
+    pages = []
+    seen = set()
+    for page in [*initial[:1], *deeper, *initial[1:]]:
+        publisher = page["publisher"]
+        if publisher in seen or any(page["text"][:300] == p["text"][:300] for p in pages):
+            continue
+        pages.append({**page, "id": len(pages) + 1})
+        seen.add(publisher)
+        if len(pages) == 5:
+            break
+    return pages

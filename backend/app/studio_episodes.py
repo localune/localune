@@ -143,8 +143,17 @@ def plan_part(cfg, part, index):
         label = beat["label"]
         presenter = cfg.portrait and not short
         on_camera = presenter and i in {0, len(beats) - 1}
-        graphic = (presenter and i == len(beats) // 2) or (label and i > 1 and i % 6 == 2 and len(label) < 44)
+        graphic = presenter and i == len(beats) // 2
         kind = "graphics" if graphic or on_camera else "image"
+        if (
+            cfg.motion
+            and not short
+            and not presenter
+            and len(beats) >= 4
+            and i == 0
+            and len(beat["line"].split()) <= 18
+        ):
+            kind = "video"
         # Measured speech sets final length. A low floor avoids silent holds on fast lines.
         frames = max(30, round(len(beat["line"].split()) * 8))
         style = ("push_in", "pan_left", "pull_out", "rise", "push_in", "pan_right")[i % 6]
@@ -154,7 +163,7 @@ def plan_part(cfg, part, index):
                 duration_frames=frames,
                 narration=beat["line"],
                 visual_kind=kind,
-                visual_brief=beat["shot"] if kind == "image" else "",
+                visual_brief=beat["shot"] if kind != "graphics" else "",
                 layout="statement" if kind == "graphics" else "full_bleed",
                 title=(label or title) if kind == "graphics" else "",
                 eyebrow=cfg.channel if kind == "graphics" else "",
@@ -177,6 +186,12 @@ def plan_part(cfg, part, index):
 def commission(session, root, part, index, cast):
     cfg = Episode.model_validate(root.parameters["episode"])
     short = part["vertical"]
+    if cfg.motion and not short:
+        from app.video_models import profile_for
+
+        profile = profile_for(session, None)
+        if not profile.get("available") or (profile.get("operation_recipe") or {}).get("image_required"):
+            cfg = cfg.model_copy(update={"motion": False})
     plan = plan_part(cfg, part, index)
     identity = Identity(
         colors=["#ff583e", "#16171b", "#ffefcf"],
