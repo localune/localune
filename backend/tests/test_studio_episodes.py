@@ -389,3 +389,76 @@ def test_context_edit_retries_unknown_page_and_preserves_episode_boundaries():
         )
     )
     assert result[0]["text"] == words and result[0]["sources"] == [1]
+
+
+def test_sound_refresh_reuses_the_original_picture_and_cancel_is_atomic(movie, monkeypatch):
+    import av
+    from app.config import get_settings
+    from app.episode_audio import enqueue
+    from app.paths import artifact_relative
+    from app.runs import request_cancel
+    from app.voice_level_dsp import digest
+    from test_episode_join import chapter
+
+    if "libx264" not in av.codecs_available:
+        pytest.skip("Synthetic h264 fixture encoder not installed")
+    monkeypatch.setattr("app.transcription.capabilities", lambda: {"available": False})
+    original = movie["motion_render"]
+
+    class Codec:
+        def execute(self, session, run):
+            result = original.execute(session, run)
+            item = session.scalar(select(Artifact).where(Artifact.run_id == run.id))
+            path = get_settings().data_dir / item.relative_path
+            path.write_bytes(chapter(item.metadata_json["frames"]).getvalue())
+            item.sha256 = digest(path)
+            item.size_bytes = path.stat().st_size
+            session.commit()
+            return result
+
+    with TestClient(app) as api:
+        row = api.post(URL, json=body()).json()
+        for _ in range(120):
+            with session_factory()() as db:
+                if not tick(
+                    db,
+                    "series",
+                    executors={**movie, "episode_editor": FakeWriter(), "motion_render": Codec()},
+                ):
+                    break
+        with session_factory()() as db:
+            episode = db.get(Run, row["id"])
+            assert episode.status == "succeeded"
+            first = episode.metadata_json["outputs"]
+            for r in db.scalars(select(Run).where(Run.executor_type == "synthetic_speech")):
+                item = db.scalar(select(Artifact).where(Artifact.run_id == r.id))
+                r.executor_type = "chatterbox"
+                base = get_settings().data_dir
+                raw = base / artifact_relative(r.id, ".wav")
+                raw.parent.mkdir(exist_ok=True, parents=True)
+                raw.write_bytes((base / item.relative_path).read_bytes())
+                item.metadata_json = {
+                    **item.metadata_json,
+                    "audio_leveling": {"profile": "speech-volume-v1", "source_sha256": digest(raw)},
+                }
+            db.commit()
+            run = enqueue(db, episode)
+            db.commit()
+            assert enqueue(db, episode).id == run.id
+            request_cancel(db, run)
+            db.commit()
+            assert db.get(Run, row["id"]).metadata_json["outputs"] == first
+            second = enqueue(db, episode)
+            db.commit()
+            assert second.id != run.id
+            tick(db, "series")
+        with session_factory()() as db:
+            done = db.get(Run, second.id)
+            assert done.status == "succeeded", done.error_message
+            result = db.get(Run, row["id"]).metadata_json
+            assert result["original_cuts"] == first[:-1]
+            assert result["outputs"][-1] == first[-1]
+            for i, identity in enumerate(result["outputs"][:-1]):
+                item = db.get(Artifact, identity)
+                assert item.parent_artifact_ids == [first[i]]
+                assert item.metadata_json["sound_revision"]["video_timestamps_preserved"]

@@ -199,7 +199,12 @@ def mux_voice(source, wave_path, output, report, check=lambda: None):
         av.open(raw, format="mov", options={"enable_drefs": "0"}) as src,
         av.open(str(wave_path), format="wav") as audio,
         output.open("xb") as raw_out,
-        av.open(raw_out, "w", format="mp4", options={"movflags": "+faststart"}) as dst,
+        av.open(
+            raw_out,
+            "w",
+            format="mp4",
+            options={"movflags": "+faststart", "movie_timescale": str(report["sample_rate"])},
+        ) as dst,
     ):
         if len(src.streams.video) != 1:
             raise ValueError("Choose a video with one picture stream")

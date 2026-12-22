@@ -446,3 +446,17 @@ another episode is active for this owner. An unsuccessful scheduled episode
 pauses subsequent production. **Turn off schedule** stops future starts.
 Use **Stop production** separately to stop current work. Start time does
 not guarantee completion by morning.
+
+### Voice continuity
+
+The current speech finisher keeps the end of a word audible when a quiet
+tail follows it. A brief gap between adjacent takes keeps the underscore
+at its narration level. There is no need to change the narration prompt.
+
+For pilots made with the earlier speech profile, an internal maintenance
+operation can rebuild sound from retained original takes and the score.
+It needs the recorded digests, original voice files, Library sources and
+completed picture. The worker verifies video packets and timestamps, keeps
+the old files and publishes replacement cuts together. It cannot recover
+purged sources. This operation is not part of the automatic schedule or
+available as a public HTTP route.
