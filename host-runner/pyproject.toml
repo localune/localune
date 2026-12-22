@@ -1,6 +1,6 @@
 [project]
 name = "ai-station-runner"
-version = "0.13.2"
+version = "0.14.0"
 description = "Native host runner for AI Station"
 requires-python = ">=3.12"
 dependencies = [
