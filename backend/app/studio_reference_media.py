@@ -95,7 +95,9 @@ def pulse(data, check):
     onset = np.maximum(0, np.diff(np.log1p(spectrum), axis=0)).mean(axis=1)
     onset -= onset.mean()
     scores = np.correlate(onset, onset, "full")[len(onset) - 1 :]
-    lag = 30 + int(np.argmax(scores[30:91]))
+    # Favour a beat with repeated accents over an isolated syncopation.
+    lags = np.arange(30, 91)
+    lag = int(lags[np.argmax(scores[lags] + 0.5 * scores[2 * lags] + 0.25 * scores[3 * lags])])
     if scores[0] and scores[lag] > 0.18 * scores[0]:
         return round(6000 / lag)
     return None

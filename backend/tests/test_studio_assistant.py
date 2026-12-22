@@ -646,3 +646,67 @@ def test_reference_stage_is_bound_recoverable_and_stoppable(accounts, director, 
         db.commit()
         assert child.status == "canceled"
         assert len(child_tasks(db, wrapper)) == 1
+
+
+def test_reference_direct_links_reach_original_shots_with_exact_card(accounts, director, movie, monkeypatch):
+    import io
+    from types import SimpleNamespace
+
+    from app.studio_director import StudioDirector
+    from PIL import Image
+
+    _, alice, _ = accounts
+    director["studio"].update(
+        reference_film="input:source:2", brand_logo="input:source:1", duration_seconds=8
+    )
+    model = SimpleNamespace(id="fixture")
+    runtime = SimpleNamespace(endpoint="llamacpp:test", status="ready")
+    monkeypatch.setattr("app.vision.prepare_runtime", lambda db, row: (runtime, model, model, None))
+    monkeypatch.setattr("app.studio_reference.snapshot_provider", lambda db, selected: {"location": "local"})
+
+    def media(run, selected, check):
+        assert selected == {
+            "film": {"url": "https://example.org/ref.mp4"},
+            "logo": {"url": "https://example.org/mark.png"},
+        }
+        assert "network_read" in run.effective_permissions
+        buf = io.BytesIO()
+        Image.new("RGB", (50, 45), "green").save(buf, "PNG")
+        return {"median_shot_seconds": 3}, {}, buf.getvalue()
+
+    async def consume(self, session, run, messages, database):
+        assert json.loads(messages[-1]["content"])["shots_required"] == 2
+        return json.dumps(
+            dict(
+                title="Waves",
+                concept="Surf",
+                look="gold",
+                score="piano",
+                shots=["A close-up of a surfboard", "A wide shot of a wave"],
+            )
+        )
+
+    monkeypatch.setattr("app.studio_reference.load_media", media)
+    monkeypatch.setattr("app.studio_reference.describe", lambda *a: {"subjects": "surf"})
+    monkeypatch.setattr(StudioDirector, "consume", consume)
+    result = submit(
+        alice,
+        "Use our logo https://example.org/mark.png in a new ad like https://example.org/ref.mp4",
+        web_search={"enabled": True},
+    )
+    for _ in range(12):
+        advance(movie, count=1)
+        with owned(alice) as db:
+            rev = db.scalar(select(StudioRevision))
+            if rev:
+                break
+    with owned(alice) as db:
+        root = db.get(Run, result["run"]["id"])
+        rev = db.scalar(select(StudioRevision))
+        assert rev, [(r.executor_type, r.status, r.error_message) for r in db.scalars(select(Run))]
+        ref = db.scalar(select(Run).where(Run.executor_type == "studio_reference"))
+        scenes = rev.storyboard["scenes"]
+        assert [s["visual_kind"] for s in scenes] == ["video", "video", "library"]
+        assert scenes[-1]["source_artifact_id"] == ref.metadata_json["brand_card"]
+        cancel_task(db, root.task)
+        db.commit()

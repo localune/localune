@@ -11,6 +11,7 @@ import httpx
 from app.http_fetch import MAX_REDIRECTS, REDIRECTS, pinned_request, public_addresses, public_url
 
 MAX_MEDIA = 96 * 1024**2
+MAX_COMPANION_AUDIO = 12 * 1024**2
 MAX_METADATA = 8 * 1024**2
 
 
@@ -36,7 +37,7 @@ def media_format(data):
         return "mov"
     if data[:4] == b"\x1aE\xdf\xa3":
         return "matroska"
-    raise ValueError("Use an MP4, MOV or WebM file containing speech")
+    raise ValueError("Use an MP4, MOV or WebM file")
 
 
 def extract_audio(data, seconds, check, *, video_required):
@@ -99,6 +100,7 @@ class PublicMedia:
         self.remaining = 24
         from app.podcast_media import MAX_SOURCE
 
+        self._companion_audio = None
         self.destination = destination
         self.limit = MAX_SOURCE if destination is not None else MAX_MEDIA
         self.bytes_left = self.limit + 24 * 1024**2
@@ -192,6 +194,7 @@ class PublicMedia:
         from yt_dlp.networking import Response
         from yt_dlp.networking.exceptions import TransportError
 
+        self._companion_audio = None
         url = unwrap(source)
         extractor = next((ie for ie in (YoutubeIE, VimeoIE, TikTokIE) if ie.suitable(url)), None)
         if extractor is None:
@@ -261,16 +264,20 @@ class PublicMedia:
                         raise MediaUnavailable("Could not decode the video metadata.") from None
         if info.get("is_live") or info.get("_type", "video") != "video":
             raise ValueError("Select a single recorded public video")
-        choices = [
+        formats = [
             f
             for f in info.get("formats", [])
-            if f.get("vcodec" if picture else "acodec") != "none"
-            and (not picture or (f.get("vcodec") and 0 < (f.get("height") or 0) <= 1080))
-            and not f.get("has_drm")
+            if not f.get("has_drm")
             and f.get("ext") in {"mp4", "m4a", "webm"}
             and f.get("protocol", "https") in {"http", "https"}
             and public_url(f.get("url"))
             and (f.get("filesize") or 0) <= self.limit
+        ]
+        choices = [
+            f
+            for f in formats
+            if f.get("vcodec" if picture else "acodec") != "none"
+            and (not picture or (f.get("vcodec") and 0 < (f.get("height") or 0) <= 1080))
         ]
         if not choices and picture:
             raise MediaUnavailable("No compatible public video track. Choose a public MP4 or WebM.")
@@ -291,9 +298,30 @@ class PublicMedia:
                 )
             ),
         )
+        result = self._download_track(selected)
+        if picture and selected.get("acodec") == "none" and self.destination is None:
+            # Adaptive streams share one extraction and the original network budget.
+            # Keep the optional companion in this reader instance only.
+            audio = [
+                f
+                for f in formats
+                if f.get("vcodec") == "none"
+                and f.get("acodec") not in {None, "none"}
+                and (f.get("filesize") or 0) <= min(MAX_COMPANION_AUDIO, self.bytes_left)
+            ]
+            self._companion_audio = max(
+                audio, key=lambda f: (f.get("ext") == "m4a", f.get("abr") or 0), default=None
+            )
+        return result
+
+    def companion_audio(self):
+        track, self._companion_audio = self._companion_audio, None
+        return self._download_track(track, limit=MAX_COMPANION_AUDIO) if track else None
+
+    def _download_track(self, selected, **options):
         size = selected.get("filesize")
         end = size - 1 if type(size) is int and size > 0 else ""
-        media = self.read(selected["url"], headers={"Range": f"bytes=0-{end}"})[2]
+        media = self.read(selected["url"], headers={"Range": f"bytes=0-{end}"}, **options)[2]
         if size and size != (len(media) if self.destination is None else media):
             raise ValueError("Incomplete source media")
         return media

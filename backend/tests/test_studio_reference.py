@@ -126,3 +126,61 @@ def test_reference_montage_uses_new_unique_takes_and_one_real_logo():
     assert plan.frames == 600 and plan.music_brief.startswith("122 BPM")
     assert str(plan.scenes[-1].source_artifact_id) == logo
     assert all(shot.visual_kind == "video" and not shot.reference_artifact_ids for shot in plan.scenes[:-1])
+
+
+def test_adaptive_source_uses_one_extraction_and_bounds_optional_audio(monkeypatch):
+    from app.source_media import MAX_COMPANION_AUDIO, PublicMedia
+    from yt_dlp.extractor.youtube import YoutubeIE
+
+    extracted, reads = [], []
+
+    def extract(self, url):
+        extracted.append(url)
+        audio = {"vcodec": "none", "acodec": "aac", "ext": "m4a"}
+        return {
+            "formats": [
+                dict(
+                    url="https://media.example.org/film", vcodec="avc1", height=360, acodec="none", ext="mp4"
+                ),
+                dict(audio, url="https://media.example.org/track"),
+                dict(audio, url="https://media.example.org/large", filesize=MAX_COMPANION_AUDIO + 1, abr=400),
+                dict(audio, url="http://127.0.0.1/audio", abr=300),
+            ]
+        }
+
+    def read(self, url, *, headers, limit=None):
+        reads.append((url, limit))
+        return url, {}, b"data"
+
+    monkeypatch.setattr(YoutubeIE, "extract", extract)
+    monkeypatch.setattr(PublicMedia, "read", read)
+    reader = PublicMedia(lambda: None)
+    source = "https://youtu.be/abcdefghijk"
+    assert reader.download(source, picture=True, player_allowed=True) == b"data"
+    assert reader.companion_audio() == b"data"
+    assert reader.companion_audio() is None
+    assert extracted == [source]
+    assert reads == [
+        ("https://media.example.org/film", None),
+        ("https://media.example.org/track", MAX_COMPANION_AUDIO),
+    ]
+
+
+def test_pulse_measures_repeated_attacks_and_abstains_on_silence(monkeypatch):
+    import wave
+
+    import numpy as np
+    from app import studio_reference_media as media
+
+    def track(*args, **kwargs):
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as target:
+            target.setparams((1, 2, 16000, 0, "NONE", ""))
+            target.writeframes(samples.tobytes())
+        return buf.getvalue()
+
+    monkeypatch.setattr(media, "extract_audio", track)
+    samples = np.zeros(16000 * 12, dtype="<i2")
+    assert media.pulse(b"", lambda: None) is None
+    samples[::8000] = 16000
+    assert media.pulse(b"", lambda: None) == 120

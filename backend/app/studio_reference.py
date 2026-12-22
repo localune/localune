@@ -159,15 +159,9 @@ def load_media(run, selected, check):
         footage = load("film")
         stats, sheet = inspect_track(footage, check)
         try:
-            beat = pulse(footage, check)
-        except (ValueError, av.FFmpegError):
+            beat = pulse(media.companion_audio() or footage, check)
+        except (ValueError, av.FFmpegError, httpx.HTTPError):
             beat = None
-            url = selected["film"].get("url")
-            if url and player:
-                try:
-                    beat = pulse(media.download(url, player_allowed=True), check)
-                except (ValueError, av.FFmpegError, httpx.HTTPError):
-                    pass
         check(force=True)
         if beat:
             stats["pulse_bpm_estimate"] = beat

@@ -2373,3 +2373,16 @@ preview frames. No webcam, uploaded video frames, speech synthesis, meeting
 return audio, transcription, chat history or tools participate. Raw microphone
 samples remain in ephemeral buffers. Pausing lip sync disables the browser
 track and sends silence. It cannot change the meeting application's mute state.
+
+### Film references in Chat
+
+Only local Chat can enqueue reference analysis. Each network input requires
+Web access and a public URL supplied in the current message. Media retrieval
+uses the pinned public reader with its shared byte and request budgets.
+Only YouTube references can receive the additional player metadata permission.
+The worker decodes bounded in-memory media with external file references
+disabled. Source frames stay in memory and go only to local vision inference.
+Description text is untrusted. Neither pixels from the reference film nor
+its soundtrack become reusable production inputs. Uploaded files retain
+their ordinary owner and snapshot checks. The registered child Task handles
+Stop and claim recovery. An interrupted inspection cannot fulfill an export.
