@@ -40,6 +40,8 @@ type Episode = {
   archive_found?: number;
   archive_checked?: number;
   archive_used?: number;
+  thumbnail?: string | null;
+  thumbnail_pending?: boolean;
   signal?: {
     title: string;
     feed: string;
@@ -98,11 +100,19 @@ export default function StudioEpisodes() {
     queryKey: key,
     queryFn: ({ signal }) => api<Episode[]>(endpoint, { signal }),
     enabled: open,
-    refetchInterval: (query) => (query.state.data?.some(active) ? 8000 : false),
+    refetchInterval: (query) =>
+      query.state.data?.some((r) => active(r) || r.thumbnail_pending)
+        ? 8000
+        : false,
   });
   const stop = useMutation({
     mutationFn: (id: string) =>
       api(endpoint + "/" + id + "/stop", creativeJson("POST", {})),
+    onSuccess: () => cache.invalidateQueries({ queryKey: key }),
+  });
+  const cover = useMutation({
+    mutationFn: (id: string) =>
+      api(endpoint + "/" + id + "/thumbnail", creativeJson("POST", {})),
     onSuccess: () => cache.invalidateQueries({ queryKey: key }),
   });
   const schedule = useMutation({
@@ -140,13 +150,16 @@ export default function StudioEpisodes() {
               Choose an editorial direction. Localune looks for a story in
               current feeds, reads public sources and writes an English
               documentary with separate short scripts. Vertical cuts include
-              permanent captions with word highlights for silent playback.
+              permanent captions with word highlights for silent playback. The
+              full film comes with a YouTube thumbnail.
             </p>
             {!draft && (
               <Button onClick={() => setDraft(initial)}>New episode</Button>
             )}
           </div>
-          <ErrorNotice error={history.error ?? stop.error ?? schedule.error} />
+          <ErrorNotice
+            error={history.error ?? stop.error ?? cover.error ?? schedule.error}
+          />
           {draft && (
             <EpisodeForm
               start={draft}
@@ -341,6 +354,35 @@ export default function StudioEpisodes() {
                       </div>
                     );
                   })}
+                  {row.thumbnail ? (
+                    <a
+                      className="episode-cover"
+                      href={artifactUrl(row.thumbnail, "file")}
+                      download
+                      aria-label="Download YouTube thumbnail"
+                    >
+                      <img
+                        alt=""
+                        loading="lazy"
+                        src={artifactUrl(row.thumbnail, "file")}
+                      />
+                      <span>
+                        YouTube thumbnail
+                        <br />
+                        3840 × 2160 · JPG
+                      </span>
+                      <Download size={16} />
+                    </a>
+                  ) : row.thumbnail_pending ? (
+                    <span role="status">Creating thumbnail…</span>
+                  ) : (
+                    <Button
+                      disabled={cover.isPending}
+                      onClick={() => cover.mutate(row.id)}
+                    >
+                      Create YouTube thumbnail
+                    </Button>
+                  )}
                   {row.outputs.includes(playing) && (
                     <video
                       key={playing}

@@ -46,6 +46,7 @@ from app.effects_setup_job import EffectsSetupExecutor
 from app.email_delivery import EmailCheckExecutor, EmailSendExecutor
 from app.embeddings import MemoryEmbedExecutor
 from app.episode_audio import SoundRevision
+from app.episode_cover import Cover
 from app.episode_editor import EpisodeEditor
 from app.episode_picture import PictureRevision
 from app.episode_review import ArchiveReview
@@ -443,6 +444,7 @@ EXECUTORS = {
     SoundRevision.name: SoundRevision(),
     PictureRevision.name: PictureRevision(),
     ArchiveReview.name: ArchiveReview(),
+    Cover.name: Cover(),
     EpisodeEditor.name: EpisodeEditor(),
     EpisodeProducer.name: EpisodeProducer(),
     StudioSubtitles.name: StudioSubtitles(),

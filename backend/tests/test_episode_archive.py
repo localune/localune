@@ -226,3 +226,17 @@ def test_no_unchecked_archive_and_at_most_one_per_scene():
     assert [r["artifact_id"] for r in approved(session, root, editor)] == [1]
     job.metadata_json["verdicts"][2]["verdict"] = "direct"
     assert [r["artifact_id"] for r in approved(session, root, editor)] == [2]
+
+
+def test_thumbnail_selects_negative_space_and_keeps_complete_headline():
+    from app.episode_cover import composition, headline_rows
+
+    dark = Image.new("RGB", (240, 135), "black")
+    subject = dark.copy()
+    subject.paste(Image.open(io.BytesIO(photo())).convert("RGB").resize((100, 135)), (140, 0))
+    score, left = composition(subject)
+    assert score > composition(dark)[0] and left
+    assert not composition(subject.transpose(Image.Transpose.FLIP_LEFT_RIGHT))[1]
+    text = "A journey through the fog"
+    rows, size = headline_rows(text)
+    assert 1 <= len(rows) <= 3 and size > 100 and " ".join(rows) == text.upper()

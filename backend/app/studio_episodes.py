@@ -364,6 +364,7 @@ class EpisodeProducer:
 def summary(session, run):
     editor = writer(session, run)
     meta = run.metadata_json
+    thumbnail = session.get(Run, meta["thumbnail_run"]) if meta.get("thumbnail_run") else None
     phase = editor.metadata_json.get("stage", editor.status)
     if editor.status == "succeeded":
         phase = "assembling" if len(meta["clips"]) == len(editor.metadata_json["parts"]) else "producing"
@@ -402,6 +403,8 @@ def summary(session, run):
         "written": len(pieces),
         "done": len(meta["clips"]),
         "outputs": meta.get("outputs", []),
+        "thumbnail": meta.get("thumbnail"),
+        "thumbnail_pending": bool(thumbnail and thumbnail.status not in TERMINAL),
         "error": run.error_message,
         "created_at": run.created_at,
     }
@@ -429,6 +432,20 @@ def pilot(body: Episode, session: DB):
     run = start(session, body)
     session.commit()
     return summary(session, run)
+
+
+@router.post("/{identity}/thumbnail", status_code=202)
+def thumbnail(identity: UUID, session: DB):
+    from app.episode_cover import enqueue
+
+    episode = session.get(Run, str(identity))
+    if not episode or episode.executor_type != NAME:
+        raise HTTPException(404, "Unknown episode")
+    if episode.status != "succeeded":
+        raise HTTPException(409, "Finish the episode first")
+    job = enqueue(session, episode)
+    session.commit()
+    return {"id": job.id}
 
 
 @router.post("/{identity}/stop")

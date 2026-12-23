@@ -168,3 +168,16 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+
+.episode-cuts .episode-cover {
+  max-width: 100%;
+  gap: 12px;
+  padding: 6px 12px 6px 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.episode-cover img {
+  width: min(30vw, 136px);
+  aspect-ratio: 16/9;
+  border-radius: 6px;
+}

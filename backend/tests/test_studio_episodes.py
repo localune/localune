@@ -526,9 +526,11 @@ def test_directed_cuts_and_legacy_revision_publish_only_after_all_captions(
     import numpy as np
     from app.episode_archive import gather_stock
     from app.episode_catalog import Budget, Candidate
+    from app.episode_cover import Cover
     from app.episode_picture import enqueue
     from app.episode_review import Match, Screen
     from app.runs import request_cancel
+    from PIL import Image
     from test_episode_archive import photo
 
     if stock:
@@ -590,6 +592,12 @@ def test_directed_cuts_and_legacy_revision_publish_only_after_all_captions(
                 asyncio.run(gather_stock(session, run, database, ask, save))
             return result
 
+    def select_frame(stream, frames, check):
+        check()
+        assert stream.read() and frames > 0
+        return Image.new("RGB", (640, 360), "navy"), True, 0
+
+    monkeypatch.setattr("app.episode_cover.pick", select_frame)
     seen = []
 
     def join(sources, stream, check):
@@ -623,7 +631,9 @@ def test_directed_cuts_and_legacy_revision_publish_only_after_all_captions(
         row = api.post(URL, json=body()).json()
         for _ in range(120):
             with session_factory()() as db:
-                if not tick(db, "test-edits", executors={**movie, "episode_editor": Writer()}):
+                if not tick(
+                    db, "test-edits", executors={**movie, "episode_editor": Writer(), Cover.name: Cover()}
+                ):
                     break
         with session_factory()() as db:
             episode = db.get(Run, row["id"])
@@ -650,6 +660,16 @@ def test_directed_cuts_and_legacy_revision_publish_only_after_all_captions(
             else:
                 with pytest.raises(ValueError, match="twice"):
                     enqueue(db, episode)
+            if not upgrade:
+                thumb = db.get(Run, episode.metadata_json["thumbnail_run"])
+                assert thumb.status == "succeeded", thumb.error_message
+                cover = db.get(Artifact, episode.metadata_json["thumbnail"])
+                assert (
+                    cover.owner_id == episode.owner_id
+                    and cover.metadata_json["width"] == 3840
+                    and cover.mime_type == "image/jpeg"
+                )
+                receipt = thumb.id, cover.id
             if stock:
                 assert episode.metadata_json["archive_used"] == 1
                 assert db.get(Run, episode.metadata_json["archive_review"]).status == "succeeded"
@@ -657,6 +677,10 @@ def test_directed_cuts_and_legacy_revision_publish_only_after_all_captions(
             files = [db.get(Artifact, i) for i in episode.metadata_json["outputs"]]
             assert [a.metadata_json["burned_captions"] for a in files[:-1]] == seen
             assert len(files) == 3 and all(a.metadata_json["library_role"] == "final" for a in files)
+
+        if not upgrade:
+            assert api.post(f"{URL}/{row['id']}/thumbnail").json() == {"id": receipt[0]}
+            assert api.get(URL).json()[0]["thumbnail"] == receipt[1]
 
 
 def test_editor_retries_cutoff_json_in_isolation_and_never_uses_partial_evidence():

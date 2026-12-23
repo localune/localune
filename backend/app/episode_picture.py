@@ -292,6 +292,11 @@ def finish(session, run, episode, editor, clips, run_ids, check):
                 organize(session, run_ids, session.get(Artifact, outputs[0]))
             run.metadata_json = {**run.metadata_json, "outputs": outputs, "archive_used": len(extra)}
             transition(session, run, RunStatus.SUCCEEDED, event_type="run.completed")
+            if not upgrading:
+                from app.episode_cover import enqueue as queue_cover
+
+                session.flush()
+                queue_cover(session, episode)
             session.commit()
             committed = True
     finally:

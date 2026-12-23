@@ -32,7 +32,7 @@ const base: CreativeProject = {
 
 function fixture(
   path: string,
-  options: { empty?: boolean; conflict?: boolean } = {},
+  options: { empty?: boolean; conflict?: boolean; episodes?: unknown[] } = {},
 ) {
   let project = structuredClone(base);
   const mutations: {
@@ -50,7 +50,8 @@ function fixture(
           headers: { "Content-Type": "application/json" },
         });
       if (!init?.method || init.method === "GET") {
-        if (url.pathname === "/api/studio/episodes") return response([]);
+        if (url.pathname === "/api/studio/episodes")
+          return response(options.episodes ?? []);
         if (url.pathname === "/api/chat/model-catalog")
           return response({
             models: [
@@ -267,4 +268,29 @@ it("starts a private pilot only after explicit submission and never opts into a 
     },
   });
   expect(mutations[0].body).not.toHaveProperty("schedule");
+});
+
+it("keeps the YouTube cover separate from playable cuts, source notes and subtitles", async () => {
+  const row = {
+    id: "cut",
+    status: "succeeded",
+    settings: { channel: "Example", minutes: 5, shorts: 1 },
+    outputs: ["film", "short", "notes"],
+    title: "Example film",
+    created_at: "2026-10-10",
+    stage: "assembling",
+    thumbnail: "cover",
+  };
+  fixture("/studio", { episodes: [row] });
+  fireEvent.click(
+    await screen.findByRole("button", { name: /Documentary series/ }),
+  );
+  const link = await screen.findByRole("link", {
+    name: "Download YouTube thumbnail",
+  });
+  expect(link.getAttribute("href")).toContain("cover");
+  expect(
+    screen.getAllByRole("link", { name: /English subtitles/ }),
+  ).toHaveLength(2);
+  expect(screen.getByRole("button", { name: "Full film" })).toBeTruthy();
 });

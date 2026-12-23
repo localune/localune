@@ -488,3 +488,14 @@ completed picture. The worker verifies video packets and timestamps, keeps
 the old files and publishes replacement cuts together. It cannot recover
 purged sources. This operation is not part of the automatic schedule or
 available as a public HTTP route.
+
+### Episode thumbnails
+
+New documentary cuts queue a separate local thumbnail job. Studio shows the
+JPEG next to the finished cuts and stores it in the Library. Older episodes
+can use **Create YouTube thumbnail** while their original opening chapter is
+still available. The worker samples the first chapter before archive inserts
+and graphics, compares exposure, detail and text space, then sets the chapter
+title and channel name on a 3840 × 2160 canvas. Frame detail comes from the
+1080p cut. Thumbnail creation does not require another film render or connect
+to YouTube. The thumbnail can fail independently of an already delivered film.
