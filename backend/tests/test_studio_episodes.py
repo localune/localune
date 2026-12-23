@@ -827,3 +827,45 @@ def test_speech_restart_repair_preserves_the_neighboring_line():
     assert echoed_openings(lines) == {1}
     revised = asyncio.run(edit_lines(editor, lines, [], "", 17))
     assert revised[0].line.startswith("By winter") and not echoed_openings(revised)
+
+
+def test_correction_keeps_retrieval_scope_but_rejects_bad_explicit_ids():
+    from app.episode_editor import proposed_correction
+
+    original = Beat(line="The building was torn down.", shot="Long shot", sources=[4, 5])
+    updated = proposed_correction(original, dict(line="The building was closed."))
+    assert updated.sources == [4, 5] and updated.line != original.line
+    with pytest.raises(ValueError):
+        proposed_correction(original, dict(line=updated.line, sources=["4"]))
+    with pytest.raises(ValueError):
+        proposed_correction(original, dict(index=1))
+
+
+def test_unsupported_story_is_replaced_without_contaminating_next_script():
+    from app.episode_editor import select_producible_story
+    from app.run_transactions import RunStopped
+
+    state = {}
+
+    async def save(stage, **fields):
+        state.update(fields)
+
+    async def write(ask, record, cfg, recent):
+        if recent == ["old"]:
+            await record("research", lead={"headline": "uncertain"})
+            await record("written", parts=[1], pages=[2], pitch={"title": "discard"})
+            raise ValueError("Editorial checks")
+        assert recent == ["old", "uncertain"]
+        assert not state["parts"] and not state["pages"] and not state["pitch"]
+        await record("written", parts=[3], pages=[4])
+
+    past = ["old"]
+    asyncio.run(select_producible_story(write, None, save, None, past))
+    assert state["parts"] == [3] and state["rejected_leads"] == ["uncertain"] and past == ["old"]
+
+    async def stopped(ask, record, *args):
+        await record("research", lead={"headline": "stop"})
+        raise RunStopped()
+
+    with pytest.raises(RunStopped):
+        asyncio.run(select_producible_story(stopped, None, save, None, past))

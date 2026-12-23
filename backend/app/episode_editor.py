@@ -108,6 +108,47 @@ async def editorial_json(complete, prompt, packet, limit):
     raise ValueError("The editor did not return a complete JSON object")
 
 
+def proposed_correction(beat, fix):
+    # These are retrieval hints only. The final evidence pass independently
+    # verifies the new wording and replaces hints with exact excerpt bindings.
+    values = beat.model_dump()
+    values["line"] = fix.get("line")
+    if fix.get("sources") is not None:
+        values["sources"] = fix["sources"]
+    return Beat.model_validate(values)
+
+
+async def select_producible_story(write, ask, save, cfg, recent):
+    """Retry another public lead before commissioning any media, within the same deadline."""
+    excluded = list(recent)
+    rejected = []
+    for attempt in range(3):
+        selected = None
+
+        async def record(stage, **values):
+            nonlocal selected
+            if stage == "research" and values.get("lead"):
+                selected = values["lead"]["headline"]
+            await save(stage, **values)
+
+        try:
+            return await write(ask, record, cfg, excluded)
+        except ValueError:
+            if attempt == 2 or not selected or selected in excluded:
+                raise
+            excluded.append(selected)
+            rejected.append(selected)
+            await save(
+                "trends",
+                rejected_leads=list(rejected),
+                lead=None,
+                pitch=None,
+                pages=[],
+                parts=[],
+                feedback="",
+            )
+
+
 class EpisodeEditor(StudioDirector):
     name = "episode_editor"
 
@@ -146,7 +187,7 @@ class EpisodeEditor(StudioDirector):
         try:
             await database(start)
             cfg = Episode.model_validate(run.parameters["episode"])
-            await self.write_episode(ask, save, cfg, run.parameters["recent"])
+            await select_producible_story(self.write_episode, ask, save, cfg, run.parameters["recent"])
             if run.parameters["episode"].get("archive"):
                 from app.episode_archive import gather_stock
                 from app.vision import vision_candidates
@@ -338,9 +379,7 @@ class EpisodeEditor(StudioDirector):
                         if fix.get("remove") is True:
                             remove.add(i)
                             continue
-                        beats[i] = Beat.model_validate(
-                            {**beats[i].model_dump(), "line": fix.get("line"), "sources": fix.get("sources")}
-                        )
+                        beats[i] = proposed_correction(beats[i], fix)
                     beats = unique_lines([b for i, b in enumerate(beats) if i not in remove])
                     budget = (
                         target if short else max(round(target * 0.90), min(narration_size(beats), target))
