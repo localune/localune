@@ -708,3 +708,37 @@ def test_short_sources_can_use_secondary_reporting_without_renumbering():
     new = next(row for row in sources if row["id"] == 23)
     assert "steel arches" in new["text"] and "url" not in new and len(new["text"]) <= 2600
     assert len(pages[-1]["text"]) > 4000
+
+
+def test_claim_audit_checks_replacement_and_keeps_full_decimal_evidence():
+    from app.episode_evidence import check_claims
+    from app.episode_research import anchors
+
+    text = "The reservoir level fell by 3.75 meters over the summer. The lake was last surveyed in June."
+    pages = [dict(id=1, title="Reservoir", text=text)]
+    assert "3.75 meters" in anchors("The reservoir fell", pages)[0]["excerpt"]
+    beats = [Beat(line="The reservoir fell without any rain.", shot="Long shot.", sources=[1])]
+    replacement = "The reservoir fell by three and three-quarter meters."
+    visits = []
+
+    async def ask(prompt, packet, limit):
+        row = packet["lines"][0]
+        if "excerpts" in row:
+            visits.append(row["voice"])
+            return {"checks": [{"index": 0, "support": [1]}]}
+        assert "3.75 meters" in row["evidence"][0]
+        if row["claim"] == replacement:
+            return {"checks": [dict(index=0, weakest="level", status="supported")]}
+        return {"checks": [dict(index=0, weakest="no rain", status="narrow", replacement=replacement)]}
+
+    revised, evidence = asyncio.run(check_claims(ask, beats, pages, [1], "Water"))
+    assert visits == [beats[0].line, replacement]
+    assert revised[0].line == replacement and evidence[0][0]["page"] == 1
+
+    async def incomplete(prompt, packet, limit):
+        if "claim" in packet["lines"][0]:
+            return {"checks": []}
+        return await ask(prompt, packet, limit)
+
+    with pytest.raises(ValueError, match="independent claim"):
+        asyncio.run(check_claims(incomplete, beats, pages, [1], "Water"))

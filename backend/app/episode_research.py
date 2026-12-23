@@ -206,7 +206,7 @@ def anchors(line, pages):
     fragments = []
     for page in pages:
         text = page["text"]
-        for m in re.finditer(r"[^.!?]+(?:[.!?]+|$)", text):
+        for m in re.finditer(r"(?s).+?(?:[.!?]+(?=\s|$)|\Z)", text):
             if len(m[0]) < 25:
                 continue
             start = m.start()

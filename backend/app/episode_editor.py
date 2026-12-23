@@ -14,7 +14,7 @@ from pydantic import Field, StrictInt
 from app import episode_research as research
 from app.creative_sessions import Fields
 from app.db import utcnow
-from app.episode_evidence import verify_script
+from app.episode_evidence import check_claims
 from app.episode_script import direct, radio_edit, segment, write_script
 from app.events import append_event
 from app.local_provider import CompletionLimitReached
@@ -273,7 +273,10 @@ class EpisodeEditor(StudioDirector):
                 "source_rule": "Distinguish the event under investigation from similar events in other sources. Keep background examples separate, identify them explicitly. Do not mix their methods, dates, participants or results.",
                 "pages": evidence,
                 "previous_end": "" if short else previous[-1500:],
-                "covered": [] if short else [p["title"] for p in parts],
+                "covered": [p["title"] for p in parts if p["vertical"] == short],
+                "other_shorts_to_avoid": [
+                    " ".join(b["line"] for b in p["beats"]) for p in parts if p["vertical"]
+                ],
                 "format": "vertical short" if short else f"chapter {index + 1} of {chapters}",
                 "target_spoken_words": target,
             }
@@ -345,7 +348,7 @@ class EpisodeEditor(StudioDirector):
                     beats = await edit_lines(ask, beats, pages, previous, budget)
                     line_check(beats, pages, previous, budget)
                     proposed = beats
-                    beats, passages = await verify_script(ask, beats, pages, pitch["core_sources"], headline)
+                    beats, passages = await check_claims(ask, beats, pages, pitch["core_sources"], headline)
                     changes = sum(a.line != b.line for a, b in zip(proposed, beats, strict=True))
                     line_check(beats, pages, previous, budget)
                     data["prior_shots"] = [beat["shot"][:125] for part in parts for beat in part["beats"]][
