@@ -11,6 +11,7 @@ from app.chat_providers import BUILTIN_KEY, snapshot_provider
 from app.creative_projects import Identity
 from app.db import utcnow
 from app.dependencies import depend_on
+from app.episode_direction import moving_indices, supports_motion
 from app.episode_editor import Episode, EpisodeEditor
 from app.episode_join import assemble
 from app.events import append_event
@@ -147,20 +148,13 @@ def plan_part(cfg, part, index):
     title = part["title"].strip() or cfg.channel
     shots = []
     beats = part["beats"]
+    presenter = cfg.portrait and not short
+    reserved = {0, len(beats) // 2, len(beats) - 1} if presenter else set()
+    moving = moving_indices(beats, short, reserved) if cfg.motion and len(beats) >= 4 else set()
     for i, beat in enumerate(beats):
         label = beat["label"]
-        presenter = cfg.portrait and not short
-        on_camera = presenter and i in {0, len(beats) - 1}
-        graphic = presenter and i == len(beats) // 2
-        kind = "graphics" if graphic or on_camera else "image"
-        if (
-            cfg.motion
-            and not short
-            and not presenter
-            and len(beats) >= 4
-            and i == 0
-            and len(beat["line"].split()) <= 18
-        ):
+        kind = "graphics" if i in reserved else "image"
+        if i in moving and kind != "graphics":
             kind = "video"
         # Measured speech sets final length. A low floor avoids silent holds on fast lines.
         frames = max(30, round(len(beat["line"].split()) * 8))
@@ -194,11 +188,11 @@ def plan_part(cfg, part, index):
 def commission(session, root, part, index, cast):
     cfg = Episode.model_validate(root.parameters["episode"])
     short = part["vertical"]
-    if cfg.motion and not short:
+    if cfg.motion:
         from app.video_models import profile_for
 
         profile = profile_for(session, None)
-        if not profile.get("available") or (profile.get("operation_recipe") or {}).get("image_required"):
+        if not supports_motion(profile, short):
             cfg = cfg.model_copy(update={"motion": False})
     plan = plan_part(cfg, part, index)
     identity = Identity(

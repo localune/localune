@@ -38,7 +38,7 @@ class Episode(Fields):
     portrait: UUID | None = None
     motion: bool = True
     art: str = Field(
-        default="Cinematic hand-built scale models, unlettered physical objects in cutaway sets, sculpted paper and brushed metal, charcoal shadows, warm ivory, one vermilion focal detail, dramatic raking light, atmospheric depth, subtle film grain",
+        default="Cinematic documentary photography, authentic locations, period-accurate equipment and materials. Rich charcoal shadows, warm ivory highlights, varied natural colors, atmospheric depth, subtle film grain.",
         min_length=5,
         max_length=400,
     )
@@ -302,6 +302,9 @@ class EpisodeEditor(StudioDirector):
                     beats, passages = await verify_script(ask, beats, pages, pitch["core_sources"], headline)
                     changes = sum(a.line != b.line for a, b in zip(proposed, beats, strict=True))
                     line_check(beats, pages, previous, budget)
+                    data["prior_shots"] = [beat["shot"][:125] for part in parts for beat in part["beats"]][
+                        -24:
+                    ]
                     shots = await direct(ask, beats, data, passages=passages)
                     break
                 except ValueError as exc:
@@ -314,6 +317,7 @@ class EpisodeEditor(StudioDirector):
                     "title": title,
                     "vertical": short,
                     "beats": shots,
+                    "visual_edit": 1,
                     "corrections": len(audit["fixes"]) + changes,
                 }
             )

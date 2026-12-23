@@ -517,3 +517,83 @@ def test_final_read_rejects_missing_or_invented_support(support):
     beats = [Beat(line="A device was built.", shot="Overhead view", sources=[1])]
     with pytest.raises(ValueError, match="source review|Unsupported"):
         asyncio.run(verify_script(review, beats, pages, [1], "Device"))
+
+
+@pytest.mark.parametrize("upgrade", [True, False])
+def test_directed_cuts_and_legacy_revision_publish_only_after_all_captions(movie, monkeypatch, upgrade):
+    import numpy as np
+    from app.episode_picture import enqueue
+    from app.runs import request_cancel
+
+    class Writer(FakeWriter):
+        def execute(self, session, run):
+            result = super().execute(session, run)
+            if not upgrade:
+                run.metadata_json = {
+                    **run.metadata_json,
+                    "parts": [{**p, "visual_edit": 1} for p in run.metadata_json["parts"]],
+                }
+            return result
+
+    seen = []
+
+    def join(sources, stream, check):
+        lengths = [length for _, length in sources]
+        assert len(lengths) == 2
+        stream.write(b"simulated")
+        return {"frames": sum(lengths)}
+
+    def picture(source, output, cues, check, *, short, **_):
+        assert source.read()
+        check()
+        assert len(cues) == (1 if short else 2)
+        assert all(bool(c.groups) == short for c in cues)
+        seen.append(short)
+        output.write_bytes(b"final")
+        return {
+            "frames": sum(c.frames for c in cues),
+            "caption_groups": sum(len(c.groups) for c in cues),
+            "visual_edit": 1,
+            "burned_captions": short,
+        }
+
+    monkeypatch.setattr("app.transcription.capabilities", lambda: {"available": False})
+    monkeypatch.setattr("app.episode_join.concatenate", join)
+    monkeypatch.setattr("app.episode_picture.concatenate", join)
+    monkeypatch.setattr("app.episode_picture.render", picture)
+    monkeypatch.setattr("app.episode_cut.envelope", lambda *_: np.ones(800) * 2000)
+    with TestClient(app) as api:
+        row = api.post(URL, json=body()).json()
+        for _ in range(120):
+            with session_factory()() as db:
+                if not tick(db, "test-edits", executors={**movie, "episode_editor": Writer()}):
+                    break
+        with session_factory()() as db:
+            episode = db.get(Run, row["id"])
+            assert episode.status == "succeeded", episode.error_message
+            if upgrade:
+                original = episode.metadata_json["outputs"]
+                first = enqueue(db, episode)
+                db.commit()
+                assert enqueue(db, episode).id == first.id
+                request_cancel(db, first)
+                db.commit()
+                assert episode.metadata_json["outputs"] == original
+                job = enqueue(db, episode)
+                db.commit()
+                assert job.id != first.id
+                tick(db, "series")
+        with session_factory()() as db:
+            episode = db.get(Run, row["id"])
+            if upgrade:
+                done = db.get(Run, job.id)
+                assert done.status == "succeeded", done.error_message
+                assert enqueue(db, episode).id == done.id
+                assert episode.metadata_json["before_picture"] == original
+            else:
+                with pytest.raises(ValueError, match="twice"):
+                    enqueue(db, episode)
+            assert seen == [False, True]
+            files = [db.get(Artifact, i) for i in episode.metadata_json["outputs"]]
+            assert [a.metadata_json["burned_captions"] for a in files[:-1]] == seen
+            assert len(files) == 3 and all(a.metadata_json["library_role"] == "final" for a in files)

@@ -406,9 +406,20 @@ Length follows the measured narration. Choose the local editor and either
 packaged synthetic voice. The same voice sample, visual direction and score
 brief guide every part. The score is generated separately for each chapter.
 Use **Use settings** to make another episode with the same profile.
-A compatible text-to-video model can animate short chapter openings.
-Other shots use newly generated illustrations and camera moves. With an
-authorized portrait, the speaker appears at chapter boundaries instead.
+The editor plans each shot against its spoken line and checks new directions
+against recent compositions. A compatible local text-to-video model can
+animate up to three events per chapter and two per short. Without motion
+generation, the edit still combines illustrations with chapter titles,
+animated comparisons, close-ups and transitions. With an authorized
+portrait, chapter boundaries are reserved for the speaker.
+
+New vertical exports have permanent English captions. The highlighted word
+follows an estimate based on speech energy, pauses and the length of each
+word in the script. Timing can drift within a line. Check on a phone with
+the sound muted. Use the clean chapter exports in Studio for a different
+caption style. The final picture pass verifies the encoded soundtrack and
+its timestamps and publishes the cuts together. Generated scenes are
+illustrations. This workflow does not download archival footage.
 
 Prepare local chat, image generation, Chatterbox English, instrumental music
 and Studio export. Transcription enables automated narration checks and

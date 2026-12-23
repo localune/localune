@@ -6,17 +6,17 @@ import av
 import pytest
 
 
-def chapter(length):
+def chapter(length, width=128, height=72):
     out = io.BytesIO()
     with av.open(out, "w", format="mp4") as video:
         v = video.add_stream("libx264", rate=30)
-        v.width = 128
-        v.height = 72
+        v.width = width
+        v.height = height
         v.pix_fmt = "yuv420p"
         a = video.add_stream("aac", rate=48000)
         a.layout = "stereo"
         for index in range(length):
-            frame = av.VideoFrame(128, 72, "yuv420p")
+            frame = av.VideoFrame(width, height, "yuv420p")
             for plane in frame.planes:
                 plane.update(bytes([100 + index % 10]) * plane.buffer_size)
             frame.pts = index

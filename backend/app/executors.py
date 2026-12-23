@@ -47,6 +47,7 @@ from app.email_delivery import EmailCheckExecutor, EmailSendExecutor
 from app.embeddings import MemoryEmbedExecutor
 from app.episode_audio import SoundRevision
 from app.episode_editor import EpisodeEditor
+from app.episode_picture import PictureRevision
 from app.events import append_event
 from app.film_sound import FilmSoundExecutor
 from app.fish_setup_job import FishSetupExecutor
@@ -439,6 +440,7 @@ EXECUTORS = {
     CompositionExecutor.name: CompositionExecutor(),
     StudioDirector.name: StudioDirector(),
     SoundRevision.name: SoundRevision(),
+    PictureRevision.name: PictureRevision(),
     EpisodeEditor.name: EpisodeEditor(),
     EpisodeProducer.name: EpisodeProducer(),
     StudioSubtitles.name: StudioSubtitles(),

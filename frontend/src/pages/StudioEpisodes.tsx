@@ -74,7 +74,7 @@ function progress(row: Episode) {
       "Checking the script · " + row.written + " of " + total + " written",
     revision: "Revising the script",
     producing: "Rendering · " + row.done + " of " + total + " cuts complete",
-    assembling: "Joining the chapters",
+    assembling: "Editing pictures and captions",
   };
   return descriptions[row.stage] ?? "Preparing the editor";
 }
@@ -131,7 +131,8 @@ export default function StudioEpisodes() {
             <p>
               Choose an editorial direction. Localune looks for a story in
               current feeds, reads public sources and writes an English
-              documentary with separate short scripts.
+              documentary with separate short scripts. Vertical cuts include
+              permanent captions with word highlights for silent playback.
             </p>
             {!draft && (
               <Button onClick={() => setDraft(initial)}>New episode</Button>
@@ -456,7 +457,7 @@ function EpisodeForm({
             <textarea
               maxLength={400}
               minLength={5}
-              placeholder="Cinematic miniatures in charcoal, ivory and vermilion"
+              placeholder="On location, natural color and subtle film grain"
               value={cfg.art}
               onChange={(e) => change({ ...cfg, art: e.target.value })}
             />
@@ -477,7 +478,8 @@ function EpisodeForm({
               checked={cfg.motion}
               onChange={(e) => change({ ...cfg, motion: e.target.checked })}
             />
-            Generate chapter openers when a compatible video model is available
+            Generate moving scenes in films and shorts with compatible video
+            models
           </label>
           <MediaInput
             kind="image"

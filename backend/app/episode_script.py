@@ -3,6 +3,7 @@
 from functools import lru_cache
 
 from app import episode_research as research
+from app.episode_direction import CAMERA, treatment
 
 WRITER = """Write a flowing English documentary essay meant to be spoken. Only the assigned focus. Imagine a curious friend who asks excellent questions. Start inside the most striking contradiction, then let one observation lead to a question, and that question to the next discovery. Use contractions, confident conversational rhythm, short punch lines and carefully explained physical detail. Address the listener occasionally. Strive for a real insight someone could retell at dinner.
 Every paragraph is an object containing keys text (string) and sources (array of integers). Every paragraph must answer a different question. Never say the same thing twice, even paraphrased. No poetic filler or rhetorical hype. No film direction or description of imagined footage. Slow down to explain how something actually works. A lack of detail in a report is NEVER evidence of what happened or why. Never fill gaps with invented explanations. Omit unknowns silently. Never mention sources or listeners in the narration. Do not construct artificial analogies or time comparisons. Keep the distinction between historical plans and actions, theory and measurement, a local result and a global claim. Include no invented anecdotes, quotes, intentions, statistics or dates. Spell numbers naturally for the ear. Source IDs must be relevant. Reach across publishers.
@@ -133,14 +134,28 @@ def segment(paragraphs, short):
 
 
 async def direct(ask, beats, data, *, passages=None):
-    instructions = """Design a sequence of distinct, cinematic wordless physical shots for the supplied locked narration. Each must communicate its own idea. Design a consistent world across frames. Provide a real object, material, time period, location, lighting, composition and camera angle each time. Alternate macro evidence, scale, wide views, overhead cutaways and physical demonstrations. Keep people anonymous. The opener is a real action with one subtle camera move. Avoid pages, symbols, diagrams with labels, screens, letters, logos and printed surfaces. Never instruct the camera to draw text. Use each index exactly once. Return {"shots":[{"index":0,"picture":"concrete English visual brief"}]}."""
+    directions = {}
     pictures = {}
+    seen = set()
+
+    def signature(brief):
+        return frozenset(word.strip(".,:;!?") for word in brief.casefold().split())
+
+    for previous in data.get("prior_shots", []):
+        seen.add(signature(previous))
     for _ in range(3):
         missing = [{"index": i, "line": b.line} for i, b in enumerate(beats) if i not in pictures]
         if not missing:
             break
         packet = await ask(
-            instructions, {"format": data["format"], "focus": data["focus"], "locked": missing}, 3500
+            CAMERA,
+            {
+                "format": data["format"],
+                "focus": data["focus"],
+                "avoid_compositions": [*data.get("prior_shots", []), *pictures.values()][-24:],
+                "locked": missing,
+            },
+            3500,
         )
         if not isinstance(packet.get("shots"), list):
             continue
@@ -148,20 +163,24 @@ async def direct(ask, beats, data, *, passages=None):
             if not isinstance(row, dict) or type(row.get("index")) is not int:
                 continue
             index, picture = row["index"], row.get("picture")
+            if not isinstance(picture, str) or not 8 <= len(picture.strip()) <= 650:
+                continue
+            words = signature(picture)
             if (
                 0 <= index < len(beats)
                 and index not in pictures
-                and isinstance(picture, str)
-                and 8 <= len(picture.strip()) <= 650
-                and picture not in pictures.values()
+                and not any(len(prior & words) >= 0.85 * len(prior | words) for prior in seen)
             ):
                 pictures[index] = picture.strip()
+                seen.add(words)
+                directions[index] = treatment(beats[index].line, row)
     if len(pictures) != len(beats):
         raise ValueError("Missing or repeated shot direction")
     return [
         dict(
             b.model_dump(),
             shot=pictures[i],
+            **directions[i],
             passages=passages[i]
             if passages is not None
             else research.anchors(b.line, [p for p in data["pages"] if p["id"] in b.sources])[:2],

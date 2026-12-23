@@ -171,6 +171,13 @@ def organize(session, run_ids, output):
 
 
 def assemble(session, run, editor, clips, run_ids, check):
+    # Legacy frozen productions retain their original lossless join.
+    if editor.metadata_json["parts"] and all(
+        p.get("visual_edit") == 1 for p in editor.metadata_json["parts"]
+    ):
+        from app.episode_picture import finish
+
+        return finish(session, run, run, editor, clips, run_ids, check)
     packet = editorial_packet(editor, clips)
     title = packet["title"]
     chapters = [clip for part, clip in zip(packet["parts"], clips, strict=True) if not part["vertical"]]
