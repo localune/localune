@@ -252,16 +252,21 @@ class EpisodeEditor(StudioDirector):
             # The writer must not narrate the entire film in every chapter.
             # Only the editor gets the complete outline for boundary checks.
             evidence = packet if short else research.focused_pages(packet, pitch["chapters"], index)
-            if not short:
+            try:
                 extra = await research.chapter_sources(ask, angle, evidence, pages)
-                if extra:
-                    pages = [*pages, *extra]
-                    expanded = [
-                        *packet,
-                        *[{k: p[k] for k in ("id", "publisher", "title", "text")} for p in extra],
-                    ]
-                    evidence = research.focused_pages(expanded, pitch["chapters"], index)
-                    await save("research", pages=pages)
+            except ValueError:
+                extra = []
+            if extra:
+                pages = [*pages, *extra]
+                await save("research", pages=pages)
+            if short:
+                evidence = research.short_sources(angle, pages)
+            elif extra:
+                expanded = [
+                    *packet,
+                    *[{k: p[k] for k in ("id", "publisher", "title", "text")} for p in extra],
+                ]
+                evidence = research.focused_pages(expanded, pitch["chapters"], index)
             data = {
                 "focus": angle,
                 "central_event_sources": pitch["core_sources"],
@@ -273,6 +278,18 @@ class EpisodeEditor(StudioDirector):
                 "target_spoken_words": target,
             }
             for attempt in range(4):
+                if short and attempt == 2:
+                    # Do not keep rewriting a premise that the evidence cannot sustain.
+                    evidence = research.short_sources(headline, pages)
+                    data.update(
+                        {
+                            "pages": evidence,
+                            "focus": "Choose a new self-contained puzzle from this central event that TWO publishers directly document. Discard the failed premise. Show one physical mechanism, then reveal a consequence. "
+                            + headline,
+                            "avoid_angles": [a for a in pitch["shorts"] if a != angle],
+                            "covered_shorts": [p["title"] for p in parts if p["vertical"]],
+                        }
+                    )
                 try:
                     title, paragraphs = await write_script(ask, data, target)
                     if not short:
@@ -422,7 +439,7 @@ async def edit_lines(ask, beats, pages, previous, target):
 async def review_outline(ask, pitch, pages):
     for _ in range(3):
         review = await ask(
-            """You are an independent fact checker. Check the title and description as strictly as factual claims. Respect chapter_count and short_count exactly. Each entry must be a non-empty STRING. Rewrite the outline, preserving the counts and narrative arc. Focus each chapter on ONE distinct question with a non-overlapping start and end. Give a clear stopping point for each chapter. Separate plans from completed events. Distinguish proposals from events, local results from global conclusions, a date of publication from the date of research, association from causation. Correct overstatements, write a gripping title of at most nine words built around the actual object of discovery or a central unanswered question, never a peripheral detail or the source of a false implication, without a colon or academic terminology, and do not spoil the answer early. Omit unknowns, speculation and gaps from the directions. Give the writer a unique physical object or mechanism to explore per chapter. Return {"title":"new title","description":"two accurate sentences","chapters":["corrected chapter brief with page IDs"],"shorts":["corrected short brief with page IDs"]}.""",
+            """You are an independent fact checker. Check the title and description as strictly as factual claims. Respect chapter_count and short_count exactly. Each entry must be a non-empty STRING. Rewrite the outline, preserving the counts and narrative arc. Focus each chapter on ONE distinct question with a non-overlapping start and end. Give a clear stopping point for each chapter. Separate plans from completed events. Distinguish proposals from events, local results from global conclusions, a date of publication from the date of research, association from causation. Correct overstatements, write a gripping title of at most nine words built around the actual object of discovery or a central unanswered question, never a peripheral detail or the source of a false implication, without a colon or academic terminology, and do not spoil the answer early. Omit unknowns, speculation and gaps from the directions. Give the writer a unique physical object or mechanism to explore per chapter. Each short also needs facts drawn from two distinct publishers. Discard single-source angles. Return {"title":"new title","description":"two accurate sentences","chapters":["corrected chapter brief with page IDs"],"shorts":["corrected short brief with page IDs"]}.""",
             {
                 "chapter_count": len(pitch["chapters"]),
                 "short_count": len(pitch["shorts"]),

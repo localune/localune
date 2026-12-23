@@ -348,3 +348,27 @@ async def chapter_sources(ask, angle, selected, pages):
         if len(results) == 3:
             break
     return results
+
+
+def short_sources(angle, pages):
+    """Include new chapter reporting without copying an entire long film into the prompt."""
+    ranked = []
+    for page in pages:
+        matches = anchors(angle, [page])
+        words = set(re.findall(r"[a-z]{4,}", angle.casefold()))
+        score = max(
+            (len(words.intersection(re.findall(r"[a-z]{4,}", m["excerpt"].casefold()))) for m in matches),
+            default=0,
+        )
+        row = {k: page[k] for k in ("id", "publisher", "title", "text")}
+        if len(row["text"]) > 2600:
+            row["text"] = row["text"][:1100] + "\n" + "\n".join(m["excerpt"] for m in matches)
+        ranked.append((score, row))
+    # Keep one page per publisher first. Document IDs must stay stable for the evidence check.
+    first, rest = {}, []
+    for _, row in sorted(ranked, key=lambda pair: pair[0], reverse=True):
+        if row["publisher"] in first:
+            rest.append(row)
+        else:
+            first[row["publisher"]] = row
+    return [*first.values(), *rest][:7]

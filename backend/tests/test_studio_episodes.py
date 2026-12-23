@@ -684,3 +684,27 @@ def test_editor_retries_cutoff_json_in_isolation_and_never_uses_partial_evidence
 
     with pytest.raises(ProviderError, match="model unavailable"):
         asyncio.run(editorial_json(unavailable, "choose", {}, 500))
+
+
+def test_short_sources_can_use_secondary_reporting_without_renumbering():
+    from app.episode_research import short_sources
+
+    pages = [
+        dict(id=i, publisher="desk", title="Story", text="Details of the railway bridge construction.")
+        for i in range(8)
+    ]
+    pages.append(
+        dict(
+            id=23,
+            publisher="archive",
+            title="Investigation",
+            text="Earlier evidence. " * 280 + "They reconstructed the railway bridge using steel arches.",
+            url="excluded",
+        )
+    )
+    sources = short_sources("How was the railway bridge reconstructed?", pages)
+    assert len(sources) == 7
+    assert {s["publisher"] for s in sources[:2]} == {"archive", "desk"}
+    new = next(row for row in sources if row["id"] == 23)
+    assert "steel arches" in new["text"] and "url" not in new and len(new["text"]) <= 2600
+    assert len(pages[-1]["text"]) > 4000
