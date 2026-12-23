@@ -657,3 +657,30 @@ def test_directed_cuts_and_legacy_revision_publish_only_after_all_captions(
             files = [db.get(Artifact, i) for i in episode.metadata_json["outputs"]]
             assert [a.metadata_json["burned_captions"] for a in files[:-1]] == seen
             assert len(files) == 3 and all(a.metadata_json["library_role"] == "final" for a in files)
+
+
+def test_editor_retries_cutoff_json_in_isolation_and_never_uses_partial_evidence():
+    from app.episode_editor import editorial_json
+    from app.local_provider import CompletionLimitReached
+    from app.providers import ProviderError
+
+    attempts = []
+
+    async def truncated(messages, budget):
+        attempts.append(budget)
+        assert len(messages) == 2 and "discarded" not in repr(messages)
+        if len(attempts) == 1:
+            raise CompletionLimitReached("discarded")
+        return '{"sources":[2,1]}' if budget < 6400 else '{"sources":['
+
+    assert asyncio.run(editorial_json(truncated, "choose", {}, 500)) == {"sources": [2, 1]}
+    assert attempts == [500, 1200]
+    with pytest.raises(ValueError, match="complete JSON"):
+        asyncio.run(editorial_json(truncated, "choose", {}, 6400))
+    assert attempts[2:] == [6400] * 3
+
+    async def unavailable(*_):
+        raise ProviderError("model unavailable")
+
+    with pytest.raises(ProviderError, match="model unavailable"):
+        asyncio.run(editorial_json(unavailable, "choose", {}, 500))
