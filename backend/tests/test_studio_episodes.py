@@ -550,9 +550,9 @@ def test_directed_cuts_and_legacy_revision_publish_only_after_all_captions(
         monkeypatch.setattr(
             "app.episode_review.opinion",
             lambda *a: (
-                Screen(visible="Glass dome", issue="clean", center_safe=True)
+                Screen(observation="Glass dome", classification="clean", framing="center")
                 if a[-1] is Screen
-                else Match(evidence="dome visible", verdict="direct")
+                else Match(observation="dome visible", classification="direct", framing="center")
             ),
         )
 

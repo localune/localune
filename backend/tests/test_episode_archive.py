@@ -180,7 +180,7 @@ def test_blind_inspection_and_independent_matching():
 
     def classify(content, prompt, schema):
         assert schema is Screen and "water wheel" not in prompt
-        return Screen(visible="A video of the wheel", issue=content, center_safe=False)
+        return Screen(observation="A video of the wheel", classification=content, framing="wide")
 
     row = {"title": "water wheel"}
     for obstruction in ("text", "screen", "people", "defect", "unsure"):
@@ -191,7 +191,11 @@ def test_blind_inspection_and_independent_matching():
             if schema is Screen:
                 return classify(content, prompt, schema)
             assert "water wheel" in prompt
-            return Match(evidence="physical detail", verdict=decision) if decision else None
+            return (
+                Match(observation="physical detail", classification=decision, framing="wide")
+                if decision
+                else None
+            )
 
         assert inspect("clean", row, "water wheel", review)["suitable"] == (
             judgment in ("direct", "illustration")
