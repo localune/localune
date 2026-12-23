@@ -135,8 +135,12 @@ class EpisodeEditor(StudioDirector):
             await self.write_episode(ask, save, cfg, run.parameters["recent"])
             if run.parameters["episode"].get("archive"):
                 from app.episode_archive import gather_stock
+                from app.vision import vision_candidates
 
-                await gather_stock(session, run, database, ask, save)
+                if await database(lambda: bool(vision_candidates(session)[0])):
+                    await gather_stock(session, run, database, ask, save)
+                else:
+                    await save("directed", archive=[], archive_skip="vision_unavailable")
             await database(lambda: transition(session, run, RunStatus.SUCCEEDED, event_type="run.completed"))
         except RunStopped:
             pass
@@ -398,7 +402,7 @@ async def edit_lines(ask, beats, pages, previous, target):
 async def review_outline(ask, pitch, pages):
     for _ in range(3):
         review = await ask(
-            """You are an independent fact checker. Respect chapter_count and short_count exactly. Each entry must be a non-empty STRING. Rewrite the outline, preserving the counts and narrative arc. Focus each chapter on ONE distinct question with a non-overlapping start and end. Give a clear stopping point for each chapter. Separate plans from completed events. Distinguish proposals from events, local results from global conclusions, a date of publication from the date of research, association from causation. Correct overstatements, write a gripping title of at most nine words built around a strange object or an unanswered question, without a colon or academic terminology, and do not spoil the answer early. Omit unknowns, speculation and gaps from the directions. Give the writer a unique physical object or mechanism to explore per chapter. Return {"title":"new title","description":"two accurate sentences","chapters":["corrected chapter brief with page IDs"],"shorts":["corrected short brief with page IDs"]}.""",
+            """You are an independent fact checker. Check the title and description as strictly as factual claims. Respect chapter_count and short_count exactly. Each entry must be a non-empty STRING. Rewrite the outline, preserving the counts and narrative arc. Focus each chapter on ONE distinct question with a non-overlapping start and end. Give a clear stopping point for each chapter. Separate plans from completed events. Distinguish proposals from events, local results from global conclusions, a date of publication from the date of research, association from causation. Correct overstatements, write a gripping title of at most nine words built around the actual object of discovery or a central unanswered question, never a peripheral detail or the source of a false implication, without a colon or academic terminology, and do not spoil the answer early. Omit unknowns, speculation and gaps from the directions. Give the writer a unique physical object or mechanism to explore per chapter. Return {"title":"new title","description":"two accurate sentences","chapters":["corrected chapter brief with page IDs"],"shorts":["corrected short brief with page IDs"]}.""",
             {
                 "chapter_count": len(pitch["chapters"]),
                 "short_count": len(pitch["shorts"]),

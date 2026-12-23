@@ -527,7 +527,7 @@ def test_directed_cuts_and_legacy_revision_publish_only_after_all_captions(
     from app.episode_archive import gather_stock
     from app.episode_catalog import Budget, Candidate
     from app.episode_picture import enqueue
-    from app.episode_review import Opinion
+    from app.episode_review import Match, Screen
     from app.runs import request_cancel
     from test_episode_archive import photo
 
@@ -549,7 +549,11 @@ def test_directed_cuts_and_legacy_revision_publish_only_after_all_captions(
         monkeypatch.setattr("app.vision.vision_candidates", lambda db: ([1], []))
         monkeypatch.setattr(
             "app.episode_review.opinion",
-            lambda *a: Opinion(visible="Glass dome", suitable=True, center_safe=True),
+            lambda *a: (
+                Screen(visible="Glass dome", issue="clean", center_safe=True)
+                if a[-1] is Screen
+                else Match(evidence="dome visible", verdict="direct")
+            ),
         )
 
     class Writer(FakeWriter):

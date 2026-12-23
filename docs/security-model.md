@@ -2401,6 +2401,7 @@ the total transfer to 480 MiB and 110 requests, with smaller per-file limits.
 Downloaded bytes are untrusted. The editor bounds geometry and decode work,
 re-encodes JPEGs or short muted H.264 excerpts and keeps only those local
 artifacts as Working files. Raw catalog responses do not enter the renderer.
-When available, a separate local vision Run can reject a take. The final
+Only a separate local vision Run can approve an insert after a blind frame
+inspection and a second check against the narration. The final
 picture pass verifies owner, source Run, media identity and timing. A search
 result or model verdict cannot authorize publication or establish rights.

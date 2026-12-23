@@ -423,8 +423,9 @@ illustrations. The **Find archive footage and photos** option searches NASA, Wik
 Commons and Openverse using terms in public evidence. These services and
 their media hosts can observe requests. Disable the option before submitting
 to skip archive traffic. Localune checks the selected clips for usable motion,
-avoids duplicate views and uses a local vision model when available to check
-the subject against the narration. When there is no suitable match it keeps
+avoids duplicate views and asks a local vision model to check the frame for
+obstructions before comparing its subject to the narration. Without a local
+visual check or a suitable match it keeps
 the generated shot. A photograph can appear as an animated inset. English
 captions remain visible over archive material in shorts.
 

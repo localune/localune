@@ -173,3 +173,52 @@ def test_measured_clock_resets_for_shorts_and_review_is_fenced():
     job.owner_id = 3
     with pytest.raises(ValueError, match="review"):
         approved(session, root, editor)
+
+
+def test_blind_inspection_and_independent_matching():
+    from app.episode_review import Match, Screen, inspect
+
+    def classify(content, prompt, schema):
+        assert schema is Screen and "water wheel" not in prompt
+        return Screen(visible="A video of the wheel", issue=content, center_safe=False)
+
+    row = {"title": "water wheel"}
+    for obstruction in ("text", "screen", "people", "defect", "unsure"):
+        assert not inspect(obstruction, row, "water wheel", classify)["suitable"]
+    for judgment in ("direct", "illustration", "conflict", "unrelated", "obstructed", "unsure", None):
+
+        def review(content, prompt, schema, decision=judgment):
+            if schema is Screen:
+                return classify(content, prompt, schema)
+            assert "water wheel" in prompt
+            return Match(evidence="physical detail", verdict=decision) if decision else None
+
+        assert inspect("clean", row, "water wheel", review)["suitable"] == (
+            judgment in ("direct", "illustration")
+        )
+
+
+def test_no_unchecked_archive_and_at_most_one_per_scene():
+    records = [dict(artifact_id=i, frames=90 if i == 2 else 0, part=0, scene=1) for i in range(3)]
+    editor = SimpleNamespace(metadata_json={"archive": records})
+    root = SimpleNamespace(id="root", owner_id=2, task_id=1, metadata_json={})
+    assert approved(None, root, editor) == []
+    root.metadata_json["archive_review"] = "job"
+    job = SimpleNamespace(
+        executor_type="studio_archive_review",
+        owner_id=2,
+        task_id=1,
+        parent_run_id="root",
+        status="succeeded",
+        metadata_json={
+            "verdicts": {
+                0: dict(suitable=False),
+                1: dict(suitable=True, verdict="direct"),
+                2: dict(suitable=True, verdict="illustration"),
+            }
+        },
+    )
+    session = SimpleNamespace(get=lambda *_: job)
+    assert [r["artifact_id"] for r in approved(session, root, editor)] == [1]
+    job.metadata_json["verdicts"][2]["verdict"] = "direct"
+    assert [r["artifact_id"] for r in approved(session, root, editor)] == [2]
