@@ -48,6 +48,7 @@ from app.embeddings import MemoryEmbedExecutor
 from app.episode_audio import SoundRevision
 from app.episode_editor import EpisodeEditor
 from app.episode_picture import PictureRevision
+from app.episode_review import ArchiveReview
 from app.events import append_event
 from app.film_sound import FilmSoundExecutor
 from app.fish_setup_job import FishSetupExecutor
@@ -441,6 +442,7 @@ EXECUTORS = {
     StudioDirector.name: StudioDirector(),
     SoundRevision.name: SoundRevision(),
     PictureRevision.name: PictureRevision(),
+    ArchiveReview.name: ArchiveReview(),
     EpisodeEditor.name: EpisodeEditor(),
     EpisodeProducer.name: EpisodeProducer(),
     StudioSubtitles.name: StudioSubtitles(),

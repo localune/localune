@@ -39,7 +39,10 @@ def start(session, body):
     key = "episode:" + str(body.client_request_id)
     prior = session.scalar(select(Run).where(Run.operation_key == key))
     if prior:
-        if prior.parameters.get("episode") != payload:
+        original = prior.parameters["episode"]
+        if "archive" not in original and "archive" not in body.model_fields_set:
+            payload.pop("archive")
+        if original != payload:
             raise HTTPException(409, "This episode receipt belongs to a different request")
         return prior
     provider = snapshot_provider(session, Conversation(provider=BUILTIN_KEY, model=body.model))
@@ -150,7 +153,8 @@ def plan_part(cfg, part, index):
     beats = part["beats"]
     presenter = cfg.portrait and not short
     reserved = {0, len(beats) // 2, len(beats) - 1} if presenter else set()
-    moving = moving_indices(beats, short, reserved) if cfg.motion and len(beats) >= 4 else set()
+    occupied = set(part.get("archive_scenes", []))
+    moving = moving_indices(beats, short, reserved | occupied) if cfg.motion and len(beats) >= 4 else set()
     for i, beat in enumerate(beats):
         label = beat["label"]
         kind = "graphics" if i in reserved else "image"
@@ -194,7 +198,11 @@ def commission(session, root, part, index, cast):
         profile = profile_for(session, None)
         if not supports_motion(profile, short):
             cfg = cfg.model_copy(update={"motion": False})
-    plan = plan_part(cfg, part, index)
+    from app.episode_review import approved
+
+    stock = approved(session, root, writer(session, root))
+    occupied = [r["scene"] for r in stock if r["part"] == index and r["frames"]]
+    plan = plan_part(cfg, {**part, "archive_scenes": occupied}, index)
     identity = Identity(
         colors=["#ff583e", "#16171b", "#ffefcf"],
         typography="editorial",
@@ -298,6 +306,13 @@ class EpisodeProducer:
             author = writer(session, run)
             if author.status != "succeeded":
                 raise ValueError(author.error_message or "Editorial pass stopped")
+            from app.episode_review import schedule
+
+            review = schedule(session, run, author)
+            if review:
+                wait_for(session, run, [review])
+                session.commit()
+                return "done"
             meta = author.metadata_json
             parts = meta["parts"]
             productions = list(children(session, run))
@@ -350,6 +365,9 @@ def summary(session, run):
     phase = editor.metadata_json.get("stage", editor.status)
     if editor.status == "succeeded":
         phase = "assembling" if len(meta["clips"]) == len(editor.metadata_json["parts"]) else "producing"
+    review = session.get(Run, meta["archive_review"]) if meta.get("archive_review") else None
+    if review and review.status not in TERMINAL:
+        phase = "inspecting"
     lead = editor.metadata_json.get("lead") or {}
     signal = next((x for x in editor.metadata_json.get("signals", []) if x["id"] == lead.get("signal")), None)
     pieces = []
@@ -365,7 +383,10 @@ def summary(session, run):
     return {
         "id": run.id,
         "task_id": run.task_id,
-        "settings": run.parameters["episode"],
+        "settings": {"archive": False, **run.parameters["episode"]},
+        "archive_found": len(editor.metadata_json.get("archive", [])),
+        "archive_used": meta.get("archive_used"),
+        "archive_checked": len(review.metadata_json.get("verdicts", {})) if review else 0,
         "schedule": run.task.metadata_json.get("episode_schedule", {}),
         "title": meta.get("title") or (editor.metadata_json.get("pitch") or {}).get("title"),
         "status": run.status,

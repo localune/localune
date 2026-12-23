@@ -23,6 +23,7 @@ const initial = {
   voice: "male",
   model: "",
   motion: true,
+  archive: true,
   portrait: null as string | null,
   art: "",
   music: "",
@@ -36,6 +37,9 @@ type Episode = {
   title: string | null;
   error: string;
   stage: string;
+  archive_found?: number;
+  archive_checked?: number;
+  archive_used?: number;
   signal?: {
     title: string;
     feed: string;
@@ -73,6 +77,10 @@ function progress(row: Episode) {
     written:
       "Checking the script · " + row.written + " of " + total + " written",
     revision: "Revising the script",
+    archive:
+      "Finding archive footage · " + (row.archive_found ?? 0) + " selected",
+    inspecting: "Checking footage against narration on this computer",
+    directed: "Preparing the edit",
     producing: "Rendering · " + row.done + " of " + total + " cuts complete",
     assembling: "Editing pictures and captions",
   };
@@ -158,6 +166,13 @@ export default function StudioEpisodes() {
                 </small>
                 <h3>{row.title || "Finding a story"}</h3>
                 <span role="status">{progress(row)}</span>
+                {row.settings.archive && row.archive_used != null && (
+                  <p>
+                    {row.archive_used} archive inserts ·{" "}
+                    {row.archive_checked ?? 0} visually checked. Review the
+                    credits in the source notes before sharing.
+                  </p>
+                )}
                 {row.error && <p role="alert">{row.error}</p>}
               </div>
               <div className="episode-actions">
@@ -481,6 +496,19 @@ function EpisodeForm({
             Generate moving scenes in films and shorts with compatible video
             models
           </label>
+          <label className="episode-check">
+            <input
+              type="checkbox"
+              checked={cfg.archive}
+              onChange={(e) => change({ ...cfg, archive: e.target.checked })}
+            />
+            Find archive footage and photos using public source terms
+          </label>
+          <small>
+            NASA, Wikimedia Commons and Openverse receive search terms. Localune
+            checks the selected frames with a local vision model when available.
+            Review usage rights before publishing.
+          </small>
           <MediaInput
             kind="image"
             label="Presenter portrait"

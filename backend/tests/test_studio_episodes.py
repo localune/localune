@@ -519,11 +519,38 @@ def test_final_read_rejects_missing_or_invented_support(support):
         asyncio.run(verify_script(review, beats, pages, [1], "Device"))
 
 
-@pytest.mark.parametrize("upgrade", [True, False])
-def test_directed_cuts_and_legacy_revision_publish_only_after_all_captions(movie, monkeypatch, upgrade):
+@pytest.mark.parametrize("upgrade,stock", [(True, False), (False, False), (False, True)])
+def test_directed_cuts_and_legacy_revision_publish_only_after_all_captions(
+    movie, monkeypatch, upgrade, stock
+):
     import numpy as np
+    from app.episode_archive import gather_stock
+    from app.episode_catalog import Budget, Candidate
     from app.episode_picture import enqueue
+    from app.episode_review import Opinion
     from app.runs import request_cancel
+    from test_episode_archive import photo
+
+    if stock:
+
+        async def lookup(budget, k, q):
+            return [Candidate("Example", "dome", "", "original", "", "CC0", False, ("one",))]
+
+        async def get(self, url):
+            return photo()
+
+        def bind(db, job):
+            job.parameters = {**job.parameters, "location": "local"}
+            return job
+
+        monkeypatch.setattr("app.episode_archive.lookup", lookup)
+        monkeypatch.setattr(Budget, "get", get)
+        monkeypatch.setattr("app.studio_reference.bind_vision", bind)
+        monkeypatch.setattr("app.vision.vision_candidates", lambda db: ([1], []))
+        monkeypatch.setattr(
+            "app.episode_review.opinion",
+            lambda *a: Opinion(visible="Glass dome", suitable=True, center_safe=True),
+        )
 
     class Writer(FakeWriter):
         def execute(self, session, run):
@@ -533,6 +560,30 @@ def test_directed_cuts_and_legacy_revision_publish_only_after_all_captions(movie
                     **run.metadata_json,
                     "parts": [{**p, "visual_edit": 1} for p in run.metadata_json["parts"]],
                 }
+            if stock:
+                run.metadata_json = {
+                    **run.metadata_json,
+                    "pages": [
+                        dict(
+                            text="The dome", id=1, url="https://example.test", title="Dome", publisher="Test"
+                        )
+                    ],
+                }
+                session.commit()
+
+                async def ask(prompt, packet, limit):
+                    return dict(subjects=["dome"], edits=[dict(scene=0, phrase="dome", choices=[0])])
+
+                async def save(stage, **values):
+                    run.metadata_json = {**run.metadata_json, **values}
+                    session.commit()
+
+                async def database(fn):
+                    value = fn()
+                    session.commit()
+                    return value
+
+                asyncio.run(gather_stock(session, run, database, ask, save))
             return result
 
     seen = []
@@ -548,6 +599,8 @@ def test_directed_cuts_and_legacy_revision_publish_only_after_all_captions(movie
         check()
         assert len(cues) == (1 if short else 2)
         assert all(bool(c.groups) == short for c in cues)
+        if stock and not short:
+            assert len(_["inserts"]) == 1 and _["inserts"][0]["inspection"]["suitable"]
         seen.append(short)
         output.write_bytes(b"final")
         return {
@@ -593,6 +646,9 @@ def test_directed_cuts_and_legacy_revision_publish_only_after_all_captions(movie
             else:
                 with pytest.raises(ValueError, match="twice"):
                     enqueue(db, episode)
+            if stock:
+                assert episode.metadata_json["archive_used"] == 1
+                assert db.get(Run, episode.metadata_json["archive_review"]).status == "succeeded"
             assert seen == [False, True]
             files = [db.get(Artifact, i) for i in episode.metadata_json["outputs"]]
             assert [a.metadata_json["burned_captions"] for a in files[:-1]] == seen

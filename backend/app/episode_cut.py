@@ -12,7 +12,7 @@ from PIL import Image
 
 from app.artifacts import open_artifact_file
 from app.episode_captions import caption_groups, envelope, speech_ticks
-from app.episode_graphics import paint
+from app.episode_graphics import ACCENT, ease, paint, slate
 from app.paths import safe_join
 from app.studio_pcm import PAD_FRAMES
 from app.studio_production import all_runs
@@ -114,8 +114,40 @@ def verified_media(root, ref):
         yield handle
 
 
+def framed(image, size, n, length):
+    """Preserve edge content in a portrait cut, including on the shortest screens."""
+    from PIL import ImageDraw, ImageOps
+
+    w, h = size
+    short = h > w
+    board = slate(w, h).copy()
+    fraction = n / max(1, length - 1)
+    scale = 0.93 + 0.055 * ease(fraction)
+    photo = ImageOps.contain(
+        image, (round(w * scale), round(h * (0.50 if short else 0.85) * scale)), Image.Resampling.BICUBIC
+    )
+    x = (w - photo.width) // 2
+    y = round(h * (0.36 if short else 0.5)) - photo.height // 2 + round(20 * (1 - ease(n / 8)))
+    board.paste(photo, (x, y))
+    draw = ImageDraw.Draw(board)
+    draw.line(
+        (x, y + photo.height + 6, x + round(photo.width * fraction), y + photo.height + 6),
+        fill=ACCENT,
+        width=5,
+    )
+    return board
+
+
 def footage(root, insert, size, check):
     """Muted, frame-accurate inserts from vetted local 30 fps H.264 media."""
+    if insert["source"].get("kind") == "image":
+        with verified_media(root, insert["source"]) as handle, Image.open(handle, formats=["JPEG"]) as image:
+            if max(image.size) > 2100:
+                raise ValueError("Unexpected archive photograph")
+            for n in range(insert["frames"]):
+                check()
+                yield framed(image, size, n, insert["frames"])
+        return
     with (
         verified_media(root, insert["source"]) as handle,
         av.open(handle, "r", format="mov", options=FORMAT) as src,
@@ -144,6 +176,9 @@ def footage(root, insert, size, check):
             offset += 1
             im = frame.to_image()
             w, h = size
+            if im.width > im.height and h > w and insert.get("inspection", {}).get("center_safe") is False:
+                yield framed(im, size, number - insert["offset"], insert["frames"])
+                continue
             if im.size != size:
                 scale = max(w / im.width, h / im.height)
                 dx, dy = (im.width - w / scale) * insert.get("center", 0.5), (im.height - h / scale) / 2

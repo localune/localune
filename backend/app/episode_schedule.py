@@ -127,7 +127,11 @@ def advance(session, identity, now):
         try:
             with session.begin_nested():
                 options = Episode.model_validate(
-                    {**root.parameters["episode"], "client_request_id": uuid5(UUID(root.id), due.isoformat())}
+                    {
+                        "archive": False,
+                        **root.parameters["episode"],
+                        "client_request_id": uuid5(UUID(root.id), due.isoformat()),
+                    }
                 )
                 created = start(session, options)
                 created.triggered_by = "schedule"

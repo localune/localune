@@ -193,6 +193,16 @@ def finish(session, run, episode, editor, clips, run_ids, check):
                 run.parameters.get("directions", {}) if upgrading else {},
                 check,
             )
+            if not upgrading:
+                from app.episode_review import approved, place, verified_record
+
+                stock = approved(session, episode, editor)
+                bindings = {r["artifact_id"]: verified_record(session, editor, r) for r in stock}
+                extra = [{**entry, "source": bindings[entry["artifact_id"]]} for entry in place(cuts, stock)]
+                packet["archive_reviewed"] = bool(episode.metadata_json.get("archive_review"))
+                packet["review"] = (
+                    "Generated illustrations, synthetic speech and music. Check the original sources, rights, credits and context of each insert before publishing."
+                )
             session.commit()
             results = []
             for i, (cues, refs) in enumerate(zip(cuts, sources, strict=True)):
@@ -228,7 +238,9 @@ def finish(session, run, episode, editor, clips, run_ids, check):
             ):
                 raise ValueError("Original cut changed during editing")
             for ref in [r for group in sources for r in group] + [s["source"] for s in extra]:
-                current = snapshot(session, ref["artifact_id"], run.owner_id)
+                current = source_snapshot(session, ref["artifact_id"], complete=True)
+                if session.get(Artifact, ref["artifact_id"]).owner_id != run.owner_id:
+                    raise ValueError("A take changed ownership")
                 if any(ref[k] != val for k, val in current.items()):
                     raise ValueError("A take changed during editing")
             outputs = []
@@ -278,7 +290,7 @@ def finish(session, run, episode, editor, clips, run_ids, check):
                 episode.metadata_json = {**episode.metadata_json, "before_picture": prior, "outputs": outputs}
             else:
                 organize(session, run_ids, session.get(Artifact, outputs[0]))
-            run.metadata_json = {**run.metadata_json, "outputs": outputs}
+            run.metadata_json = {**run.metadata_json, "outputs": outputs, "archive_used": len(extra)}
             transition(session, run, RunStatus.SUCCEEDED, event_type="run.completed")
             session.commit()
             committed = True

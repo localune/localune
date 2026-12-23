@@ -37,6 +37,7 @@ class Episode(Fields):
     voice: Literal["male", "female"] = "male"
     portrait: UUID | None = None
     motion: bool = True
+    archive: bool = True
     art: str = Field(
         default="Cinematic documentary photography, authentic locations, period-accurate equipment and materials. Rich charcoal shadows, warm ivory highlights, varied natural colors, atmospheric depth, subtle film grain.",
         min_length=5,
@@ -132,6 +133,10 @@ class EpisodeEditor(StudioDirector):
             await database(start)
             cfg = Episode.model_validate(run.parameters["episode"])
             await self.write_episode(ask, save, cfg, run.parameters["recent"])
+            if run.parameters["episode"].get("archive"):
+                from app.episode_archive import gather_stock
+
+                await gather_stock(session, run, database, ask, save)
             await database(lambda: transition(session, run, RunStatus.SUCCEEDED, event_type="run.completed"))
         except RunStopped:
             pass

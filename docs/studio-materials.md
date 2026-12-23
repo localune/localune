@@ -419,7 +419,19 @@ word in the script. Timing can drift within a line. Check on a phone with
 the sound muted. Use the clean chapter exports in Studio for a different
 caption style. The final picture pass verifies the encoded soundtrack and
 its timestamps and publishes the cuts together. Generated scenes are
-illustrations. This workflow does not download archival footage.
+illustrations. The **Find archive footage and photos** option searches NASA, Wikimedia
+Commons and Openverse using terms in public evidence. These services and
+their media hosts can observe requests. Disable the option before submitting
+to skip archive traffic. Localune checks the selected clips for usable motion,
+avoids duplicate views and uses a local vision model when available to check
+the subject against the narration. When there is no suitable match it keeps
+the generated shot. A photograph can appear as an animated inset. English
+captions remain visible over archive material in shorts.
+
+The source notes include the insert times, original pages, credit information
+and catalog rights labels. These are leads for editorial review. Check
+attribution, reuse rights, people, brands and factual context before release.
+A search hit and a matching picture cannot authenticate an event.
 
 Prepare local chat, image generation, Chatterbox English, instrumental music
 and Studio export. Transcription enables automated narration checks and
