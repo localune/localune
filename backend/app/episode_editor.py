@@ -349,6 +349,13 @@ class EpisodeEditor(StudioDirector):
                     line_check(beats, pages, previous, budget)
                     proposed = beats
                     beats, passages = await check_claims(ask, beats, pages, pitch["core_sources"], headline)
+                    if echoed_openings(beats):
+                        beats = await edit_lines(ask, beats, pages, previous, budget)
+                        beats, passages = await check_claims(
+                            ask, beats, pages, pitch["core_sources"], headline
+                        )
+                        if echoed_openings(beats):
+                            raise ValueError("An adjacent line repeats the preceding clause")
                     confirmed = {b.line for b in beats}
                     changes = sum(b.line not in confirmed for b in proposed)
                     if len(beats) < len(proposed) and not short:
@@ -391,6 +398,19 @@ def narration_size(beats):
     return sum(len(beat.line.split()) for beat in beats)
 
 
+def echoed_openings(beats):
+    """Catch the narrator restarting a clause at the next camera cut."""
+    tokens = [re.findall(r"\w+", b.line.casefold()) for b in beats]
+    return {
+        i
+        for i in range(1, len(tokens))
+        if any(
+            tokens[i - 1][-size:] == tokens[i][:size]
+            for size in range(5, 1 + min(len(tokens[i - 1]), len(tokens[i])))
+        )
+    }
+
+
 def repeated_lines(beats, pages, previous):
     banned = research.windows(previous)
     for page in pages:
@@ -408,7 +428,8 @@ async def edit_lines(ask, beats, pages, previous, target):
     """Repair a local flaw without throwing away the chapter or changing the shot order."""
     for _ in range(3):
         count = narration_size(beats)
-        repeated = repeated_lines(beats, pages, previous)
+        echoes = echoed_openings(beats)
+        repeated = repeated_lines(beats, pages, previous) | echoes
         selected = repeated | {i for i, b in enumerate(beats) if len(b.line.split()) > 40}
         if not target * 0.82 <= count <= target * 1.16:
             selected.update(range(1, len(beats)))
@@ -417,11 +438,16 @@ async def edit_lines(ask, beats, pages, previous, target):
         unchanged = sum(len(b.line.split()) for i, b in enumerate(beats) if i not in selected)
         words = max(7, min(33, round((target - unchanged) / len(selected))))
         edits = await ask(
-            """Edit only the listed English voice lines. Keep their meaning and each line's factual limits, its matching visual, its place in the story and its sources. Write fresh language. Restructure any copied phrase rather than changing single words. Keep names and numbers accurate, spelled out for speech. Aim for the supplied word budget PER LINE. Expand by unpacking the core idea in plain speech, not by adding facts. Return {"changes":[{"index":1,"line":"complete new spoken words"}]}.""",
+            """Edit only the listed English voice lines. Keep their meaning and each line's factual limits, its matching visual, its place in the story and its sources. Write fresh language. Restructure copied phrases. When previous_line is provided, start where it ended and omit the repeated clause. Do not lose the new information. Keep names and numbers accurate, spelled out for speech. Aim for the supplied word budget PER LINE. Expand by unpacking the core idea in plain speech, not by adding facts. Return {"changes":[{"index":1,"line":"complete new spoken words"}]}.""",
             {
                 "word_budget_per_line": words,
                 "lines": [
-                    {"index": i, "line": beats[i].line, "rewrite_overlap": i in repeated}
+                    {
+                        "index": i,
+                        "line": beats[i].line,
+                        "rewrite_overlap": i in repeated,
+                        **({"previous_line": beats[i - 1].line} if i in echoes else {}),
+                    }
                     for i in sorted(selected)
                 ],
             },

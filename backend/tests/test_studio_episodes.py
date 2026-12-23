@@ -806,3 +806,24 @@ def test_unresolved_claim_is_cut_as_a_whole_sentence_with_its_evidence():
     revised, proof = asyncio.run(check_claims(ask, beats, pages, [1], "Harbor"))
     assert [b.line for b in revised] == [beats[0].line, beats[3].line]
     assert len(proof) == 2
+
+
+def test_speech_restart_repair_preserves_the_neighboring_line():
+    from app.episode_editor import echoed_openings, edit_lines
+
+    lines = [
+        Beat(line=text, shot="Overhead view", sources=[1, 2])
+        for text in (
+            "By winter, the station had lost power.",
+            "The station had lost power, and the radio went silent.",
+        )
+    ]
+
+    async def editor(prompt, data, limit):
+        assert [x["index"] for x in data["lines"]] == [1]
+        assert data["lines"][0]["previous_line"] == lines[0].line
+        return dict(changes=[dict(index=1, line="Soon the radio inside the station went silent too.")])
+
+    assert echoed_openings(lines) == {1}
+    revised = asyncio.run(edit_lines(editor, lines, [], "", 17))
+    assert revised[0].line.startswith("By winter") and not echoed_openings(revised)
