@@ -408,7 +408,9 @@ brief guide every part. The score is generated separately for each chapter.
 Use **Use settings** to make another episode with the same profile.
 The editor plans each shot against its spoken line and checks new directions
 against recent compositions. A compatible local text-to-video model can
-animate up to three events per chapter and two per short. Without motion
+animate up to three events per chapter and two per short. When archive search
+is on but yields no usable moving footage, Studio fills gaps up to five
+events per chapter and three per short. Without motion
 generation, the edit still combines illustrations with chapter titles,
 animated comparisons, close-ups and transitions. With an authorized
 portrait, chapter boundaries are reserved for the speaker.

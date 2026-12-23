@@ -1,6 +1,7 @@
 """Local visual check for archive candidates, strictly before chapter commissioning."""
 
 import json
+import re
 from datetime import datetime
 from typing import Literal
 
@@ -43,7 +44,25 @@ class Match(Fields):
     framing: Literal["center", "wide"]
 
 
-def inspect(content, record, line, evaluate):
+def visible_anchor(observation, line, shot, title):
+    """For a generic cutaway, require observable subject evidence independent of the catalog rank."""
+
+    def terms(text):
+        return {
+            word.removesuffix("s") if len(word) > 4 and not word.endswith("ss") else word
+            for word in re.findall("[a-z]{3,}", text.casefold())
+        }
+
+    # Camera language and function words cannot identify the subject.
+    generic = terms(
+        "the and that this what when who how from with through for was were into over between under shows showing image view photo photograph video picture frames shot close wide background foreground aerial visible left right center dark light bright multiple large small near angle clear some scene features looking seen above below during while only there their other first then also before after across around one two three several different same many white black blue yellow green red"
+    )
+    seen = terms(observation) - generic
+    return sorted(seen & (terms(line) | (terms(shot) & terms(title))))
+
+
+def inspect(content, record, line, evaluate, shot=""):
+
     # The first pass is blind to the intended scene so it cannot rationalize a bad match.
     screen = evaluate(content, SCREEN, Screen)
     result = {"suitable": False, "issue": "unverified"}
@@ -58,12 +77,17 @@ def inspect(content, record, line, evaluate):
             "cut_phrase": record.get("phrase"),
             "catalog_title": record["title"],
             "observed": screen.visible,
+            "intended_picture": shot[:250],
         }
     )
     match = evaluate(content, MATCH + context + ANSWER, Match)
     if match:
         result.update(match.model_dump(exclude={"framing"}))
-        result["suitable"] = match.verdict in ("direct", "illustration")
+        anchors = visible_anchor(screen.visible, line, shot, record["title"])
+        result.update(
+            anchors=anchors,
+            suitable=match.verdict == "direct" or (match.verdict == "illustration" and bool(anchors)),
+        )
     return result
 
 
@@ -214,8 +238,10 @@ class ArchiveReview:
             for row in editor.metadata_json["archive"]:
                 check(force=True)
                 ref = verified_record(session, editor, row)
-                line = editor.metadata_json["parts"][row["part"]]["beats"][row["scene"]]["line"]
-                verdicts[row["artifact_id"]] = inspect(preview(ref, row["frames"]), row, line, evaluate)
+                beat = editor.metadata_json["parts"][row["part"]]["beats"][row["scene"]]
+                verdicts[row["artifact_id"]] = inspect(
+                    preview(ref, row["frames"]), row, beat["line"], evaluate, beat["shot"]
+                )
 
             def publish():
                 run.metadata_json = {**run.metadata_json, "verdicts": verdicts}

@@ -156,7 +156,11 @@ def plan_part(cfg, part, index):
     presenter = cfg.portrait and not short
     reserved = {0, len(beats) // 2, len(beats) - 1} if presenter else set()
     occupied = set(part.get("archive_scenes", []))
-    moving = moving_indices(beats, short, reserved | occupied) if cfg.motion and len(beats) >= 4 else set()
+    moving = (
+        moving_indices(beats, short, reserved | occupied, fill_gaps=part.get("fill_motion_gaps", False))
+        if cfg.motion and len(beats) >= 4
+        else set()
+    )
     for i, beat in enumerate(beats):
         label = beat["label"]
         kind = "graphics" if i in reserved else "image"
@@ -204,7 +208,15 @@ def commission(session, root, part, index, cast):
 
     stock = approved(session, root, writer(session, root))
     occupied = [r["scene"] for r in stock if r["part"] == index and r["frames"]]
-    plan = plan_part(cfg, {**part, "archive_scenes": occupied}, index)
+    plan = plan_part(
+        cfg,
+        {
+            **part,
+            "archive_scenes": occupied,
+            "fill_motion_gaps": root.parameters["episode"].get("archive", False) and not occupied,
+        },
+        index,
+    )
     identity = Identity(
         colors=["#ff583e", "#16171b", "#ffefcf"],
         typography="editorial",

@@ -240,3 +240,29 @@ def test_thumbnail_selects_negative_space_and_keeps_complete_headline():
     text = "A journey through the fog"
     rows, size = headline_rows(text)
     assert 1 <= len(rows) <= 3 and size > 100 and " ".join(rows) == text.upper()
+
+
+def test_unrelated_visual_observations_cannot_support_a_generic_insert():
+    from app.episode_review import visible_anchor
+
+    assert not visible_anchor(
+        "Three frames showing blurry yellow stems over a dark background",
+        "A yellow light flashed over the station.",
+        "A close shot of the light.",
+        "The station",
+    )
+    assert visible_anchor(
+        "Aerial view of glaciers", "The glacier moved quickly.", "Wide shot", "An aerial shot"
+    ) == ["glacier"]
+    assert visible_anchor(
+        "Two steam trains", "It took five days.", "A train crossing a bridge", "Historical train"
+    ) == ["train"]
+
+
+def test_generated_motion_fills_gaps_without_covering_the_presenter():
+    from app.episode_direction import moving_indices
+
+    beats = [dict(line="An object in motion.", treatment="action") for _ in range(18)]
+    picks = moving_indices(beats, False, {0, 8, 17}, fill_gaps=True)
+    assert len(picks) == 5 and not picks.intersection({0, 8, 17})
+    assert len(moving_indices(beats[:8], True, fill_gaps=True)) == 3

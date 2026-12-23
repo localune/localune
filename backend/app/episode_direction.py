@@ -39,7 +39,7 @@ def treatment(line, row):
     return {"treatment": mode, "phrases": selected}
 
 
-def moving_indices(beats, short, reserved=()):
+def moving_indices(beats, short, reserved=(), *, fill_gaps=False):
     """Spread scarce motion budget across events, preferring short executable actions."""
     limit = min(3, max(1, (len(beats) + 5) // 7)) if not short else min(2, 1 + int(len(beats) >= 7))
     chosen = set()
@@ -64,6 +64,18 @@ def moving_indices(beats, short, reserved=()):
                 )
 
             chosen.add(max(eligible, key=priority))
+    if fill_gaps:
+        # Keep the strongest directed actions, then fill the largest motion gaps.
+        limit = min(3 if short else 5, (len(beats) + 2) // (3 if short else 4))
+        while len(chosen) < limit:
+            gaps = [
+                (min((abs(i - j) for j in chosen), default=len(beats)), beat.get("treatment") == "action", -i)
+                for i, beat in enumerate(beats)
+                if i not in reserved and len(beat["line"].split()) <= (17 if short else 22)
+            ]
+            if not gaps or max(gaps)[0] < 2:
+                break
+            chosen.add(-max(gaps)[2])
     return chosen
 
 
