@@ -742,3 +742,43 @@ def test_claim_audit_checks_replacement_and_keeps_full_decimal_evidence():
 
     with pytest.raises(ValueError, match="independent claim"):
         asyncio.run(check_claims(incomplete, beats, pages, [1], "Water"))
+
+
+def test_unresolved_claim_is_cut_as_a_whole_sentence_with_its_evidence():
+    from app.episode_evidence import check_claims
+
+    pages = [
+        dict(
+            id=1,
+            title="Evidence",
+            text="A fishing boat entered the harbor. The fishing boat came to rest at the cargo dock.",
+        )
+    ]
+    beats = [
+        Beat(line=s, shot="Overhead view", sources=[1])
+        for s in [
+            "The fishing boat entered the harbor.",
+            "The boat was carrying",
+            "some stolen cargo.",
+            "The boat came to rest.",
+        ]
+    ]
+
+    async def ask(prompt, packet, limit):
+        if "excerpts" in packet["lines"][0]:
+            return {"checks": [dict(index=r["index"], support=[1]) for r in packet["lines"]]}
+        return {
+            "checks": [
+                dict(
+                    index=r["index"],
+                    weakest="cargo",
+                    status="narrow" if r["index"] == 2 else "supported",
+                    replacement="some stolen cargo.",
+                )
+                for r in packet["lines"]
+            ]
+        }
+
+    revised, proof = asyncio.run(check_claims(ask, beats, pages, [1], "Harbor"))
+    assert [b.line for b in revised] == [beats[0].line, beats[3].line]
+    assert len(proof) == 2

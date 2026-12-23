@@ -349,7 +349,10 @@ class EpisodeEditor(StudioDirector):
                     line_check(beats, pages, previous, budget)
                     proposed = beats
                     beats, passages = await check_claims(ask, beats, pages, pitch["core_sources"], headline)
-                    changes = sum(a.line != b.line for a, b in zip(proposed, beats, strict=True))
+                    confirmed = {b.line for b in beats}
+                    changes = sum(b.line not in confirmed for b in proposed)
+                    if len(beats) < len(proposed) and not short:
+                        budget = max(round(target * 0.90), min(narration_size(beats), target))
                     line_check(beats, pages, previous, budget)
                     data["prior_shots"] = [beat["shot"][:125] for part in parts for beat in part["beats"]][
                         -24:

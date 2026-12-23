@@ -103,7 +103,9 @@ def start(session, body):
             "model": body.model,
             "episode": payload,
             "recent": recent,
-            "execution_deadline_at": (utcnow() + timedelta(hours=3)).isoformat(),
+            "execution_deadline_at": (
+                utcnow() + timedelta(hours=max(3, (body.minutes + 5) // 6))
+            ).isoformat(),
         },
     )
     prepare_consumer(session, editor)
