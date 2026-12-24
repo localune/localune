@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, Download, Film, Radio } from "lucide-react";
+import { Download, Radio } from "lucide-react";
 import { useAccount } from "../account-context";
 import { api } from "../api";
 import { ErrorNotice } from "../components/common";
@@ -93,13 +93,11 @@ export default function StudioEpisodes() {
   const { user } = useAccount();
   const cache = useQueryClient();
   const key = ["studio-episodes", user?.id];
-  const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<Settings | null>(null);
   const [playing, setPlaying] = useState("");
   const history = useQuery({
     queryKey: key,
     queryFn: ({ signal }) => api<Episode[]>(endpoint, { signal }),
-    enabled: open,
     refetchInterval: (query) =>
       query.state.data?.some((r) => active(r) || r.thumbnail_pending)
         ? 8000
@@ -129,274 +127,246 @@ export default function StudioEpisodes() {
   const rows = history.data ?? [];
   return (
     <section className="episode-desk">
-      <button
-        className="episode-toggle"
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        <span>
-          <Film size={20} />
-          Documentary series
-        </span>
-        <span>
-          One film + vertical shorts <ChevronDown size={18} />
-        </span>
-      </button>
-      {open && (
-        <div className="episode-body">
-          <div className="episode-heading">
-            <p>
-              Choose an editorial direction. Localune looks for a story in
-              current feeds, reads public sources and writes an English
-              documentary with separate short scripts. Vertical cuts include
-              permanent captions with word highlights for silent playback. The
-              full film comes with a YouTube thumbnail.
-            </p>
-            {!draft && (
-              <Button onClick={() => setDraft(initial)}>New episode</Button>
-            )}
-          </div>
-          <ErrorNotice
-            error={history.error ?? stop.error ?? cover.error ?? schedule.error}
-          />
-          {draft && (
-            <EpisodeForm
-              start={draft}
-              close={() => setDraft(null)}
-              onCreated={async () => {
-                setDraft(null);
-                await cache.invalidateQueries({ queryKey: key });
-              }}
-            />
+      <div className="episode-body">
+        <div className="episode-heading">
+          <p>
+            Choose an editorial direction. Localune looks for a story in current
+            feeds, reads public sources and writes an English documentary with
+            separate short scripts. Vertical cuts include permanent captions
+            with word highlights for silent playback. The full film comes with a
+            YouTube thumbnail.
+          </p>
+          {!draft && (
+            <Button onClick={() => setDraft(initial)}>New episode</Button>
           )}
-          {rows.map((row) => (
-            <article key={row.id} className="episode-row">
-              <div>
+        </div>
+        <ErrorNotice
+          error={history.error ?? stop.error ?? cover.error ?? schedule.error}
+        />
+        {draft && (
+          <EpisodeForm
+            start={draft}
+            close={() => setDraft(null)}
+            onCreated={async () => {
+              setDraft(null);
+              await cache.invalidateQueries({ queryKey: key });
+            }}
+          />
+        )}
+        {rows.map((row) => (
+          <article key={row.id} className="episode-row">
+            <div>
+              <small>
+                {row.settings.channel} ·{" "}
+                {new Date(row.created_at).toLocaleDateString()}
+              </small>
+              <h3>{row.title || "Finding a story"}</h3>
+              <span role="status">{progress(row)}</span>
+              {row.settings.archive && row.archive_used != null && (
+                <p>
+                  {row.archive_used} archive inserts ·{" "}
+                  {row.archive_checked ?? 0} visually checked. Review the
+                  credits in the source notes before sharing.
+                </p>
+              )}
+              {row.error && <p role="alert">{row.error}</p>}
+            </div>
+            <div className="episode-actions">
+              {active(row) ? (
+                <Button
+                  disabled={stop.isPending}
+                  onClick={() => stop.mutate(row.id)}
+                >
+                  Stop production
+                </Button>
+              ) : (
+                !draft && (
+                  <Button onClick={() => setDraft(row.settings)}>
+                    Use settings
+                  </Button>
+                )
+              )}
+            </div>
+            {row.signal && (
+              <details className="episode-evidence">
+                <summary>Story selection and sources</summary>
                 <small>
-                  {row.settings.channel} ·{" "}
-                  {new Date(row.created_at).toLocaleDateString()}
+                  {row.signal.feed} · {row.signal.date}
                 </small>
-                <h3>{row.title || "Finding a story"}</h3>
-                <span role="status">{progress(row)}</span>
-                {row.settings.archive && row.archive_used != null && (
+                <p>{row.signal.title}</p>
+                {row.signal.views && (
                   <p>
-                    {row.archive_used} archive inserts ·{" "}
-                    {row.archive_checked ?? 0} visually checked. Review the
-                    credits in the source notes before sharing.
+                    {row.signal.views.toLocaleString()} page views{" "}
+                    {row.signal.week_earlier
+                      ? " · " +
+                        row.signal.week_earlier.toLocaleString() +
+                        " a week earlier"
+                      : ""}
                   </p>
                 )}
-                {row.error && <p role="alert">{row.error}</p>}
-              </div>
-              <div className="episode-actions">
-                {active(row) ? (
-                  <Button
-                    disabled={stop.isPending}
-                    onClick={() => stop.mutate(row.id)}
-                  >
-                    Stop production
-                  </Button>
-                ) : (
-                  !draft && (
-                    <Button onClick={() => setDraft(row.settings)}>
-                      Use settings
+                {row.signal.interest && (
+                  <p>{row.signal.interest} estimated searches</p>
+                )}
+                <ol>
+                  {row.sources?.map((s) => (
+                    <li key={s.id} value={s.id}>
+                      <a href={s.url} target="_blank" rel="noopener noreferrer">
+                        {s.title}
+                      </a>{" "}
+                      · {s.publisher}
+                    </li>
+                  ))}
+                </ol>
+                {row.parts?.map((part, i) => (
+                  <div className="episode-part" key={i}>
+                    <span>
+                      {part.vertical ? "Short" : "Chapter " + (i + 1)} ·{" "}
+                      {part.title}
+                    </span>
+                    <span>
+                      {part.seconds
+                        ? Math.floor(part.seconds / 60) +
+                          ":" +
+                          String(Math.floor(part.seconds % 60)).padStart(2, "0")
+                        : part.words + " words"}
+                    </span>
+                  </div>
+                ))}
+              </details>
+            )}
+            {row.status === "succeeded" && (
+              <div className="episode-repeat">
+                {row.schedule?.next ? (
+                  <>
+                    <span>
+                      Next local start ·{" "}
+                      {new Date(row.schedule.next).toLocaleString()}
+                    </span>
+                    <Button
+                      onClick={() => schedule.mutate({ id: row.id, days: 0 })}
+                      disabled={schedule.isPending}
+                    >
+                      Turn off schedule
                     </Button>
+                  </>
+                ) : (
+                  !rows.some((r) => r.schedule?.next) && (
+                    <details>
+                      <summary>
+                        {row.schedule?.reason
+                          ? "Production paused"
+                          : "Schedule future episodes"}
+                      </summary>
+                      <p>
+                        Use this reviewed profile for new topics at 21:00 in{" "}
+                        {Intl.DateTimeFormat().resolvedOptions().timeZone}.
+                        Skips overlapping productions. Files stay in your
+                        Library. You publish manually.
+                      </p>
+                      <div className="episode-actions">
+                        {[1, 2].map((days) => (
+                          <Button
+                            key={days}
+                            disabled={schedule.isPending}
+                            onClick={() =>
+                              schedule.mutate({ id: row.id, days })
+                            }
+                          >
+                            {days === 1
+                              ? "Enable nightly"
+                              : "Enable every other night"}
+                          </Button>
+                        ))}
+                      </div>
+                    </details>
                   )
                 )}
               </div>
-              {row.signal && (
-                <details className="episode-evidence">
-                  <summary>Story selection and sources</summary>
-                  <small>
-                    {row.signal.feed} · {row.signal.date}
-                  </small>
-                  <p>{row.signal.title}</p>
-                  {row.signal.views && (
-                    <p>
-                      {row.signal.views.toLocaleString()} page views{" "}
-                      {row.signal.week_earlier
-                        ? " · " +
-                          row.signal.week_earlier.toLocaleString() +
-                          " a week earlier"
-                        : ""}
-                    </p>
-                  )}
-                  {row.signal.interest && (
-                    <p>{row.signal.interest} estimated searches</p>
-                  )}
-                  <ol>
-                    {row.sources?.map((s) => (
-                      <li key={s.id} value={s.id}>
-                        <a
-                          href={s.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
+            )}
+            {row.outputs.length > 0 && (
+              <div className="episode-cuts">
+                {row.outputs.map((id, i) => {
+                  const notes = i === row.outputs.length - 1;
+                  const label = notes
+                    ? "Sources & script"
+                    : i
+                      ? "Short " + i
+                      : "Full film";
+                  return (
+                    <div key={id}>
+                      {!notes && (
+                        <button
+                          type="button"
+                          aria-pressed={playing === id}
+                          onClick={() => setPlaying(playing === id ? "" : id)}
                         >
-                          {s.title}
-                        </a>{" "}
-                        · {s.publisher}
-                      </li>
-                    ))}
-                  </ol>
-                  {row.parts?.map((part, i) => (
-                    <div className="episode-part" key={i}>
-                      <span>
-                        {part.vertical ? "Short" : "Chapter " + (i + 1)} ·{" "}
-                        {part.title}
-                      </span>
-                      <span>
-                        {part.seconds
-                          ? Math.floor(part.seconds / 60) +
-                            ":" +
-                            String(Math.floor(part.seconds % 60)).padStart(
-                              2,
-                              "0",
-                            )
-                          : part.words + " words"}
-                      </span>
-                    </div>
-                  ))}
-                </details>
-              )}
-              {row.status === "succeeded" && (
-                <div className="episode-repeat">
-                  {row.schedule?.next ? (
-                    <>
-                      <span>
-                        Next local start ·{" "}
-                        {new Date(row.schedule.next).toLocaleString()}
-                      </span>
-                      <Button
-                        onClick={() => schedule.mutate({ id: row.id, days: 0 })}
-                        disabled={schedule.isPending}
+                          {label}
+                        </button>
+                      )}
+                      <a
+                        href={artifactUrl(id, "file")}
+                        download
+                        aria-label={"Download " + label}
                       >
-                        Turn off schedule
-                      </Button>
-                    </>
-                  ) : (
-                    !rows.some((r) => r.schedule?.next) && (
-                      <details>
-                        <summary>
-                          {row.schedule?.reason
-                            ? "Production paused"
-                            : "Schedule future episodes"}
-                        </summary>
-                        <p>
-                          Use this reviewed profile for new topics at 21:00 in{" "}
-                          {Intl.DateTimeFormat().resolvedOptions().timeZone}.
-                          Skips overlapping productions. Files stay in your
-                          Library. You publish manually.
-                        </p>
-                        <div className="episode-actions">
-                          {[1, 2].map((days) => (
-                            <Button
-                              key={days}
-                              disabled={schedule.isPending}
-                              onClick={() =>
-                                schedule.mutate({ id: row.id, days })
-                              }
-                            >
-                              {days === 1
-                                ? "Enable nightly"
-                                : "Enable every other night"}
-                            </Button>
-                          ))}
-                        </div>
-                      </details>
-                    )
-                  )}
-                </div>
-              )}
-              {row.outputs.length > 0 && (
-                <div className="episode-cuts">
-                  {row.outputs.map((id, i) => {
-                    const notes = i === row.outputs.length - 1;
-                    const label = notes
-                      ? "Sources & script"
-                      : i
-                        ? "Short " + i
-                        : "Full film";
-                    return (
-                      <div key={id}>
-                        {!notes && (
-                          <button
-                            type="button"
-                            aria-pressed={playing === id}
-                            onClick={() => setPlaying(playing === id ? "" : id)}
-                          >
-                            {label}
-                          </button>
-                        )}
+                        <Download size={16} />
+                        {notes && label}
+                      </a>
+                      {!notes && (
                         <a
-                          href={artifactUrl(id, "file")}
+                          href={
+                            "/api" + endpoint + "/" + row.id + "/subtitles/" + i
+                          }
                           download
-                          aria-label={"Download " + label}
+                          aria-label={"English subtitles for " + label}
                         >
-                          <Download size={16} />
-                          {notes && label}
+                          SRT
                         </a>
-                        {!notes && (
-                          <a
-                            href={
-                              "/api" +
-                              endpoint +
-                              "/" +
-                              row.id +
-                              "/subtitles/" +
-                              i
-                            }
-                            download
-                            aria-label={"English subtitles for " + label}
-                          >
-                            SRT
-                          </a>
-                        )}
-                      </div>
-                    );
-                  })}
-                  {row.thumbnail ? (
-                    <a
-                      className="episode-cover"
-                      href={artifactUrl(row.thumbnail, "file")}
-                      download
-                      aria-label="Download YouTube thumbnail"
-                    >
-                      <img
-                        alt=""
-                        loading="lazy"
-                        src={artifactUrl(row.thumbnail, "file")}
-                      />
-                      <span>
-                        YouTube thumbnail
-                        <br />
-                        3840 × 2160 · JPG
-                      </span>
-                      <Download size={16} />
-                    </a>
-                  ) : row.thumbnail_pending ? (
-                    <span role="status">Creating thumbnail…</span>
-                  ) : (
-                    <Button
-                      disabled={cover.isPending}
-                      onClick={() => cover.mutate(row.id)}
-                    >
-                      Create YouTube thumbnail
-                    </Button>
-                  )}
-                  {row.outputs.includes(playing) && (
-                    <video
-                      key={playing}
-                      controls
-                      playsInline
-                      src={artifactUrl(playing, "file")}
+                      )}
+                    </div>
+                  );
+                })}
+                {row.thumbnail ? (
+                  <a
+                    className="episode-cover"
+                    href={artifactUrl(row.thumbnail, "file")}
+                    download
+                    aria-label="Download YouTube thumbnail"
+                  >
+                    <img
+                      alt=""
+                      loading="lazy"
+                      src={artifactUrl(row.thumbnail, "file")}
                     />
-                  )}
-                </div>
-              )}
-            </article>
-          ))}
-        </div>
-      )}
+                    <span>
+                      YouTube thumbnail
+                      <br />
+                      3840 × 2160 · JPG
+                    </span>
+                    <Download size={16} />
+                  </a>
+                ) : row.thumbnail_pending ? (
+                  <span role="status">Creating thumbnail…</span>
+                ) : (
+                  <Button
+                    disabled={cover.isPending}
+                    onClick={() => cover.mutate(row.id)}
+                  >
+                    Create YouTube thumbnail
+                  </Button>
+                )}
+                {row.outputs.includes(playing) && (
+                  <video
+                    key={playing}
+                    controls
+                    playsInline
+                    src={artifactUrl(playing, "file")}
+                  />
+                )}
+              </div>
+            )}
+          </article>
+        ))}
+      </div>
     </section>
   );
 }

@@ -1,5 +1,5 @@
 import { useState, type CSSProperties, type FormEvent } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, NavLink, useNavigate, useParams } from "react-router-dom";
 import {
   useInfiniteQuery,
   useMutation,
@@ -12,6 +12,7 @@ import {
   Archive,
   Check,
   Clapperboard,
+  Film,
   Layers,
   Plus,
   RotateCcw,
@@ -67,8 +68,36 @@ function Swatches({ colors }: { colors: string[] }) {
   );
 }
 
-export function Studio() {
-  useStudioEntry();
+export function Studio({
+  section = "materials",
+}: {
+  section?: "materials" | "projects" | "series";
+}) {
+  useStudioEntry(section);
+  return (
+    <div className="studio">
+      <nav className="workspace-tabs" aria-label="Studio">
+        <NavLink end to="/studio">
+          <Clapperboard size={16} />
+          Materials
+        </NavLink>
+        <NavLink to="/studio/projects">
+          <Layers size={16} />
+          Projects
+        </NavLink>
+        <NavLink to="/studio/series">
+          <Film size={16} />
+          Documentary series
+        </NavLink>
+      </nav>
+      {section === "materials" && <StudioMaterials />}
+      {section === "projects" && <StudioProjects />}
+      {section === "series" && <StudioEpisodes />}
+    </div>
+  );
+}
+
+function StudioProjects() {
   const { user } = useAccount();
   const [archived, setArchived] = useState(false);
   const projects = useInfiniteQuery({
@@ -88,8 +117,8 @@ export function Studio() {
   return (
     <div className="studio">
       <PageTitle
-        eyebrow="CREATE / STUDIO"
-        title="A home for every creative direction"
+        eyebrow="STUDIO"
+        title="Projects"
         action={
           <Button asChild>
             <Link to="/studio/new">
@@ -101,8 +130,6 @@ export function Studio() {
         Keep a brand, a course or a series together. Give each project its own
         visual identity and voice.
       </PageTitle>
-      <StudioEpisodes />
-      <StudioMaterials />
       <div className="studio-toolbar">
         <div className="mode-tabs" aria-label="Creative project status">
           <button
@@ -306,7 +333,7 @@ function ProjectEditor({ project }: { project?: CreativeProject }) {
   const palette = definition.identity.colors;
   return (
     <div className="studio">
-      <Link to="/studio" className="studio-back">
+      <Link to="/studio/projects" className="studio-back">
         <ArrowLeft size={15} /> All creative projects
       </Link>
       <PageTitle

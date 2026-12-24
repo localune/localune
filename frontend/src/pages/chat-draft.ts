@@ -26,8 +26,11 @@ export function clearChatDraft(scope: string) {
 export function useChatDraft(
   scope: string,
   maxCharacters = defaultMaxCharacters,
+  initialText = "",
 ) {
-  const [value, setValue] = useState(() => read(scope, maxCharacters));
+  const [value, setValue] = useState(
+    () => read(scope, maxCharacters) || initialText.slice(0, maxCharacters),
+  );
   const current = useRef(value);
   const [restored, setRestored] = useState(() => !!read(scope, maxCharacters));
   const update = (text: string) => {

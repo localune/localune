@@ -2117,6 +2117,9 @@ See [personal memory](plans/personal-conversation-memory.md).
 
 ## Meeting devices in Talk
 
+For FlashHead calls, a Runner with both verified speech components advertises an optional Whisper Small fallback. After the LLM loads, the worker chooses a face and voice GPU using free VRAM and freezes the transcription placement in the allocation. If Turbo cannot fit, only the recognizer moves to CPU. The fixed RAM reservation and both exclusive device locks remain in effect.
+
+
 An explicit meeting request freezes the detected camera backend on the Talk
 Run. After model startup the live supervisor launches one more worker in
 the same memory scope. The worker starts PipeWire and GStreamer before the
@@ -2182,3 +2185,10 @@ local vision review before commissioning the chapters. An inconclusive review
 does not replace a generated scene. Measured voice durations set the actual
 insert windows. The picture pass reads owned artifacts, preserves the encoded
 audio and publishes the film, vertical cuts and source notes together.
+
+### Production entry points
+
+The [creation workflow catalog](plans/creation-workflows.md) connects installed
+coordinators to Workflows and the existing Studio and Chat inputs. Discovery
+is read-only. Chat snapshots eligibility from the actual source, voice and
+web selection. Existing queues, checks and output ownership remain in force.

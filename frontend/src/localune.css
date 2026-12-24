@@ -163,25 +163,25 @@ textarea {
   margin-right: 4px;
   border-right: 1px solid var(--border);
 }
-.conversation-app .brand {
+.app-shell .brand {
   margin-bottom: 19px;
 }
-.conversation-app:not(.navigation-expanded) .nav-group + .nav-group:before {
+.app-shell:not(.navigation-expanded) .nav-group + .nav-group:before {
   content: "";
   display: block;
   width: 24px;
   border-top: 1px solid var(--border);
   margin: 10px auto;
 }
-.conversation-app:not(.navigation-expanded) .sidebar nav a,
-.conversation-app:not(.navigation-expanded) .sidebar-bottom > a {
+.app-shell:not(.navigation-expanded) .sidebar nav a,
+.app-shell:not(.navigation-expanded) .sidebar-bottom > a {
   padding: 10px;
 }
-.conversation-app .sidebar nav a svg {
+.app-shell .sidebar nav a svg {
   width: 18px;
   height: 18px;
 }
-.conversation-app .nav-group {
+.app-shell .nav-group {
   margin-bottom: 10px;
 }
 .chat-history-heading strong {
@@ -427,9 +427,6 @@ textarea {
   .sidebar-bottom > a {
     padding: 7px 12px;
     font-size: 13px;
-  }
-  .conversation-app .sidebar .nav-group a {
-    padding-block: 9px;
   }
   .chat-entry-layout {
     grid-template-columns: 248px minmax(0, 1fr);

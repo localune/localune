@@ -521,8 +521,8 @@ export function Agents() {
   return (
     <>
       <PageTitle eyebrow="AUTOMATION / AGENTS" title="Agents">
-        Persistent instructions, explicit tools, and a history for every
-        execution.
+        Give an agent a recurring task, choose its tools and review each run.
+        Try a morning briefing with links to the original sources.
       </PageTitle>
       <AgentDraftForm />
       <div className="toolbar">

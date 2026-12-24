@@ -93,6 +93,10 @@ it("requires rights, saves private inputs before calling and keeps direct search
     </MemoryRouter>,
   );
   await screen.findByText("Local model");
+  const selector = screen.getByRole("combobox", {
+    name: "Local language model",
+  });
+  expect(selector.closest("details")).toBeNull();
   const start = screen.getByRole("button", { name: "Start without mic" });
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ada" } });
   fireEvent.click(screen.getByText("Portrait"));

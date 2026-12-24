@@ -25,7 +25,7 @@ def browser_smoke(url: str, temporary: str):
         page.on("pageerror", lambda error: errors.append(str(error)))
         with page.expect_response("**/api/system/hardware"):
             page.goto(f"{url}/#/home")
-        page.get_by_role("heading", name="Your workspace, in focus.").wait_for()
+        page.get_by_role("heading", name="Station dashboard").wait_for()
         page.screenshot(path=Path(temporary) / "ai-station-dashboard.png", full_page=True)
         page.keyboard.press("Control+k")
         page.get_by_role("dialog").wait_for()
@@ -72,7 +72,7 @@ def browser_smoke(url: str, temporary: str):
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), width
         with page.expect_response("**/api/system/hardware"):
             page.goto(f"{url}/#/home")
-        page.get_by_role("heading", name="Your workspace, in focus.").wait_for()
+        page.get_by_role("heading", name="Station dashboard").wait_for()
         page.get_by_role("heading", name="Needs attention", exact=False).wait_for()
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
         page.screenshot(path=Path(temporary) / "ai-station-mobile.png", full_page=True)

@@ -2,10 +2,8 @@
   margin: 0 0 32px;
   border: 1px solid var(--border);
   border-radius: 16px;
-  background: linear-gradient(110deg, #1d2724, #16191b 65%);
+  background: linear-gradient(110deg, #24203c, #161624 65%);
 }
-.episode-toggle,
-.episode-toggle span,
 .episode-heading,
 .episode-actions,
 .episode-cuts,
@@ -16,35 +14,17 @@
   gap: 10px;
   flex-wrap: wrap;
 }
-.episode-toggle,
 .episode-heading {
   justify-content: space-between;
 }
-.episode-toggle {
-  width: 100%;
-  padding: 20px;
-  text-align: left;
-  background: none;
-  border: 0;
-  color: inherit;
-  cursor: pointer;
-}
-.episode-toggle span:first-child {
-  font-weight: 600;
-  font-size: 18px;
-}
-.episode-toggle span + span,
 .episode-desk small,
 .episode-desk p {
   color: var(--muted);
   font-size: 14px;
   line-height: 1.55;
 }
-.episode-toggle[aria-expanded="true"] span + span svg {
-  transform: rotate(180deg);
-}
 .episode-body {
-  padding: 0 20px 20px;
+  padding: 20px;
 }
 .episode-heading p {
   max-width: 62ch;

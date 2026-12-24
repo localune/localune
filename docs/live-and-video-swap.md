@@ -1,6 +1,6 @@
 # Live and Video Swap
 
-Use **Live** to preview a face or voice change as you perform. Choose **Video Swap** for a recording.
+Open **Avatars → Live camera** to preview a face or voice change as you perform. Choose **Video Swap** for a recording.
 For a virtual camera in Teams or Zoom, see [Video only](avatar-conversations.md#video-only).
 Use faces, voices and recordings you have permission to use. Tell viewers when you alter a performance.
 

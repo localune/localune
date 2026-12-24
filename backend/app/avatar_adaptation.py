@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
+from app.creation_workflows import SHORT
 from app.db import utcnow
 from app.models import Artifact, Run
 from app.permissions import require
@@ -28,7 +29,7 @@ def request_parameters(session, root, arguments):
     from app.assistant_controller_tools import AdaptAvatar, available_tools, catalog, resolve
     from app.http_fetch import prompt_public_urls
 
-    if "avatar.adapt" not in available_tools(root.parameters):
+    if SHORT.tool not in available_tools(root.parameters):
         raise ValueError("Source adaptation requires local Chat, a portrait and a voice")
     args = AdaptAvatar.model_validate(arguments)
     entries = catalog(session, root)
@@ -386,7 +387,7 @@ def join(session, run, videos):
 
 
 class AdaptExecutor:
-    name = "avatar_adaptation"
+    name = SHORT.executor
 
     def execute(self, session, run):
         from app.assistant_controller import wait_for

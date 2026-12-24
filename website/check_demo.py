@@ -66,9 +66,45 @@ def exercise(browser: Browser, base: str, prefix: str, width: int) -> None:
             })
         }""")
 
-    if width < 720:
-        page.get_by_role("button", name="Expand navigation").click()
-    page.locator('.sidebar a[href="#/studio"]').click()
+    def workspace(path):
+        if width <= 720:
+            page.get_by_role("button", name="Expand navigation").click()
+        page.locator(f'.sidebar a[href="#/{path}"]').click()
+        expect(page.locator(".tour-dialog")).not_to_be_visible()
+
+    if width > 1100:
+        page.locator(".history-switch").click()
+        expect(page.locator(".chat-desktop-history")).not_to_be_visible()
+        page.locator(".history-switch").click()
+        expect(page.locator(".chat-desktop-history")).to_be_visible()
+    else:
+        page.locator(".chat-mobile-history").click()
+        page.locator('.chat-history-drawer a[href="#/chat/tokyo"]').first.click()
+        page.wait_for_url("**/#/chat/tokyo")
+    workspace("workflows")
+    expect(page.locator(".workflow-card")).to_have_count(4)
+    page.locator('a[href="#/chat?workflow=reference-spot"]').click()
+    assert "30-second ad" in page.locator("#new-chat-message").input_value()
+    workspace("video")
+    page.get_by_role("button", name="Edit a film").click()
+    page.get_by_label("Video clip 1: The coast in motion").click()
+    expect(page.get_by_label("Source waveform with volume and fades")).to_be_visible()
+    page.wait_for_function('document.querySelector("main video")?.videoWidth > 0')
+    expect(page.locator(".tour-dialog")).not_to_be_visible()
+    workspace("avatars")
+    expect(page.get_by_placeholder("Write a short sentence for your avatar…")).to_have_value(
+        "Za chwilę pokażę wam, jak powstał ten teledysk. Zaczęło się od jednego zdjęcia i kilku słów."
+    )
+    for mode in ("live", "talk", "video-swap", "avatars"):
+        page.locator(f'.workspace-tabs a[href="#/{mode}"]').click()
+        expect(page.locator(".sidebar a.active")).to_have_attribute("href", "#/avatars")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    workspace("studio")
+    page.locator('.workspace-tabs a[href="#/studio/series"]').click()
+    expect(page.get_by_role("button", name="New episode")).to_be_visible()
+    page.locator('.workspace-tabs a[href="#/studio/projects"]').click()
+    expect(page.locator('a[href="#/studio/relay"]').first).to_be_visible()
+    page.locator('.workspace-tabs a[href="#/studio"]').click()
     page.locator('a[href="#/studio/materials/brass"]').first.click()
     expect(page.get_by_text("3 shots", exact=True)).to_be_visible()
     for img in page.locator('main img[src^="/assets/"]').all():
@@ -81,9 +117,9 @@ def exercise(browser: Browser, base: str, prefix: str, width: int) -> None:
         play(".controller-deliverables " + kind)
     navigate("library")
     cards = page.locator(".artifact-card-inspect")
-    expect(cards).to_have_count(12)
+    expect(cards).to_have_count(14)
     page.locator(".library-type-tabs").get_by_text("Audio", exact=True).click()
-    expect(cards).to_have_count(4)
+    expect(cards).to_have_count(5)
     page.locator(".library-search-row input").fill("brass")
     expect(cards).to_have_count(1)
     cards.first.click()
@@ -94,10 +130,6 @@ def exercise(browser: Browser, base: str, prefix: str, width: int) -> None:
     navigate("chat/tokyo")
     dialog = page.locator(".tour-dialog")
     if width > 900:
-        def workspace(path):
-            page.locator(f'.sidebar a[href="#/{path}"]').click()
-            expect(page.locator(".tour-dialog")).not_to_be_visible()
-
         workspace("audio")
         for tab in ("Music", "Transcription", "Sound effects", "Create speech"):
             page.locator("main").get_by_role("button", name=tab, exact=True).first.click()

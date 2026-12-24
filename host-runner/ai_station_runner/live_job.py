@@ -23,6 +23,7 @@ async def run(body, root, folder, secret):
 
     chat = body.mode == "conversation"
     mic = body.mode == "mic_avatar"
+    turbo = body.recognizer and not body.cpu_transcription
     policy = live_portrait_environment if body.mode != "face_swap" else live_environment
 
     def verify_base():
@@ -98,7 +99,7 @@ async def run(body, root, folder, secret):
             ]
         elif chat:
             listener = kind == "recognizer"
-            if listener and body.recognizer:
+            if listener and turbo:
                 request.update(weights=str(speech["turbo"]), recognizer=body.recognizer)
             else:
                 request.update(weights=str(speech["small" if listener else "vox"]))
@@ -143,7 +144,7 @@ async def run(body, root, folder, secret):
                 else {}
             ),
         }
-        if kind == "recognizer" and body.recognizer:
+        if kind == "recognizer" and turbo:
             env["LD_LIBRARY_PATH"] = str(speech["cublas"])
         if body.renderer:
             env.update(PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True")
@@ -187,7 +188,7 @@ async def run(body, root, folder, secret):
             face, voice, recognizer = await asyncio.gather(
                 child("face", body.image, body.gpus[0]),
                 child("voice", body.voice, body.gpus[1]),
-                child("recognizer", None, body.gpus[0] if body.recognizer else ""),
+                child("recognizer", None, body.gpus[0] if turbo else ""),
             )
             workers = {"voice": voice, "face": face, "recognizer": recognizer, "flashhead": True}
         elif chat:

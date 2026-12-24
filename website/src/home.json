@@ -28,8 +28,8 @@
     "pl": "Dokumentacja"
   },
   "release": {
-    "en": "What’s new · From a story idea to a documentary and shorts",
-    "pl": "Co nowego · Od pomysłu do dokumentu i shortów"
+    "en": "What’s new · Start a project in Workflows",
+    "pl": "Co nowego · Zacznij projekt w panelu Workflows"
   },
   "headline": {
     "en": "Turn your home PC",
@@ -1368,8 +1368,8 @@
     "pl": "w jednym miejscu."
   },
   "inspector_alt": {
-    "en": "The {{NAME}} Library with a generated portrait, its prompt and controls for editing, upscaling and animation",
-    "pl": "Biblioteka {{NAME}} z portretem, promptem i opcjami edycji, powiększenia i animacji"
+    "en": "Maya’s portrait in the Library with controls for editing, upscaling and animation",
+    "pl": "Portret Mai w bibliotece z opcjami edycji, powiększenia i animacji"
   },
   "extra_tools": {
     "en": "Memory and integrations",
@@ -1416,12 +1416,12 @@
     "pl": "Opisz zmianę w scenariuszu."
   },
   "studio_note": {
-    "en": "“Hold the last shot for two more seconds. Let the audience recognize the driver before she reads the news.”",
-    "pl": "„Wydłuż ostatnie ujęcie o dwie sekundy. Niech widzowie rozpoznają kobietę zza kierownicy, zanim zacznie czytać wiadomości.”"
+    "en": "“Hold the last shot for two more seconds so we have time to read the album title.”",
+    "pl": "„Wydłuż ostatnie ujęcie o dwie sekundy, żeby można było przeczytać tytuł płyty.”"
   },
   "studio_alt": {
-    "en": "Studio storyboard for The getaway with three shots, voiceover and music, and a request to change the ending",
-    "pl": "Scenorys filmu „The getaway” w Studio z trzema ujęciami, narracją, muzyką i prośbą o zmianę zakończenia"
+    "en": "Brass Key storyboard with three shots, voiceover, music and a request to change the ending",
+    "pl": "Scenorys zwiastuna „Brass Key” z trzema ujęciami, narracją, muzyką i prośbą o zmianę zakończenia"
   },
   "avatars_lead": {
     "en": "Bring a presenter to life.",
@@ -1440,12 +1440,12 @@
     "pl": "Zmontuj finał na osi czasu."
   },
   "editor_note": {
-    "en": "Cut from the getaway car to the newsroom. Trim the clips and fade out the sound of the harbor as the presenter appears.",
-    "pl": "Po ujęciu auta pokaż studio telewizyjne. Przytnij klipy i wycisz odgłosy portu, kiedy na ekranie pojawi się prowadząca."
+    "en": "Trim two shots of the coast. Slide the voice track into place and fade it out before the second shot.",
+    "pl": "Przytnij dwa ujęcia wybrzeża. Przesuń ścieżkę głosu i wycisz ją przed drugim ujęciem."
   },
   "editor_alt": {
-    "en": "{{NAME}} video editor showing the car at the harbor, two clips on the timeline and a separate sound effects track",
-    "pl": "Edytor wideo {{NAME}} z podglądem auta w porcie, dwoma klipami na osi czasu i osobną ścieżką efektów dźwiękowych"
+    "en": "Video editor showing a car at the harbor, two video clips and a separate voice track",
+    "pl": "Edytor wideo z podglądem auta w porcie, dwoma klipami i ścieżką głosu"
   },
   "copyright": {
     "en": "© 2026 Jacek Gralak. All rights reserved except as granted by the license.",
@@ -1554,5 +1554,21 @@
   "mobile_companion": {
     "en": "Phone companion · Beta",
     "pl": "Aplikacja na telefon · Beta"
+  },
+  "workflow_tab": {
+    "en": "Workflows",
+    "pl": "Projekty"
+  },
+  "workflows_lead": {
+    "en": "Start with the result you want.",
+    "pl": "Wybierz, co chcesz stworzyć."
+  },
+  "workflows_note": {
+    "en": "Pick a documentary, a brand film, a podcast or an avatar video. Add your sources and review the brief before you start.",
+    "pl": "Wybierz dokument, reklamę, podcast lub film z awatarem. Dodaj materiały i dopracuj instrukcje przed startem."
+  },
+  "workflows_alt": {
+    "en": "Workflows with four starting points for video and audio projects",
+    "pl": "Panel Workflows z czterema rodzajami projektów wideo i audio"
   }
 }

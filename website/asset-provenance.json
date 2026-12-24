@@ -27,7 +27,10 @@
         "account": "demo",
         "conversation_id": "566e80d0-c19f-4fc6-a2a6-16d71b682f0d",
         "run_id": "d28ab9dc-c5b9-4d9f-97b6-e514e4ba7018",
-        "viewport": [1600, 1200],
+        "viewport": [
+          1600,
+          1200
+        ],
         "device_scale_factor": 2,
         "capture": "Actual browser screenshot, real completed local-model reply; no DOM rewrites or seeded messages",
         "http_errors": [],
@@ -41,7 +44,10 @@
       "capture": {
         "account": "demo",
         "route": "/library",
-        "viewport": [1600, 1200],
+        "viewport": [
+          1600,
+          1200
+        ],
         "device_scale_factor": 2,
         "actual_search": "Showcase visual",
         "artifact_ids": [
@@ -62,7 +68,10 @@
       "capture": {
         "account": "demo",
         "agent_id": "c34aad27-5174-4be2-b71c-d8ee30e72236",
-        "viewport": [1600, 1200],
+        "viewport": [
+          1600,
+          1200
+        ],
         "device_scale_factor": 2,
         "capture": "Actual saved, disabled review draft. No execution claim for this draft. Demonstrated report is separately sourced to the verified original agent Task. No DOM rewrites.",
         "http_errors": [],
@@ -75,7 +84,10 @@
       "capture": {
         "account": "demo",
         "job_id": "9dc7c84b-547b-447b-ac07-b83f6152117c",
-        "viewport": [1600, 1200],
+        "viewport": [
+          1600,
+          1200
+        ],
         "device_scale_factor": 2,
         "capture": "Actual Video workspace and completed Wan result, paused at 1 second using its normal media element. No DOM rewrites.",
         "http_errors": [],
@@ -111,7 +123,10 @@
     "hardware": {
       "cpu": "Intel Core i7-6900K",
       "ram_gib": 32,
-      "gpus": ["NVIDIA RTX 3060 12 GB", "NVIDIA RTX 3060 12 GB"]
+      "gpus": [
+        "NVIDIA RTX 3060 12 GB",
+        "NVIDIA RTX 3060 12 GB"
+      ]
     },
     "media_disclosure": "Locally generated fictional scenes/characters and clearly identified synthetic English voice experiments. Separate licensed real portrait thumbnails identify the reference speakers; they are not generated outputs or endorsements. Public content is safe for work; source recordings are not redistributed.",
     "music_export": "Full stereo audio generated through the local Music workspace API. AAC 224 kbps, H.264 at 24 fps. Original procedural animations rendered separately from three frequency bands of the audio. The requested lyrics are shown as input. Optional English and Polish cues follow the audible phrases approximately.",
@@ -755,7 +770,9 @@
           "reference_layout": "aligned",
           "width": 896,
           "height": 1152,
-          "parent_artifact_ids": ["be87e04a-67ce-4c1b-9da7-9a41530cfbdf"]
+          "parent_artifact_ids": [
+            "be87e04a-67ce-4c1b-9da7-9a41530cfbdf"
+          ]
         },
         "export": "WebP quality 93, no retouching",
         "recorded_execution": {
@@ -939,7 +956,7 @@
         "duration_seconds": 8.68,
         "spoken_text": "This is a synthetic voice demonstration, not a real recording. A quiet harbor, warm light, and a story that is only just beginning.",
         "reference_source": [
-          "BBC \u00b7 Film Programme \u00b7 2008",
+          "BBC · Film Programme · 2008",
           "https://commons.wikimedia.org/wiki/File:Morgan_freeman_bbc_radio4_film_programme_12_09_2008_b00dbcdn.flac",
           "CC BY 3.0; short reference excerpt, converted to mono PCM."
         ],
@@ -964,7 +981,7 @@
         "duration_seconds": 8.8,
         "spoken_text": "This is a synthetic voice demonstration, not a real recording. A quiet harbor, warm light, and a story that is only just beginning.",
         "reference_source": [
-          "White House \u00b7 United State of Women \u00b7 2016",
+          "White House · United State of Women · 2016",
           "https://obamawhitehouse.archives.gov/photos-and-video/video/2016/06/14/first-lady-michelle-obama-and-oprah-winfrey-white-house-summit-uni/index__q_page=367.html",
           "Public-domain US government recording; short reference excerpt."
         ],
@@ -989,7 +1006,7 @@
         "duration_seconds": 7.72,
         "spoken_text": "This is a synthetic voice demonstration, not a real recording. A quiet harbor, warm light, and a story that is only just beginning.",
         "reference_source": [
-          "White House \u00b7 United State of Women \u00b7 2016",
+          "White House · United State of Women · 2016",
           "https://obamawhitehouse.archives.gov/photos-and-video/video/2016/06/14/first-lady-michelle-obama-and-oprah-winfrey-white-house-summit-uni/index__q_page=367.html",
           "Public-domain US government recording; short reference excerpt."
         ],
@@ -1014,7 +1031,7 @@
         "duration_seconds": 7.68,
         "spoken_text": "This is a synthetic voice demonstration, not a real recording. A quiet harbor, warm light, and a story that is only just beginning.",
         "reference_source": [
-          "White House \u00b7 2016",
+          "White House · 2016",
           "https://obamawhitehouse.archives.gov/photos-and-video/video/2016/11/10/president-obama-meets-president-elect-trump/",
           "Public-domain US government recording; short reference excerpt."
         ],
@@ -1039,7 +1056,7 @@
         "duration_seconds": 7.52,
         "spoken_text": "This is a synthetic voice demonstration, not a real recording. A quiet harbor, warm light, and a story that is only just beginning.",
         "reference_source": [
-          "NASA / Chris Chamberland \u00b7 2021",
+          "NASA / Chris Chamberland · 2021",
           "https://images.nasa.gov/details/KSC-20210423-VP-CDC01-0001-SpaceX_Crew_2_Post_Launch_News_Conference-3273128",
           "NASA source acknowledgment; short reference excerpt. No NASA endorsement."
         ],
@@ -1063,7 +1080,7 @@
         "author": "U.S. Department of Defense / Petty Officer 1st Class Alexander Kubitza, 2 August 2023",
         "license": "Public domain",
         "license_url": "https://creativecommons.org/publicdomain/mark/1.0/",
-        "modification": "Center-cropped/resized to 256\u00d7320 and converted to WebP; retains source license, excluded from site PolyForm Noncommercial license. No endorsement implied."
+        "modification": "Center-cropped/resized to 256×320 and converted to WebP; retains source license, excluded from site PolyForm Noncommercial license. No endorsement implied."
       },
       "showcase/trump-portrait.webp": {
         "sha256": "34a3303399bce47f5d0c0aaa18056b9873babc24fa77415750ee271cc6ac0c8b",
@@ -1074,7 +1091,7 @@
         "author": "The White House / Daniel Torok, 2 June 2025",
         "license": "Public domain",
         "license_url": "https://commons.wikimedia.org/wiki/File:Official_Presidential_Portrait_of_President_Donald_J._Trump_(2025)_(3x4_close_cropped).jpg#Licensing",
-        "modification": "Center-cropped/resized to 256\u00d7320 and converted to WebP; retains source license, excluded from site PolyForm Noncommercial license. No endorsement implied."
+        "modification": "Center-cropped/resized to 256×320 and converted to WebP; retains source license, excluded from site PolyForm Noncommercial license. No endorsement implied."
       },
       "showcase/elon-portrait.webp": {
         "sha256": "ab92f2f926345312a71c1d3a22eff082b3361c7765e79e3e468e1ee3f34fef4f",
@@ -1085,7 +1102,7 @@
         "author": "The Royal Society / Debbie Rowe, 13 July 2018",
         "license": "CC BY-SA 3.0",
         "license_url": "https://creativecommons.org/licenses/by-sa/3.0/",
-        "modification": "Center-cropped/resized to 256\u00d7320 and converted to WebP; retains source license, excluded from site PolyForm Noncommercial license. No endorsement implied."
+        "modification": "Center-cropped/resized to 256×320 and converted to WebP; retains source license, excluded from site PolyForm Noncommercial license. No endorsement implied."
       },
       "showcase/oprah-portrait.webp": {
         "sha256": "bc93bc19fdb6757bc782f44a5178d43c69ac1713774235e1c0e90f24d7cd4d7a",
@@ -1096,7 +1113,7 @@
         "author": "aphrodite-in-nyc, 25 October 2014",
         "license": "CC BY 2.0",
         "license_url": "https://creativecommons.org/licenses/by/2.0/",
-        "modification": "Center-cropped/resized to 256\u00d7320 and converted to WebP; retains source license, excluded from site PolyForm Noncommercial license. No endorsement implied."
+        "modification": "Center-cropped/resized to 256×320 and converted to WebP; retains source license, excluded from site PolyForm Noncommercial license. No endorsement implied."
       },
       "showcase/michelle-portrait.webp": {
         "sha256": "58e9d4dfc47be645e7dc9ef69b4c14d48803e883347aef35056a78c8616a35c9",
@@ -1107,7 +1124,7 @@
         "author": "The White House / Joyce N. Boghosian, 18 February 2009",
         "license": "Public domain",
         "license_url": "https://commons.wikimedia.org/wiki/File:Michelle_Obama_official_portrait_headshot.jpg#Licensing",
-        "modification": "Center-cropped/resized to 256\u00d7320 and converted to WebP; retains source license, excluded from site PolyForm Noncommercial license. No endorsement implied."
+        "modification": "Center-cropped/resized to 256×320 and converted to WebP; retains source license, excluded from site PolyForm Noncommercial license. No endorsement implied."
       },
       "showcase/conversation-request.webp": {
         "sha256": "49abd2e897aacfef94ae883ce7a405131ded4aa1ae1262135020c3a1a6534993",
@@ -1501,7 +1518,10 @@
       "agent_id": "bdb8ec8c-6ab0-4d9d-b0b7-bb0bc3af5ece",
       "verified_task_id": "0f94a8f3-5a59-45e8-afd5-30d647673c80",
       "model": "Local Qwen3.5-9B through llama.cpp, Auto selected with actual100k+context allocation",
-      "tools": ["http_fetch", "python_data"],
+      "tools": [
+        "http_fetch",
+        "python_data"
+      ],
       "schedule": "0 7 * * *, Europe/Warsaw; paused after demonstration",
       "source_urls": [
         "https://query1.finance.yahoo.com/v8/finance/chart/AAPL?range=1mo&interval=1d",
@@ -1543,129 +1563,131 @@
     }
   },
   "workspaces": {
-    "date": "2026-12-13",
-    "build": "Localune frontend development build with 0.11.0 metadata",
-    "device_scale_factor": 1,
-    "method": "Full Chrome viewports. Setup and drafts use an isolated local API with temporary storage. The Library uses a dedicated non-administrator demo account. No DOM changes, retouching or operator data.",
-    "publication": "Owner approved website publication for Localune 0.12.0 on 2026-12-15.",
+    "date": "2026-12-24",
+    "build": "Localune 0.17.0 · Try Localune",
+    "device_scale_factor": 1.5,
+    "method": "Chrome captures of the app viewport below the website tour bar. Isolated demo data, no DOM edits or operator data.",
     "assets": {
-      "workspaces/library-inspector.png": {
-        "sha256": "6184b8f135fa15e68cef58760b2ccb6b9ad818c906d0e50f95f46b2141dcfd60",
-        "size_bytes": 1033743,
-        "viewport": [
-          1400,
-          900
-        ],
-        "device_scale_factor": 1.5,
-        "date": "2026-12-18",
-        "route": "#/library/:id",
-        "capture": "Live Chrome capture of the demo account inspecting the existing Maya portrait edit. PNG."
-      },
-      "workspaces/chat.png": {
-        "sha256": "9bf8e38c706e4ed9dbf2e9a889b2fb73048b0302dbfe8bc0a4ee055b0837c312",
-        "size_bytes": 446837,
-        "viewport": [
-          1440,
-          920
-        ],
-        "route": "#/chat",
-        "capture": "New local conversation with Featured starters."
-      },
-      "workspaces/podcasts.png": {
-        "sha256": "6f1c9c868a4cfe3ee0e3ff85d513a63c6b59894757afd0d0ffe9643e80c0951d",
-        "size_bytes": 445958,
-        "viewport": [
-          1440,
-          920
-        ],
-        "route": "#/chat",
-        "capture": "Podcasts tab in a new local conversation."
-      },
       "workspaces/agents.png": {
-        "sha256": "c4407bf4cf32be2876c8257b6b63ec580891833be4db89c2e540303c5f6fe41f",
-        "size_bytes": 177258,
+        "sha256": "b5f3967df6c63026d7d17a2baa9178c287dd8e86e7153d86950513193465a4cb",
+        "size_bytes": 196856,
         "viewport": [
           1440,
           920
         ],
-        "date": "2026-12-18",
-        "build": "Localune 0.12.0 frontend, isolated local API and Host Runner",
         "device_scale_factor": 1.5,
         "route": "#/agents",
-        "capture": "Unsubmitted BTC/USD monitoring instruction in the Agents composer. No agent created or enabled."
-      },
-      "workspaces/studio.png": {
-        "sha256": "e0dc7b583c3daa0d0a8601fe7483ad9469c472eddd21e4251d9bb95a5a6178da",
-        "size_bytes": 315689,
-        "viewport": [
-          1440,
-          920
-        ],
-        "date": "2026-12-18",
-        "build": "Localune 0.12.0 frontend, isolated local API and Host Runner",
-        "device_scale_factor": 1.5,
-        "route": "#/studio/materials/:id",
-        "capture": "The getaway, a three-shot storyboard saved via the Studio API with the coastal, Maya edit and newsroom images from this showcase. Revision instructions typed but not submitted."
+        "capture": "Unsent draft of a price alert."
       },
       "workspaces/avatars.png": {
-        "sha256": "edf7534acddf1f714818ba80d57b244785c40e340a5525d924443e687811d04f",
-        "size_bytes": 230033,
+        "sha256": "18fce3f3d722a878f04a76dc387f87db3623dcbb1b9f634c7253fc091ea896a9",
+        "size_bytes": 233465,
         "viewport": [
           1440,
           920
         ],
-        "date": "2026-12-18",
-        "build": "Localune 0.12.0 frontend, isolated local API and Host Runner",
         "device_scale_factor": 1.5,
         "route": "#/avatars",
-        "capture": "Avatar setup with the existing fictional Maya portrait, original-voice synthetic speech as a reference and a new Polish script. Draft only."
+        "capture": "Maya with a voice reference and Polish script."
+      },
+      "workspaces/chat.png": {
+        "sha256": "6170f83d9e3ab513d1b106d901ea751aab29de028ca2d36296de95f646a43067",
+        "size_bytes": 804660,
+        "viewport": [
+          1440,
+          920
+        ],
+        "device_scale_factor": 1.5,
+        "route": "#/chat",
+        "capture": "New conversation with the history panel open."
       },
       "workspaces/editor.png": {
-        "sha256": "a39dc440c2ca086287d0e8c9031eedb30024d928278a195e774ff910cb03f688",
-        "size_bytes": 782011,
+        "sha256": "dadc163d6c66c84799262de60e5516af238c02e1ce7d89c32725dff351ee4b19",
+        "size_bytes": 738526,
         "viewport": [
           1440,
           920
         ],
-        "date": "2026-12-18",
-        "build": "Localune 0.12.0 frontend, installed 0.11.0 API",
         "device_scale_factor": 1.5,
         "route": "#/video?mode=edit",
-        "capture": "Saved two-clip edit in the dedicated non-administrator demo account. Existing coastal video, newsroom avatar and harbor effects. Source preview at 1.5 s, no final render."
+        "capture": "Source preview and timeline with two clips and a voice track."
       },
-      "workspaces/youtube.png": {
-        "sha256": "c1900dc1cf543dc13dbff7a572a5426feec94f54479243f343532075258c511b",
-        "size_bytes": 768279,
+      "workspaces/library-inspector.png": {
+        "sha256": "24b70dc4a8b3e0b43fe6f0bed7ee223a3e47015d978c293322024c9f50535778",
+        "size_bytes": 877818,
         "viewport": [
           1440,
           920
         ],
-        "date": "2026-12-18",
-        "build": "Localune 0.12.0, isolated local API",
         "device_scale_factor": 1.5,
-        "example_url": "https://www.youtube.com/shorts/Localune01A",
-        "route": "#/chat",
-        "capture": "Unsent Chat draft for a Polish avatar retelling. The illustrative YouTube Shorts URL was typed in the composer. No media attached, no video fetched."
-      },
-      "workspaces/portrait.png": {
-        "sha256": "2a71b229bb2bd1848c8a0a2ad49249aff238eb1a0bcce304b842ddcde94528a3",
-        "size_bytes": 173807,
-        "viewport": [
-          1440,
-          1000
-        ],
-        "route": "#/avatars",
-        "capture": "Harbor Stories project with the fictional showcase/maya-edited.webp supplied as a PNG. Speech input empty."
+        "route": "#/library/maya",
+        "capture": "Maya portrait and actions."
       },
       "workspaces/library.png": {
-        "sha256": "afd342d64986a3c43b7e0132cb7e2af775340c28715fc5dc0fb8a5f4016502bc",
-        "size_bytes": 260707,
+        "sha256": "f8da1d8b8d687286a1b45aa7dd71c915f6a2f70f9e1c971272baa6ed8c8a698c",
+        "size_bytes": 1018450,
         "viewport": [
           1440,
           920
         ],
+        "device_scale_factor": 1.5,
         "route": "#/library",
-        "capture": "Search for The Last Ferry in the dedicated demo account. Actual generated portraits, news narration and imported episode recording."
+        "capture": "Demo Library."
+      },
+      "workspaces/podcasts.png": {
+        "sha256": "2050f6dbbc2f0cb15326c6ac7af3b3e2c6f68dc4883c63e2746a1bf8426e8059",
+        "size_bytes": 803982,
+        "viewport": [
+          1440,
+          920
+        ],
+        "device_scale_factor": 1.5,
+        "route": "#/chat",
+        "capture": "Podcast starters."
+      },
+      "workspaces/portrait.png": {
+        "sha256": "896419158954d8dc6a9c18c644c12efa3f5ff3e2cf230767b6784fe87f17aaf4",
+        "size_bytes": 245352,
+        "viewport": [
+          1440,
+          920
+        ],
+        "device_scale_factor": 1.5,
+        "route": "#/avatars",
+        "capture": "Maya with the recording input selected."
+      },
+      "workspaces/studio.png": {
+        "sha256": "5dbd3bf764282b9826d49399945875af886ed15e53fda072c752750bac572f8e",
+        "size_bytes": 335555,
+        "viewport": [
+          1440,
+          920
+        ],
+        "device_scale_factor": 1.5,
+        "route": "#/studio/materials/brass",
+        "capture": "Brass Key storyboard and unsent direction for the final shot."
+      },
+      "workspaces/workflows.png": {
+        "sha256": "4d240fc640d50adb7f3502a1018f707ac768e98923cb6acac2b2733f5e7f4f50",
+        "size_bytes": 648256,
+        "viewport": [
+          1440,
+          920
+        ],
+        "device_scale_factor": 1.5,
+        "route": "#/workflows",
+        "capture": "Built-in production workflows."
+      },
+      "workspaces/youtube.png": {
+        "sha256": "1c0a74d5315f443028593eb10177bcef765bcf4d2441770b711928ddde8b1440",
+        "size_bytes": 814190,
+        "viewport": [
+          1440,
+          920
+        ],
+        "device_scale_factor": 1.5,
+        "route": "#/chat?workflow=avatar-retelling",
+        "capture": "Unsent avatar retelling brief with an illustrative URL."
       }
     }
   },

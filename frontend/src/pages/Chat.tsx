@@ -41,6 +41,7 @@ import PersonalMemory, {
 import ChatWorkPicker from "./ChatWorkPicker";
 import { useThinking } from "./chat-thinking";
 import NewChat from "./NewChat";
+import { chatWorkflow } from "./workflow-cards";
 import ConversationComposer from "./ConversationComposer";
 import { musicScopeReady } from "./music-scope";
 import type { ChatProviderInfo } from "./ChatProviders";
@@ -293,9 +294,6 @@ function ConversationHistory({
           New conversation
         </Link>
       </Button>
-      <Button variant="secondary" asChild>
-        <Link to="/talk">Talk to an avatar</Link>
-      </Button>
       <label className="chat-history-search">
         <span>Conversation history</span>
         <select
@@ -464,8 +462,13 @@ export default function Chat({ assistant = false }: { assistant?: boolean }) {
       onOpen={() => setHistoryOpen(false)}
       onNew={() => {
         setHistoryOpen(false);
-        clearChatDraft("new");
-        clearChatRequest("new");
+        // A workflow draft has its own scope. Never discard the regular draft behind it.
+        if (
+          !chatWorkflow(new URLSearchParams(location.search).get("workflow"))
+        ) {
+          clearChatDraft("new");
+          clearChatRequest("new");
+        }
         setNewDraftKey((value) => value + 1);
       }}
     />
@@ -483,7 +486,9 @@ export default function Chat({ assistant = false }: { assistant?: boolean }) {
       <div
         className={`chat-layout chat-entry-layout ${id ? "chat-conversation-layout" : ""}`}
       >
-        <div className="chat-desktop-history">{history()}</div>
+        <div id="chat-history-panel" className="chat-desktop-history">
+          {history()}
+        </div>
         <Dialog.Root open={historyOpen} onOpenChange={setHistoryOpen}>
           <Dialog.Trigger asChild>
             <Button variant="ghost" className="chat-mobile-history">

@@ -184,8 +184,8 @@ def test_tool_grants_and_revocation(prepared, started, monkeypatch):
     assert alice.post(url, json=q).status_code == 409
 
 
-@pytest.mark.parametrize("turbo", [False, True])
-def test_flashhead_shares_only_the_bound_load_and_retains_reservations(started, turbo):
+@pytest.mark.parametrize("turbo,fallback", [(False, False), (True, False), (True, True)])
+def test_flashhead_shares_only_the_bound_load_and_retains_reservations(started, turbo, fallback):
     from ai_station_runner.live_contract import LiveRequest
     from app.models import ResourceLock, RuntimeInstance
     from app.resources import active_locks, release_run_locks
@@ -244,11 +244,26 @@ def test_flashhead_shares_only_the_bound_load_and_retains_reservations(started, 
             with pytest.raises(ValueError, match="Insufficient"):
                 runner.reserve_devices_from_hardware(db, item, hardware)
             hardware["gpus"][0]["memory_used_mib"] = 3400
-        assert runner.reserve_devices_from_hardware(db, item, hardware) == ("3" if turbo else "7")
+        item.parameters = {**item.parameters, "allow_cpu_transcription": True}
+        if fallback:
+            hardware["gpus"][1]["memory_used_mib"] = 5889
+            with pytest.raises(ValueError, match="6400 MiB"):
+                runner.reserve_devices_from_hardware(db, item, hardware)
+            hardware["gpus"][1]["memory_used_mib"] = 5361
+            hardware["gpus"][0]["memory_used_mib"] = 4989
+            with pytest.raises(ValueError, match="7300 MiB"):
+                runner.reserve_devices_from_hardware(db, item, hardware)
+            hardware["gpus"][0]["memory_used_mib"] = 3859
+        gpu_stt = turbo and not fallback
+        assert runner.reserve_devices_from_hardware(db, item, hardware) == ("3" if gpu_stt else "7")
         assert runner.reserve_devices_from_hardware(db, item, hardware) is None
         native = runner._start(SimpleNamespace(request=lambda *args: args[-1]), item, None, None)
         parsed = LiveRequest.model_validate(native)
-        assert parsed.gpus == ([3, 7] if turbo else [7, 3])
+        assert parsed.gpus == ([3, 7] if gpu_stt else [7, 3])
+        assert bool(parsed.cpu_transcription) == fallback
+        from app.live import view
+
+        assert view(item)["cpu_transcription"] == fallback
         assert parsed.recognizer == ("whisper-turbo-cuda" if turbo else None)
         assert native["renderer"] == "flashhead-lite"
         assert parsed.meeting_camera == ("v4l2" if turbo else None)

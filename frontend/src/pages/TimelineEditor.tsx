@@ -1,3 +1,4 @@
+import { artifactUrl } from "../lib/artifact-url";
 import { useLibraryAssets } from "../components/media/useLibraryAssets";
 import LibraryMore from "../components/media/LibraryMore";
 import ArtifactThumbnail from "../components/media/ArtifactThumbnail";
@@ -392,9 +393,9 @@ function Editor() {
     : undefined;
   const shownVideo =
     view === "preview" && output
-      ? `/api/artifacts/${output.id}/file`
+      ? artifactUrl(output.id, "file")
       : watchedSource?.kind === "video"
-        ? `/api/artifacts/${watchedSource.artifact_id}/file`
+        ? artifactUrl(watchedSource.artifact_id, "file")
         : "";
   function seek(frame: number) {
     const value = Math.max(0, Math.min(total, frame));
@@ -651,7 +652,7 @@ function Editor() {
               ref={audioPreview}
               controls
               preload="metadata"
-              src={`/api/artifacts/${source.artifact_id}/file`}
+              src={artifactUrl(source.artifact_id, "file")}
               aria-label="Selected audio source preview"
               onPlay={() => preview.current?.pause()}
               onLoadedMetadata={(e) => {
@@ -706,7 +707,7 @@ function Editor() {
             </Button>
             {output && matching && (
               <Button asChild variant="secondary">
-                <a href={`/api/artifacts/${output.id}/file`} download>
+                <a href={artifactUrl(output.id, "file")} download>
                   <Download size={15} /> Export film
                 </a>
               </Button>

@@ -1,3 +1,4 @@
+import { workflowCards } from "../src/pages/workflow-cards";
 import type { Artifact, Run } from "../src/api";
 import { initialDefinition } from "../src/components/creative/creative-project";
 import type { CreativeDetail } from "../src/components/creative/creative-context";
@@ -163,13 +164,49 @@ const names = {
   video: "First light",
   speech: "The Last Ferry",
   music: "Brass Key",
-  avatars: "Album introduction",
+  avatars: "Maya · studio introduction",
   timeline: "Coastal cut",
   effects: "Ocean waves",
 };
 const sampleDrafts: Partial<
   Record<CreativeDetail["capability"], CreativeDetail["draft"]>
 > = {
+  avatars: {
+    image: "maya",
+    audio: "narrator",
+    voiceMode: "text",
+    speechText:
+      "Za chwilę pokażę wam, jak powstał ten teledysk. Zaczęło się od jednego zdjęcia i kilku słów.",
+  },
+  timeline: {
+    manifest: {
+      fps: 24,
+      width: 1280,
+      height: 704,
+      clips: ["motion", "shore"].map((artifact_id, index) => ({
+        artifact_id,
+        in_frame: 12,
+        out_frame: 156,
+        start_frame: index * 144,
+        gain: 0.6,
+        muted: false,
+        fade_in_frames: 6,
+        fade_out_frames: 12,
+      })),
+      tracks: [
+        {
+          artifact_id: "narrator",
+          in_sample: 0,
+          duration_frames: 105,
+          start_frame: 54,
+          gain: 1,
+          muted: false,
+          fade_in_frames: 4,
+          fade_out_frames: 6,
+        },
+      ],
+    },
+  },
   images: {
     prompt:
       "A ramen counter in Tokyo at midnight. Rain on glass, warm paper lanterns, a cook at work.",
@@ -237,12 +274,30 @@ export function seedWorkspaces(runs: Run[], library: Artifact[]) {
   }
 }
 
+// Peak envelope of the existing original-voice.mp3 sample (512 equal windows).
+export const sampleWaveform = {
+  id: "narrator-waveform",
+  status: "succeeded",
+  metadata: {
+    waveform: {
+      peaks: Array.from(
+        atob(
+          "AAECHyQcIBoZGhgVFxgXFxghIiMjJiQfISAhICIfIR4cHCAfFhAJChITERALAwEBAQEOLCEYEAsJBwYFBgYGBQUGBgcQND4oLSksKSkoKComKCorKSotKiwsKy0vMC4uLi8tLzIvMTMiKxcfEQICCB02MDEtKSUjHRsaHiIrNDYzPEJEPj9HSUxERUJEPjw6MissMDAzMC8tKiMdGBMPBwQCAgI9NxEwPDg5IyMoKgMCAgEBAQckLConJicmLTMwMjAxMSsPCQQBAgEBAwgbIB0cGxsbGRYWFxUZExMRDw0PDgwKCgkHBgQCAQEAAAAAAAAAAAAAAAAACAQBAAAAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQICAgICAgICAgICAgICAgEBAgEBAQEBAAAAAAAAAAAAAAAAAAABAQIGHzk1Ojg5NktMSUpMTUxGQ0A9NTg8ODIaFw4GAgMPCFNEQT04Oj04OTk3FhUfODk2NjMuLi8uKyskHxsbIyUpLjIyNCk4KRkeJC0cEkZAREpFPTo6Nzw2MS0qJicmJSIjIRsVDAYCAgQIBiwmKyclIh8dGxsZGhkZGhkYFRQTExIREQ8ODAoLCwkJCAcICAUEAQAAAAAABgIBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        ),
+        (c) => c.charCodeAt(0) / 255,
+      ),
+    },
+  },
+};
+
 // Workspaces autosave even when switching tabs. Only draft edits live in this tab.
 export function editDraft(
   path: string,
   method: string,
   body: BodyInit | null | undefined,
 ) {
+  if (method === "POST" && path === "/api/timelines/waveforms/narrator")
+    return sampleWaveform;
   if (!path.startsWith("/api/creative/sessions") || typeof body !== "string")
     return;
   const data = JSON.parse(body);
@@ -277,7 +332,10 @@ export const paths = new Set([
   "/",
   "/home",
   "/chat",
+  "/workflows",
   "/studio",
+  "/studio/series",
+  "/studio/projects",
   "/studio/new",
   "/studio/relay",
   "/studio/materials/new",
@@ -331,6 +389,13 @@ export function workspace(route: string, q: URLSearchParams) {
       return active ? [project] : [];
     case "/creative/projects/relay":
       return project;
+    case "/creation/workflows":
+      return workflowCards.map(({ id, entry }) => ({
+        id,
+        entry,
+      }));
+    case "/studio/episodes":
+      return [];
     case "/studio/materials":
       return active ? [film] : [];
     case "/studio/materials/brass":

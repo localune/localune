@@ -61,9 +61,22 @@ def reserve(session, run, hardware):
         return card["memory_total_mib"] - card["memory_used_mib"]
 
     turbo = params.get("recognizer") == "whisper-turbo-cuda"
-    face, voice = sorted(devices, key=free, reverse=turbo)
-    if free(face) < (7900 if turbo else 6400) or free(voice) < 7300:
-        raise ValueError("Insufficient GPU memory for the avatar. Choose a smaller local language model.")
+    # Match the larger budget to the card with more room. CPU transcription
+    # changes which worker needs that card. Never move voice, face or LLM to CPU.
+    smaller, larger = sorted(devices, key=free)
+    fallback = (
+        turbo and (free(larger) < 7900 or free(smaller) < 7300) and params.get("allow_cpu_transcription")
+    )
+    use_turbo = turbo and not fallback
+    face, voice = (larger, smaller) if use_turbo else (smaller, larger)
+    face_budget = 7900 if use_turbo else 6400
+    if free(face) < face_budget or free(voice) < 7300:
+        raise ValueError(
+            f"Insufficient GPU memory on the station. Face needs {face_budget} MiB "
+            f"(GPU {face}: {free(face):.0f} available), voice needs 7300 MiB "
+            f"(GPU {voice}: {free(voice):.0f} available). Free GPU memory or "
+            "stop the loaded model in Models and choose a smaller Local language model here."
+        )
     session.add_all(ResourceLock(resource_key=key, run_id=run.id) for key in sorted(shared))
     run.actual_gpu = str(face)
     run.allocated_resources = {
@@ -71,6 +84,7 @@ def reserve(session, run, hardware):
         "gpu": str(face),
         "gpus": [str(face), str(voice)],
         "shared_load": params["avatar_load_id"],
+        "cpu_transcription": bool(fallback),
     }
     session.flush()
     return run.actual_gpu
