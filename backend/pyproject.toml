@@ -1,6 +1,6 @@
 [project]
 name = "ai-station"
-version = "0.15.0"
+version = "0.16.0"
 description = "Local-first AI workstation control plane"
 requires-python = ">=3.12"
 dependencies = [
@@ -44,7 +44,7 @@ where = ["."]
 include = ["app*"]
 
 [tool.setuptools.package-data]
-app = ["recipes/*.json","voices/*.wav"]
+app = ["recipes/*.json","voices/*.wav","typefaces/*.ttf","typefaces/OFL.txt"]
 
 [tool.pytest.ini_options]
 pythonpath = [".", "../host-runner", "../scripts"]

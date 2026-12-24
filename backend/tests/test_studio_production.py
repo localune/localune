@@ -64,6 +64,7 @@ class FakeRender:
                 metadata={
                     "frames": Composition.model_validate(run.parameters["composition"]).frames,
                     "fps": 30,
+                    "request_sha256": run.parameters["native_request_sha256"],
                 },
             )
         transition(session, run, RunStatus.SUCCEEDED, event_type="run.completed")

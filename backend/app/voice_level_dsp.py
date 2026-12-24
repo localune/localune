@@ -5,9 +5,22 @@ import math
 from fractions import Fraction
 from pathlib import Path
 
-PROFILE = "speech-volume-v1"
+LEGACY_PROFILE = "speech-volume-v1"
+PREVIEW_PROFILE = "speech-volume-v2"
+PROFILE = "speech-volume-v3"
 MAX_SECONDS = 300
-FILTER = "f=250:g=5:p=0.84:m=6:r=0.12:t=0.01:c=1"
+# A quiet block below the old threshold asked for unity gain, pulling the
+# smoothed envelope down across *preceding* voiced syllables. Keep the gain
+# cap, compressor and limiter but let quiet frames keep the speech envelope.
+# Shorter windows also follow a lower-energy final syllable within a take.
+# DC correction can add an offset to otherwise silent samples after speech.
+# Preserve the exact filter for receipts issued before each revision.
+FILTERS = {
+    LEGACY_PROFILE: "f=250:g=5:p=0.84:m=6:r=0.12:t=0.01:c=1",
+    PREVIEW_PROFILE: "f=250:g=5:p=0.84:m=6:r=0.12:t=0:c=1",
+    PROFILE: "f=150:g=5:p=0.84:m=6:r=0.12:t=0:c=0",
+}
+PROFILES = tuple(FILTERS)
 
 
 def digest(path, check=lambda: None):
@@ -72,10 +85,12 @@ class Meter:
         }
 
 
-def level_wave(source: Path, output: Path, check=lambda: None):
+def level_wave(source: Path, output: Path, check=lambda: None, profile=PROFILE):
     """Decode only owned WAV/MP4 audio and keep its exact decoded sample count."""
     import av
 
+    if profile not in PROFILES:
+        raise ValueError("Unsupported speech volume profile")
     frames_in = frames_out = 0
     offset = None
     if output.exists() or source == output:
@@ -103,7 +118,7 @@ def level_wave(source: Path, output: Path, check=lambda: None):
         compressor = graph.add(
             "acompressor", "threshold=0.0625:ratio=3:attack=10:release=250:knee=2.828:makeup=1:detection=rms"
         )
-        dynamic = graph.add("dynaudnorm", FILTER)
+        dynamic = graph.add("dynaudnorm", FILTERS[profile])
         limiter = graph.add("alimiter", "limit=0.89125:level=0:latency=1")
         fmt = graph.add("aformat", f"sample_fmts=fltp:sample_rates={rate}:channel_layouts={layout}")
         sink = graph.add("abuffersink")
@@ -160,7 +175,7 @@ def level_wave(source: Path, output: Path, check=lambda: None):
         if frames_in != frames_out or not frames_out or after.peak > 0.999:
             raise ValueError("Speech leveling changed timing or exceeded its peak ceiling")
     return {
-        "profile": PROFILE,
+        "profile": profile,
         "sample_rate": rate,
         "channels": channels,
         "samples": frames_out,
@@ -191,7 +206,12 @@ def mux_voice(source, wave_path, output, report, check=lambda: None):
         av.open(raw, format="mov", options={"enable_drefs": "0"}) as src,
         av.open(str(wave_path), format="wav") as audio,
         output.open("xb") as raw_out,
-        av.open(raw_out, "w", format="mp4", options={"movflags": "+faststart"}) as dst,
+        av.open(
+            raw_out,
+            "w",
+            format="mp4",
+            options={"movflags": "+faststart", "movie_timescale": str(report["sample_rate"])},
+        ) as dst,
     ):
         if len(src.streams.video) != 1:
             raise ValueError("Choose a video with one picture stream")

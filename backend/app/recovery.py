@@ -116,7 +116,12 @@ def recover_stale(session: Session, runner: RunnerClient | None = None) -> list[
             session.commit()
             touched.append(run.id)
             continue
-        if run.executor_type in {"studio_audio_step", "studio_production_step", "assistant_studio"}:
+        if run.executor_type in {
+            "studio_audio_step",
+            "studio_production_step",
+            "assistant_studio",
+            "studio_episode",
+        }:
             from app.studio_audio_production import recover_enqueue_step
 
             if recover_enqueue_step(session, run):

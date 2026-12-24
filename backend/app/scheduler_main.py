@@ -8,6 +8,7 @@ import time
 from sqlalchemy.exc import OperationalError
 
 from app.db import control_session_factory, migrate, sqlite_busy, utcnow
+from app.episode_schedule import schedule_episodes
 from app.inference_recovery import expire_residency
 from app.inference_recovery import recover as recover_inference
 from app.llama import reconcile
@@ -30,6 +31,7 @@ def main() -> None:
         session = factory()
         try:
             scheduler_tick(session)
+            schedule_episodes(session)
             session.commit()
             try:
                 recover_inference(session)

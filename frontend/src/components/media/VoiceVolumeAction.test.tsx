@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
@@ -24,7 +30,10 @@ function show(a = source) {
     </QueryClientProvider>,
   );
 }
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 it("queues a separate repair and links to the copy while retaining the original", async () => {
   const fetch = vi.fn().mockImplementation(async (url: string) => {
     if (url.endsWith("/voice-level"))
@@ -60,14 +69,17 @@ it("queues a separate repair and links to the copy while retaining the original"
   expect(call[1].method).toBe("POST");
   expect(JSON.parse(call[1].body).client_request_id).toMatch(/^[a-f0-9-]{36}$/);
 });
-it("avoids processing balanced audio twice", () => {
-  show({
-    ...source,
-    metadata: { audio_leveling: { profile: "speech-volume-v1" } },
-  });
-  expect(screen.getByText("Voice volume balanced")).toBeTruthy();
-  expect(screen.queryByRole("button")).toBeNull();
-});
+it.each(["speech-volume-v1", "speech-volume-v2", "speech-volume-v3"])(
+  "avoids processing %s audio twice",
+  (profile) => {
+    show({
+      ...source,
+      metadata: { audio_leveling: { profile } },
+    });
+    expect(screen.getByText("Voice volume balanced")).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+  },
+);
 it("does not offer processing for trashed media", () => {
   show({ ...source, trashed_at: "2026-11-08T00:00:00Z" });
   expect(screen.queryByRole("button")).toBeNull();

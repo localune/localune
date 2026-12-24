@@ -40,6 +40,25 @@ def bind_voice(session, wrapper):
         or (profile.get("delivery") or {}).get("version") != "chatterbox-controls-v1"
     ):
         return
+    sample = packaged_sample(session, wrapper, language, speaker)
+    cast = {
+        "voice_sample": voice_sample(session, sample.id, verify=True),
+        "voice_language": language,
+        "voice_engine": "chatterbox",
+        "studio_cast": speaker,
+        "cast_review": bool(transcription().get("available")),
+    }
+    wrapper.metadata_json = {**wrapper.metadata_json, "original_voice": cast}
+    append_event(
+        session,
+        wrapper.id,
+        "studio.voice.cast",
+        {"engine": "chatterbox", "language": language, "speaker": speaker},
+    )
+
+
+def packaged_sample(session, wrapper, language, speaker):
+    key = language, speaker
     filename, expected = CAST[key]
     path = Path(__file__).with_name("voices") / filename
     if path.resolve(strict=True) != path or path.stat().st_size > 1024**2:
@@ -63,17 +82,4 @@ def bind_voice(session, wrapper):
     )
     if sample.sha256 != expected or sample.owner_id != wrapper.owner_id:
         raise ValueError("Invalid Studio voice copy")
-    cast = {
-        "voice_sample": voice_sample(session, sample.id, verify=True),
-        "voice_language": language,
-        "voice_engine": "chatterbox",
-        "studio_cast": speaker,
-        "cast_review": bool(transcription().get("available")),
-    }
-    wrapper.metadata_json = {**wrapper.metadata_json, "original_voice": cast}
-    append_event(
-        session,
-        wrapper.id,
-        "studio.voice.cast",
-        {"engine": "chatterbox", "language": language, "speaker": speaker},
-    )
+    return sample
