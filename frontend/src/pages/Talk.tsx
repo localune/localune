@@ -1,3 +1,4 @@
+import { useScreenAwake } from "../lib/screen-awake";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -113,6 +114,7 @@ export default function Talk() {
   const [busy, setBusy] = useState(false);
   const [upload, setUpload] = useState(false);
   const [calling, setCalling] = useState(false);
+  const [volume, setVolume] = useState(200);
   const [muted, setMuted] = useState(false);
   const [text, setText] = useState("");
   const [image, setImage] = useState("");
@@ -130,6 +132,7 @@ export default function Talk() {
   const p = current.profile;
   const webEnabled = p.web && (!meeting || !!p.meeting_web);
   const disabled = busy || upload || calling;
+  useScreenAwake(calling);
   const canSave = !!(
     p.name.trim() &&
     p.model &&
@@ -220,6 +223,7 @@ export default function Talk() {
       );
       if (startMeeting) active.setCameraLabel(cameraLabel);
       call.current = active;
+      if (!startMeeting) active.setVolume(volume);
       await active.unlock();
       const saved = await save();
       if (call.current === active) {
@@ -639,6 +643,26 @@ export default function Talk() {
                 Start without mic
               </Button>
             </div>
+          )}
+          {calling && !meeting && (
+            <label className="talk-volume">
+              Voice volume
+              <input
+                type="range"
+                min="0"
+                max="400"
+                step="10"
+                value={volume}
+                aria-label="Voice volume"
+                aria-valuetext={volume + "%"}
+                onChange={(e) => {
+                  const value = Number(e.currentTarget.value);
+                  setVolume(value);
+                  call.current?.setVolume(value);
+                }}
+              />
+              <span>{volume}%</span>
+            </label>
           )}
           {calling && state.cpuTranscription && (
             <p className="muted">
