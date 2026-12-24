@@ -122,7 +122,9 @@ def test_native_import_load_reinspection_use_one_selected_engine(installed, tmp_
 
 
 @pytest.mark.parametrize("failure", [None, "up", "down", "connection"])
-def test_supervisor_bootstrap_and_shutdown_keep_exact_engine(installed, tmp_path, monkeypatch, failure):
+def test_supervisor_bootstrap_and_shutdown_keep_exact_engine(
+    installed, tmp_path, monkeypatch, capsys, failure
+):
     env = {
         "AI_STATION_DATA_HOST_PATH": str(tmp_path),
         "AI_STATION_RUNNER_SOCKET_DIR": str(tmp_path / "native-runner"),
@@ -165,6 +167,8 @@ def test_supervisor_bootstrap_and_shutdown_keep_exact_engine(installed, tmp_path
     original_run = launch.subprocess.run
 
     def execute(argv, **kwargs):
+        if "app.bootstrap_setup" in argv:
+            assert kwargs["timeout"] == 90
         result = original_run(argv, **kwargs)
         if failure in {"up", "down"} and failure in argv:
             raise launch.subprocess.CalledProcessError(7, argv)
@@ -187,9 +191,11 @@ def test_supervisor_bootstrap_and_shutdown_keep_exact_engine(installed, tmp_path
         )
         return httpx.Response(200, json=payload)
 
-    monkeypatch.setattr(
-        launch.httpx, "Client", lambda **kwargs: original_client(transport=httpx.MockTransport(reply))
-    )
+    def startup_client(**options):
+        assert options == {"timeout": 15, "trust_env": False, "follow_redirects": False}
+        return original_client(transport=httpx.MockTransport(reply), **options)
+
+    monkeypatch.setattr(launch.httpx, "Client", startup_client)
     if failure in {"up", "down"}:
         with pytest.raises(launch.subprocess.CalledProcessError):
             launch.main()
@@ -198,17 +204,34 @@ def test_supervisor_bootstrap_and_shutdown_keep_exact_engine(installed, tmp_path
             launch.main()
     else:
         launch.main()
+    stages = [
+        json.loads(line)["desktop_service_stage"]
+        for line in capsys.readouterr().out.splitlines()
+        if line.startswith('{"desktop_service_stage": ')
+    ]
+    assert stages[-1] == ("starting_services" if failure == "up" else "ready")
+    assert all(stage in launch.DESKTOP_SERVICE_STAGES for stage in stages)
     rows = observations(installed)
     assert rows[0]["args"][:3] == ["context", "inspect", "desktop-linux"]
     commands = [row["args"][2:] for row in rows[1:]]
     assert all(command[:1] == ["compose"] for command in commands)
     assert commands[0][-3:] == ["ps", "--all", "--quiet"]
-    assert commands[1][-6:] == ["up", "--no-build", "--detach", "--wait", "--wait-timeout", "120"]
+    assert commands[1][-8:] == [
+        "up",
+        "--no-build",
+        "--pull",
+        "never",
+        "--detach",
+        "--wait",
+        "--wait-timeout",
+        "300",
+    ]
     assert commands[-1][-3:] == ["down", "--timeout", "10"]
     if failure != "up":
-        assert commands[2][-8:] == [
+        assert commands[2][-9:] == [
             "exec",
             "-T",
+            "--interactive=false",
             "ai-station",
             "python",
             "-m",
@@ -248,8 +271,8 @@ def test_linux_engine_keeps_existing_routing_without_macos_discovery(monkeypatch
         desktop_engine.select(env, expected=("/fixture", "unix:///fixture"))
 
 
-def test_consumer_gate_is_not_removed_by_docker_routing(installed):
-    with pytest.raises(RuntimeError, match="Linux x86-64"):
+def test_docker_routing_does_not_admit_an_unpackaged_mac_checkout(installed):
+    with pytest.raises(RuntimeError, match="complete Mac application package"):
         desktop.prerequisites()
     assert not installed.journal.exists()
 

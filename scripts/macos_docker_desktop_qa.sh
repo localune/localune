@@ -4,6 +4,13 @@
 set -euo pipefail
 umask 077
 
+qa_stage=transport
+if [[ "$#" != 0 ]]; then
+    [[ "$#" == 1 && "$1" == --consumer ]]
+    [[ "${AI_STATION_REAL_MAC_CONSUMER_TESTS:-}" == 1 ]]
+    qa_stage=consumer
+fi
+
 [[ "${AI_STATION_REAL_MAC_DOCKER_TESTS:-}" == 1 ]]
 [[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_REPOSITORY:-}" == localune/localune ]]
 [[ "${GITHUB_ACTOR:-}" == jahu && "${RUNNER_OS:-}" == macOS && "${RUNNER_ARCH:-}" == X64 ]]
@@ -24,6 +31,14 @@ qa_cli=/Applications/Docker.app/Contents/Resources/bin/docker
 desktop_cli() {
     /usr/bin/env -i HOME="$HOME" USER="$qa_user" LOGNAME="$qa_user" \
         PATH=/usr/bin:/bin:/usr/sbin:/sbin LANG=C "$qa_cli" "$@"
+}
+
+publish_stage() {
+    if [[ "$qa_stage" == consumer ]]; then
+        # Same bounded, owner-dispatched status context as the later probe.
+        # Survives a lost hosted VM before the application probe can start.
+        "$qa_python" -IB scripts/macos_qa_status.py "$1"
+    fi
 }
 
 cleanup() {
@@ -51,6 +66,7 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+publish_stage hypervisor
 /usr/bin/xcrun clang -Wall -Wextra -Werror -framework Hypervisor \
     packaging/macos/hypervisor-probe.c -o "$qa_root/hypervisor"
 /usr/bin/codesign --force --sign - --entitlements packaging/macos/hypervisor-probe.entitlements \
@@ -61,18 +77,23 @@ trap 'exit 143' TERM
     "$qa_root/hypervisor.json"
 
 # Exact publisher 4.97.0 Intel DMG and its published checksum, never "latest".
+publish_stage download_desktop
 /usr/bin/curl --fail --location --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 300 \
     https://desktop.docker.com/mac/main/amd64/244584/Docker.dmg -o "$qa_root/Docker.dmg"
+publish_stage verify_desktop
 printf '%s  %s\n' 98da1a82dac734ba6a14c3e0379f5655ce0bd52a04cf8bb47f4e4642c914f695 \
     "$qa_root/Docker.dmg" | /usr/bin/shasum -a 256 -c -
+publish_stage mount_desktop
 mkdir -m 700 "$qa_root/mount"
 /usr/bin/hdiutil attach -readonly -nobrowse -mountpoint "$qa_root/mount" "$qa_root/Docker.dmg"
 touch "$qa_root/mounted"
+publish_stage verify_desktop_signature
 /usr/bin/codesign --verify --deep --strict "$qa_root/mount/Docker.app"
 
 # Docker's documented prerequisite install requires administrator setup. This
 # acts only inside the throwaway developer VM; it does not install on the user's
 # workstation. License acceptance here is confined to this explicit QA operation.
+publish_stage install_desktop
 (
     # The vendor creates root-owned shared application configuration. Inheriting
     # our private QA umask makes it unreadable by its ordinary-user backend.
@@ -83,7 +104,12 @@ touch "$qa_root/mounted"
         PATH=/usr/bin:/bin:/usr/sbin:/sbin LANG=C \
         "$qa_root/mount/Docker.app/Contents/MacOS/install" --accept-license --user="$qa_user"
 )
-touch "$qa_root/desktop-installed"
+"$qa_python" -I - "$qa_root/desktop-installed" <<'PY'
+import json,os,sys
+with open(sys.argv[1], 'x') as target:
+    json.dump({'run_id':os.environ['GITHUB_RUN_ID'], 'uid':os.geteuid(),
+               'installer_sha256':'98da1a82dac734ba6a14c3e0379f5655ce0bd52a04cf8bb47f4e4642c914f695'}, target)
+PY
 [[ -x '/Library/Application Support/com.docker.docker' ]]
 /usr/bin/stat -f '%Sp %Su:%Sg %N' '/Library/Application Support/com.docker.docker'
 if [[ -e '/Library/Application Support/com.docker.docker/install-settings.json' ]]; then
@@ -92,15 +118,26 @@ if [[ -e '/Library/Application Support/com.docker.docker/install-settings.json' 
 fi
 /usr/bin/hdiutil detach "$qa_root/mount"
 rm "$qa_root/mounted"
-# A fresh headless installation has no Launch Services registration yet. Open
-# this exact installed app first; the vendor CLI locates it by bundle identity.
-/usr/bin/open -a /Applications/Docker.app
-desktop_cli desktop start --timeout 240
-# The vendor CLI returns success immediately when the GUI is already running;
-# this does not imply its desktop-linux context or daemon is ready yet.
+# The verified installer belongs only to this fresh QA VM. The signed installed
+# app and checksum evidence are retained; do not carry a second multi-GB copy
+# into the actual image/package/model experiment.
+rm "$qa_root/Docker.dmg"
+# Launch once through Launch Services. A second CLI startup can wait on
+# the same cold VM. Only a verified engine response admits the next step.
+publish_stage start_desktop
+/usr/bin/env -i HOME="$HOME" USER="$qa_user" LOGNAME="$qa_user" \
+    PATH=/usr/bin:/bin:/usr/sbin:/sbin LANG=C /usr/bin/open -a /Applications/Docker.app
+publish_stage waiting_for_linux_engine
 /usr/bin/env -i HOME="$HOME" USER="$qa_user" LOGNAME="$qa_user" \
     PATH=/usr/bin:/bin:/usr/sbin:/sbin LANG=C \
     "$qa_python" -IB scripts/macos_desktop_qa_ready.py | /usr/bin/tee "$qa_root/engine-ready.json"
+publish_stage desktop_engine_ready
+if [[ "$qa_stage" == consumer ]]; then
+    # Fixed fresh-host developer experiment. Actual package/engine/model; its
+    # explicit console path is NOT a complete consumer GUI qualification.
+    "$qa_python" -IB scripts/macos_consumer_probe.py
+    exit 0
+fi
 mkdir -m 700 "$qa_root/Chosen data, Żółw"
 if /usr/bin/env -i HOME="$HOME" USER="$qa_user" LOGNAME="$qa_user" \
     PATH=/usr/bin:/bin:/usr/sbin:/sbin LANG=C \

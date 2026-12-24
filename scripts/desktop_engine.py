@@ -8,6 +8,13 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+# Native Docker Desktop may spend minutes cold-starting its Linux VM services.
+# The same limit bounds Compose and informs the parent supervision deadline.
+MAC_COMPOSE_WAIT_SECONDS = 300
+# The first console invocation starts a separate Python interpreter in the
+# just-started VM. Bound that single call independently of forwarded HTTP.
+MAC_SETUP_CONSOLE_SECONDS = 90
+
 
 @dataclass(frozen=True)
 class DockerEngine:

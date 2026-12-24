@@ -13,10 +13,13 @@ on:
           - platform-checks
           - macos-package
           - windows-probe
+          - macos-consumer-backend
+          - macos-consumer-gui
           - macos-native-checks
           - macos-native-inference
           - macos-desktop-transport
           - macos-native-ui-checks
+          - macos-setup-ui
 permissions:
   contents: read
 jobs:
@@ -195,10 +198,15 @@ jobs:
           .native-mac/native-interface/ai-station-native --native-admin-recovery-smoke
           .native-mac/native-interface/ai-station-native --native-update-ownership-smoke
           .native-mac/application-python/bin/python3.12 -IB scripts/macos_desktop_storage_probe.py
-      - name: Exercise actual application bundle entry with neutral image fixture
+      - name: Exercise actual bundle entry and its native SDK with neutral image fixture
         env:
           TARGET_ARCHITECTURE: ${{ matrix.architecture }}
-        run: .native-mac/application-python/bin/python3.12 -IB scripts/macos_bundle_probe.py "$TARGET_ARCHITECTURE"
+        run: |
+          if [ "${{ inputs.operation }}" = "macos-native-inference" ]; then
+            .native-mac/application-python/bin/python3.12 -IB scripts/macos_bundle_probe.py "$TARGET_ARCHITECTURE" --run-native-inference
+          else
+            .native-mac/application-python/bin/python3.12 -IB scripts/macos_bundle_probe.py "$TARGET_ARCHITECTURE"
+          fi
       - name: Execute the actual bundled interpreter and native dependencies
         if: inputs.operation == 'macos-native-checks'
         env:
@@ -209,6 +217,70 @@ jobs:
         env:
           TARGET_ARCHITECTURE: ${{ matrix.architecture }}
         run: .native-mac/python/bin/python3.12 -IB scripts/macos_package_import_probe.py "$TARGET_ARCHITECTURE" --run-native-inference
+  macos-consumer-backend:
+    # Explicit real 4B CPU model on a fresh PUBLIC standard-free Intel host.
+    if: (inputs.operation == 'macos-consumer-backend' || inputs.operation == 'macos-consumer-gui') && github.event.repository.private == false && github.actor == 'jahu' && github.repository == 'localune/localune'
+    runs-on: macos-15-intel
+    # The actual console scenario completed in minute 44; the former 45-minute
+    # job limit canceled its required owned-Desktop shutdown after that success.
+    timeout-minutes: 95
+    permissions:
+      contents: read
+      statuses: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      AI_STATION_REAL_MAC_DOCKER_TESTS: '1'
+      AI_STATION_REAL_MAC_CONSUMER_TESTS: '1'
+      AI_STATION_REAL_MAC_CONSUMER_GUI_TESTS: ${{ inputs.operation == 'macos-consumer-gui' && '1' || '0' }}
+      AI_STATION_REAL_MAC_STARTUP_PROFILE: '0'
+      PYTHONPATH: backend:host-runner:scripts
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned developer build tools
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --require-hashes -r packaging/macos/checks.lock
+          .venv/bin/python -m pip install --require-hashes -r packaging/macos/build-tools.lock
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+          # Exercise the actual isolated producer imports before installing
+          # Docker or spending time assembling layers and an application image.
+          .venv/bin/python -IB -c 'import sys; sys.path.insert(0, "scripts"); from macos_consumer_probe import producer; producer()'
+      - name: Fresh Docker Desktop and actual package backend
+        run: bash scripts/macos_docker_desktop_qa.sh --consumer
+      - name: Report bounded non-secret experiment status
+        if: always()
+        run: |
+          if [ -f .tools/mac-consumer-experiment/result.json ]; then
+            cat .tools/mac-consumer-experiment/result.json
+          fi
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          receipt = Path('.tools/mac-consumer-experiment/image/build.json')
+          if receipt.is_file():
+              value = json.loads(receipt.read_text())
+              print(json.dumps({key: value.get(key) for key in
+                  ('status', 'source_head', 'platform', 'image_id', 'error_type')}))
+          PY
+  macos-setup-ui:
+    if: inputs.operation == 'macos-setup-ui' && github.event.repository.private == false && github.actor == 'jahu' && github.repository == 'localune/localune'
+    runs-on: macos-15-intel
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --no-fund --no-audit && npm run build
+        working-directory: frontend
+      - run: python3 -IBS scripts/macos_setup_ui_fixture.py
   macos-native-ui:
     # Stock native source, system UI automation; no model/Docker/OS mutation.
     if: inputs.operation == 'macos-native-ui-checks' && github.event.repository.private == false && github.actor == 'jahu' && github.repository == 'localune/localune'
@@ -220,17 +292,7 @@ jobs:
           persist-credentials: false
       - name: Drive actual native windows through Apple UI automation
         timeout-minutes: 6
-        run: |
-          set -euo pipefail
-          mkdir -m 700 .native-mac
-          mkdir -m 700 .native-mac/ui-acceptance
-          /usr/bin/xcodebuild test \
-            -project packaging/macos/acceptance/NativeAcceptance.xcodeproj \
-            -scheme NativeAcceptance -configuration Debug \
-            -destination 'platform=macOS' -parallel-testing-enabled NO \
-            -derivedDataPath "$PWD/.native-mac/ui-acceptance/build" \
-            -resultBundlePath "$PWD/.native-mac/ui-acceptance/result.xcresult" \
-            CODE_SIGN_IDENTITY=-
+        run: python3 -IB scripts/macos_native_ui_probe.py
   macos-desktop-transport:
     # Explicit developer prerequisite install on a fresh standard free public VM.
     # Never run this job on an existing station, a private or a paid runner.

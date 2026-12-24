@@ -1,18 +1,12 @@
 """Internal Linux connection service for the private native Mac Runner."""
 
 import argparse
-import asyncio
 import http.client
 import json
 import os
-import signal
 import socket
 import sys
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import desktop_link  # noqa: E402
 
 SOCKET = Path("/runner/runner.sock")
 CREDENTIALS = Path("/connection")
@@ -27,10 +21,10 @@ def port():
 
 def health():
     """A fixed HTTP health request traverses both sockets and authenticated TLS."""
-    connection = http.client.HTTPConnection("runner", timeout=3)
+    connection = http.client.HTTPConnection("runner", timeout=6)
     channel = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
-        channel.settimeout(3)
+        channel.settimeout(6)
         channel.connect(str(SOCKET))
         connection.sock = channel
         connection.request("GET", "/health", headers={"Connection": "close"})
@@ -48,8 +42,17 @@ def health():
 
 
 async def serve():
+    import asyncio
+    import signal
+    from concurrent.futures import ThreadPoolExecutor
+
     if sys.platform != "linux" or os.geteuid() == 0:
         raise ValueError("The connection service requires an ordinary Linux container user")
+    # Health probes use only the HTTP client. Avoid initializing the
+    # asynchronous server and bridge on every Docker health check.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import desktop_link
+
     selected = port()
     done = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -73,6 +76,8 @@ if __name__ == "__main__":
     try:
         if args.health:
             raise SystemExit(0 if health() else 1)
+        import asyncio
+
         asyncio.run(serve())
     except (OSError, ValueError, RuntimeError):
         # No request, certificate data, native paths or tracebacks in app logs.

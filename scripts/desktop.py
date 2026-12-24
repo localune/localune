@@ -18,6 +18,7 @@ import tarfile
 import tempfile
 import threading
 import time
+import traceback
 import webbrowser
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit, urlunsplit
@@ -29,6 +30,16 @@ READY_FILE = "desktop-ready.json"
 DESKTOP_PROTOCOL = 2
 WSL_UPDATE_PENDING = Path("/usr/lib/ai-station-wsl-update-pending.json")
 DARWIN_RUNTIME_PARENT = Path("/private/tmp")
+STARTUP_STAGES = {
+    "Checking and preparing your private application folder…": "retained_application",
+    "Preparing the bundled application image…": "application_image",
+    "Checking the local web-search component…": "search_image",
+    "Waiting for Docker Desktop's local engine…": "search_engine_wait",
+    "Downloading the web-search component. This only happens once…": "search_download",
+    "Checking private communication and your data filesystem…": "private_bridge",
+    "Checking your persistent application database…": "persistent_database",
+    "Starting your local AI Station…": "application_services",
+}
 # Isolated packaged Python deliberately ignores ambient Python module paths.
 sys.path.insert(0, str(ROOT / "scripts"))
 from desktop_control import DesktopControl  # noqa: E402
@@ -45,6 +56,26 @@ def digest(path):
         while block := handle.read(1024 * 1024):
             result.update(block)
     return result.hexdigest()
+
+
+def startup_failure(error):
+    """Keep a GUI startup fault inspectable without logging exception contents."""
+    value = {
+        "error_type": type(error).__name__,
+        "frames": [
+            {"file": Path(frame.filename).name, "line": frame.lineno, "function": frame.name}
+            for frame in traceback.extract_tb(error.__traceback__)[-12:]
+        ],
+    }
+    if isinstance(error, OSError) and type(error.errno) is int:
+        value["errno"] = error.errno
+    if isinstance(error, subprocess.CalledProcessError) and type(error.returncode) is int:
+        value["return_code"] = error.returncode
+    if getattr(error, "runner_readiness", None) in ("exited", "timed_out"):
+        value["runner_readiness"] = error.runner_readiness
+        if type(getattr(error, "returncode", None)) is int:
+            value["return_code"] = error.returncode
+    print(json.dumps({"desktop_startup_error": value}), file=sys.stderr, flush=True)
 
 
 def require_completed_guest_update():
@@ -249,6 +280,17 @@ def configuration(root):
 
 
 def prerequisites():
+    if platform.system() == "Darwin":
+        from macos_desktop_docker import prerequisites as native_prerequisites
+
+        try:
+            package = manifest(ROOT)
+        except FileNotFoundError:
+            raise RuntimeError(
+                "Open the complete Mac application package; Docker routing alone cannot start AI Station"
+            ) from None
+        native_prerequisites(package, launch_environment())
+        return
     if platform.system() != "Linux" or platform.machine().lower() not in {"amd64", "x86_64"}:
         raise RuntimeError("This desktop package is for Linux x86-64")
     if not shutil.which("docker"):
@@ -329,11 +371,15 @@ def import_image(root, value, log, *, engine=None):
 def launch_environment():
     # The desktop bundle has its own configuration. Shell variables from a
     # developer's other station must not redirect its data, credentials or port.
-    return {
+    environment = {
         key: value
         for key, value in os.environ.items()
         if not key.startswith(("AI_STATION_", "COMPOSE_", "PYTHON"))
     }
+    # Explicit local diagnostics only; never propagate another station's settings.
+    if os.environ.get("AI_STATION_RUNNER_STARTUP_PROFILE") == "1":
+        environment["AI_STATION_RUNNER_STARTUP_PROFILE"] = "1"
+    return environment
 
 
 def browser_url(value):
@@ -434,6 +480,41 @@ def stop(proc):
             ) from None
 
 
+class StartupBudget:
+    """Keep native preflight from consuming the application's readiness window."""
+
+    def __init__(self, *, native, started):
+        self.native = native
+        self.started = started
+        self.application_started = None
+        self.lock = threading.Lock()
+
+    def observe(self, line, observed_at):
+        if not self.native or len(line) > 256:
+            return
+        try:
+            phase = json.loads(line)
+        except ValueError:
+            return
+        if phase != {"desktop_service_stage": "starting_runner"}:
+            return
+        with self.lock:
+            # One transition, inside the original preflight limit. Repeated,
+            # late or unrelated output cannot keep extending startup.
+            if self.application_started is None and self.started <= observed_at <= self.started + 180:
+                self.application_started = observed_at
+
+    @property
+    def deadline(self):
+        with self.lock:
+            if self.application_started is None:
+                return self.started + 180
+            from desktop_engine import MAC_COMPOSE_WAIT_SECONDS, MAC_SETUP_CONSOLE_SECONDS
+
+            # Bound Runner launch, three forwarded reads and console bootstrap.
+            return self.application_started + MAC_COMPOSE_WAIT_SECONDS + 90 + MAC_SETUP_CONSOLE_SECONDS
+
+
 def supervise(
     root,
     config,
@@ -480,6 +561,10 @@ def supervise(
             "--docker-desktop-endpoint",
             engine.identity[1],
         ]
+    budget = StartupBudget(
+        native=engine is not None and engine.identity is not None,
+        started=time.monotonic(),
+    )
     proc = subprocess.Popen(
         [
             str(root / "python/bin/python3"),
@@ -502,6 +587,8 @@ def supervise(
 
     def read():
         for line in proc.stdout:
+            if line.startswith('{"desktop_service_stage":'):
+                budget.observe(line, time.monotonic())
             if line.startswith(READY):
                 try:
                     frame = json.loads(line[len(READY) :])
@@ -520,7 +607,6 @@ def supervise(
     reader.start()
     stopped = control.stop_requested if control is not None else threading.Event()
     try:
-        deadline = time.monotonic() + 180
         while True:
             if stopped.is_set():
                 return
@@ -528,7 +614,7 @@ def supervise(
                 url = ready.get(timeout=0.2)
                 break
             except queue.Empty:
-                if time.monotonic() >= deadline:
+                if time.monotonic() >= budget.deadline:
                     raise RuntimeError(
                         "AI Station did not become ready; inspect the private desktop log"
                     ) from None
@@ -651,13 +737,16 @@ def dialog(*args):
 class Preparation:
     """An indeterminate stage display, never a fabricated transfer percentage."""
 
-    def __init__(self, console, *, heading=None):
+    def __init__(self, console, *, heading=None, cancelable=False):
         self.proc = None
         self.native = None
+        self.cancelable = cancelable
         if not console and platform.system() == "Darwin":
             from macos_desktop_ui import Preparation as NativePreparation
 
-            self.native = NativePreparation(ROOT, heading=heading)
+            self.native = NativePreparation(
+                ROOT, heading=heading, **({"cancelable": True} if cancelable else {})
+            )
             return
         if not console:
             self.proc = subprocess.Popen(
@@ -667,8 +756,18 @@ class Preparation:
             )
 
     def stage(self, text):
+        if text in STARTUP_STAGES:
+            # Fixed phase codes are safe in native/console diagnostics. Never
+            # copy arbitrary presentation text, paths or setup authority here.
+            print(json.dumps({"desktop_startup_stage": STARTUP_STAGES[text]}), flush=True)
         if self.native is not None:
-            self.native.stage(text)
+            if self.cancelable:
+                self.native.update(
+                    text,
+                    cancelable=STARTUP_STAGES.get(text) in {"search_download", "search_engine_wait"},
+                )
+            else:
+                self.native.stage(text)
             return
         if self.proc is None:
             print(text, flush=True)
@@ -678,6 +777,9 @@ class Preparation:
                 self.proc.stdin.flush()
             except BrokenPipeError:
                 pass  # Closing this display does not interrupt image import.
+
+    def canceled(self):
+        return self.native.canceled() if self.native is not None and self.cancelable else False
 
     def close(self):
         if self.native is not None:
@@ -979,7 +1081,9 @@ def main():
             )
             if answer != 0:
                 return
-        progress = Preparation(args.console)
+        progress = Preparation(
+            args.console, **({"cancelable": True} if platform.system() == "Darwin" else {})
+        )
         try:
             progress.stage("Checking and preparing your private application folder…")
             installed = install_copy(root, ROOT, value)
@@ -1045,6 +1149,16 @@ def main():
                         graphics_status = None
                     if graphics_dialog_opened:
                         progress = Preparation(args.console)
+                from desktop_search import prepare as prepare_search
+
+                if not prepare_search(
+                    engine,
+                    value,
+                    log,
+                    stage=progress.stage,
+                    canceled=lambda: control.stop_requested.is_set() or progress.canceled(),
+                ):
+                    return
                 if platform.system() == "Darwin":
                     from desktop_bridge import check as check_bridge
 
@@ -1116,6 +1230,7 @@ if __name__ == "__main__":
         if not {"--console", "--status", "--stop", "--package-check"}.intersection(sys.argv) and (
             platform.system() == "Darwin" or shutil.which("zenity")
         ):
+            startup_failure(error)
             dialog("--error", "--text=" + str(error))
         else:
             raise SystemExit(str(error))

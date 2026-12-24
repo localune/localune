@@ -50,6 +50,7 @@ SOURCE = (
     "scripts/windows_gpu_bundle.py",
     "scripts/desktop_engine.py",
     "scripts/desktop_project.py",
+    "scripts/desktop_search.py",
     "packaging/linux/docker_access.py",
     "packaging/linux/org.ai-station.docker-access.policy",
     "compose.yaml",

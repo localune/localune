@@ -12,7 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from macos_transport_probe import ARCHITECTURES, INFO, command, connection  # noqa: E402
 
 
-def wait_for_engine(timeout=180):
+# A cold nested VM can spend several minutes starting its Linux daemon.
+def wait_for_engine(timeout=420):
     if platform.system() != "Darwin" or platform.machine() != "x86_64" or os.geteuid() == 0:
         raise ValueError("This developer experiment requires an ordinary user on the Intel Mac host")
     deadline = time.monotonic() + timeout

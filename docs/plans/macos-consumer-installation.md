@@ -1,20 +1,34 @@
 # macOS consumer installation — NR-13/14
 
-**Deferred by the owner, 2026-11-03.** macOS is unsupported for release 0.1 and is
-not a Linux/Windows release gate. PR #614 is closed without merging; its feature
-branch and private qualification evidence are retained. The latest complete
-attempt, run41644085267 at `5bf5e4b`, failed during local Docker image inspection:
-the 15-second client limit expired while the Linux engine was still starting;
-Docker's own logs report readiness later. No account/model or full installer
-success follows. The subsequent run41653440443 was canceled at the owner's
-request. Stop further native Mac implementation/qualification for this release.
+## December 18, 2026 qualification
 
-The historical contract below describes future work, not an available installer.
-A remote web client, Linux emulation or an unsigned skeleton does not qualify a
-Mac installation. Preserve the Docker
-control plane, native user Runner and Task → Run → Events → Artifacts lifecycle.
+Work resumed at the owner's request on an isolated test branch. The November
+experiment in #614 stopped during Docker startup before reaching account setup.
 
-## Current code and verified upstream constraints
+* [Intel and Apple Silicon packages](https://github.com/localune/localune/actions/runs/50379871285)
+  passed the integrity check. Those unsigned archives deliberately gate normal launch.
+* [The installed backend on Intel](https://github.com/localune/localune/actions/runs/50382885021)
+  assembled the application, started Docker Desktop and the native Runner, created
+  a first administrator, prepared the engine, downloaded a pinned 4B model,
+  then answered on CPU. After shutdown the reopened station retained the chat
+  and answered again. The experiment confirmed a clean stop.
+* [Stock native controls](https://github.com/localune/localune/actions/runs/50388258622)
+  passed separately. The [first GUI attempt](https://github.com/localune/localune/actions/runs/50389491368)
+  timed out waiting for Docker Desktop's nested Linux daemon. The GUI opened
+  while the daemon remained unreachable. The disposable VM was discarded.
+* [The hosted Metal experiment](https://github.com/localune/localune/actions/runs/50389192358)
+  demonstrated a virtual GPU with insufficient capabilities. Apple Silicon GPU
+  inference still requires a physical test with substantial Metal allocations.
+
+No consumer release follows from these checks. Full graphical setup and
+maintenance, Apple Silicon Docker Desktop integration, hardware GPU tests,
+Developer ID signing, notarization and installation on a clean end-user Mac
+remain separate requirements. Keep the existing Linux and Windows paths
+isolated from the developer experiment.
+
+## Historical implementation notes from November 2026
+
+
 
 The separate manual `macos-native-ui-checks` experiment compiles the unchanged
 native source into an Xcode test application and drives secure fields, explicit

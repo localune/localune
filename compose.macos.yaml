@@ -20,6 +20,11 @@ x-native-client-volumes: &native-client-volumes
 
 services:
   ai-station:
+    # First imports compete with the newly started VM. Keep the actual API
+    # readiness request and allow it to succeed immediately during warm-up.
+    healthcheck:
+      start_period: 120s
+      timeout: 12s
     volumes: *native-client-volumes
     depends_on:
       runner-connection:
@@ -63,11 +68,11 @@ services:
         bind:
           create_host_path: false
     healthcheck:
-      test: [CMD, python, -IB, /app/desktop/desktop_connection.py, --health]
-      interval: 3s
-      timeout: 5s
-      retries: 10
-      start_period: 3s
+      test: [CMD, python, -IBS, /app/desktop/desktop_connection.py, --health]
+      interval: 10s
+      timeout: 12s
+      retries: 6
+      start_period: 30s
 
 volumes:
   # The trusted installer must create and attest this persistent local volume;

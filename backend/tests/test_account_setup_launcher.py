@@ -1,5 +1,6 @@
 """Launcher obtains first-setup authority only from the owned console."""
 
+import subprocess
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -25,6 +26,7 @@ def test_pending_setup_uses_the_api_port_and_fixed_owned_container_console(port)
     run.assert_called_once_with(
         "exec",
         "-T",
+        "--interactive=false",
         "ai-station",
         "python",
         "-m",
@@ -33,6 +35,8 @@ def test_pending_setup_uses_the_api_port_and_fixed_owned_container_console(port)
         ui,
         capture_output=True,
         text=True,
+        stdin=subprocess.DEVNULL,
+        timeout=30,
     )
 
 
@@ -56,3 +60,21 @@ def test_legacy_or_configured_profiles_never_request_a_setup_proof(status, body,
         url = "http://127.0.0.1:8765"
         assert local_entry_url(client, run, url, url) == url
     run.assert_not_called()
+
+
+def test_mac_console_timeout_never_retries_or_uses_a_partial_setup_url():
+    instance = "a" * 32
+    ui = "http://127.0.0.1:8765"
+    run = Mock(side_effect=subprocess.TimeoutExpired("exec", 90, output=b"partial"))
+
+    def respond(request):
+        if request.url.path == "/api/health":
+            return httpx.Response(200, json={"status": "ok", "desktop_instance_id": instance})
+        return httpx.Response(200, json={"setup_required": True})
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        with pytest.raises(subprocess.TimeoutExpired):
+            local_entry_url(client, run, ui, ui, instance_id=instance, native_mac=True)
+    run.assert_called_once()
+    assert run.call_args.kwargs["timeout"] == 90
+    assert run.call_args.kwargs["stdin"] == subprocess.DEVNULL
