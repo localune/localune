@@ -147,6 +147,39 @@ class Reader:
             raise ValueError("The edit would cut the end of a spoken cue")
 
 
+def score_envelope(durations, voices, continuous):
+    """Treat close utterances as one phrase across scene boundaries."""
+    segments = []
+    position = 0
+    for index, duration in enumerate(durations):
+        source = voices.get(index)
+        if source:
+            lead = PAD_FRAMES if continuous else source.get("padding_frames", (PAD_FRAMES,))[0]
+            start = position + lead * SAMPLES_PER_FRAME
+            end = start + math.ceil(Fraction(source["samples"] * RATE, source["sample_rate"]))
+            # Don't raise the score in a short breath between narration takes.
+            if segments and start - segments[-1][1] <= RATE * 0.6:
+                start = segments.pop()[0]
+            segments.append((start, end))
+        position += duration * SAMPLES_PER_FRAME
+    return segments
+
+
+def score_gain(absolute, segments, duck):
+    import numpy as np
+
+    gain = np.ones_like(absolute, dtype=np.float64)
+    attack, release = RATE * 0.16, RATE * 0.36
+    for start, end in segments:
+        if start - attack > absolute[-1]:
+            break
+        if end + release < absolute[0]:
+            continue
+        outside = np.maximum((start - absolute) / attack, (absolute - end) / release)
+        gain = np.minimum(gain, duck + (1 - duck) * np.clip(outside, 0, 1))
+    return gain
+
+
 def mix(
     storyboard,
     voices,
@@ -175,6 +208,7 @@ def mix(
         if continuous and set(voices) != {0}:
             raise ValueError("Continuous narration requires one complete recording")
         durations = [storyboard.frames] if continuous else [s.duration_frames for s in storyboard.scenes]
+        segments = score_envelope(durations, voices, continuous)
         for index, duration in enumerate(durations):
             frames = duration * SAMPLES_PER_FRAME
             source = voices.get(index)
@@ -208,13 +242,7 @@ def mix(
                         absolute = np.arange(position + local, position + local + count, dtype=np.float64)
                         fade = np.minimum(1.0, (total - 1 - absolute) / RATE)
                         fade *= np.minimum(1.0, absolute / (RATE * 0.35))
-                        if source:
-                            # Smooth 120-ms attack/release around the spoken cue;
-                            # no per-syllable music pumping.
-                            times = np.arange(local, local + count, dtype=np.float64)
-                            before = np.clip((onset - times) / (RATE * 0.12), 0.0, 1.0)
-                            after = np.clip((times - onset - source_samples) / (RATE * 0.12), 0.0, 1.0)
-                            fade *= duck + (1.0 - duck) * np.maximum(before, after)
+                        fade *= score_gain(absolute, segments, duck)
                         signal += values * (music_gain * fade[:, None])
                     if not np.isfinite(signal).all():
                         raise ValueError("The soundtrack bus is not finite")
@@ -249,4 +277,5 @@ def mix(
         "music_gain": music_gain,
         "duck": duck,
         "profile": "studio-pcm48-v1",
+        "music_envelope": "phrase-v2",
     }

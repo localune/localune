@@ -1341,7 +1341,7 @@ def test_mcp_speech_preserves_default_voice_leveling_and_native_media(audio_brid
         assert result["status"] == "succeeded", result["error"]
         [artifact] = result["artifacts"]
         saved = session.get(Artifact, artifact["id"])
-        assert saved.metadata_json["audio_leveling"]["profile"] == "speech-volume-v1"
+        assert saved.metadata_json["audio_leveling"]["profile"] == "speech-volume-v3"
         assert saved.parent_artifact_ids == [source["id"]]
         retrieve = TOOLS["get_artifact"]
         details, media = retrieve.handler(

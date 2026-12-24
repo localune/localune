@@ -381,3 +381,18 @@ def test_stop_during_mastering_publishes_no_partial_soundtrack(monkeypatch):
         assert client.get("/api/runs/" + queued["id"]).json()["status"] == "canceled"
         assert client.get("/api/artifacts?run_id=" + queued["id"]).json() == []
         assert len(client.get(f"/api/studio/materials/{row['id']}/revisions").json()) == 1
+
+
+def test_short_breath_does_not_raise_background_score_across_shot_boundary():
+    import numpy as np
+    from app.studio_pcm import RATE, score_envelope, score_gain
+
+    source = {"sample_rate": RATE, "samples": int(0.8 * RATE), "padding_frames": [4, 0]}
+    segments = score_envelope([30, 30, 30, 30], {0: source, 1: source, 3: source}, False)
+    assert len(segments) == 2
+    around_cut = np.arange(RATE - 8000, RATE + 8000)
+    assert np.allclose(score_gain(around_cut, segments, 0.24), 0.24)
+    fresh = score_gain(np.arange(4 * RATE), segments, 0.24)
+    assert fresh[int(2.6 * RATE)] == 1
+    assert np.max(np.abs(np.diff(fresh))) < 0.001
+    assert fresh[int(3.55 * RATE)] == 0.24

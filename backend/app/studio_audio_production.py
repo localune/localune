@@ -617,6 +617,7 @@ def recover_enqueue_step(session, run):
     key = {
         "studio_audio_step": "studio_audio_root_id",
         "studio_production_step": "studio_production_root_id",
+        "studio_episode": "episode_root_id",
     }.get(run.executor_type)
     if run.executor_type == "assistant_studio":
         from app.assistant_controller import verify_wrapper

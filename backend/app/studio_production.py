@@ -579,6 +579,14 @@ class StudioProductionExecutor:
                 child.parameters = {**child.parameters, "review_generated_voice": True}
             if cast.get("studio_cast") and body.voice and body.voice.engine == "chatterbox":
                 child.parameters = {**child.parameters, "studio_cast": cast["studio_cast"]}
+            if speaker := root.parameters.get("episode_speaker"):
+                from app.transcription import capabilities
+
+                child.parameters = {
+                    **child.parameters,
+                    "studio_cast": speaker,
+                    "review_generated_voice": bool(capabilities().get("available")),
+                }
             attach(session, run, root, child)
             follow(session, run, root, {"kind": "audio", "run_id": child.id})
         else:

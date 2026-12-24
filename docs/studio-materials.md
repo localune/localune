@@ -391,3 +391,113 @@ requires a local chat model, a vision model with its projector, text-to-video
 generation, Studio export and the selected audio engines. If the renderer
 shows as unavailable after updating, prepare it again in Studio. Each new take
 is a separate generation. Runtime depends on hardware and the number of cuts.
+
+## Produce a documentary series
+
+Open **Studio → Documentary series → New episode**. Name the series and describe
+what should make a story worth telling. For example, try “Look for a true
+story behind a current headline. Start with one puzzling object, follow its
+history and end with what the evidence still cannot tell us.” The editor
+chooses a topic. It does not need a script, footage or a channel login.
+
+Start with a pilot. The current workflow produces an English 16:9 film
+(target 4–36 minutes) and one to three individually scripted 9:16 shorts.
+Length follows the measured narration. Choose the local editor and either
+packaged synthetic voice. The same voice sample, visual direction and score
+brief guide every part. The score is generated separately for each chapter.
+Use **Use settings** to make another episode with the same profile.
+The editor plans each shot against its spoken line and checks new directions
+against recent compositions. A compatible local text-to-video model can
+animate up to three events per chapter and two per short. When archive search
+is on but yields no usable moving footage, Studio fills gaps up to five
+events per chapter and three per short. Without motion
+generation, the edit still combines illustrations with chapter titles,
+animated comparisons, close-ups and transitions. With an authorized
+portrait, chapter boundaries are reserved for the speaker.
+
+New vertical exports have permanent English captions. The highlighted word
+follows an estimate based on speech energy, pauses and the length of each
+word in the script. Timing can drift within a line. Check on a phone with
+the sound muted. Use the clean chapter exports in Studio for a different
+caption style. The final picture pass verifies the encoded soundtrack and
+its timestamps and publishes the cuts together. Generated scenes are
+illustrations. The **Find archive footage and photos** option searches NASA, Wikimedia
+Commons and Openverse using terms in public evidence. These services and
+their media hosts can observe requests. Disable the option before submitting
+to skip archive traffic. Localune checks the selected clips for usable motion,
+avoids duplicate views and asks a local vision model to check the frame for
+obstructions before comparing its subject to the narration. Without a local
+visual check or a suitable match it keeps
+the generated shot. A photograph can appear as an animated inset. English
+captions remain visible over archive material in shorts.
+
+The source notes include the insert times, original pages, credit information
+and catalog rights labels. These are leads for editorial review. Check
+attribution, reuse rights, people, brands and factual context before release.
+A search hit and a matching picture cannot authenticate an event.
+
+Prepare local chat, image generation, Chatterbox English, instrumental music
+and Studio export. Transcription enables automated narration checks and
+limited retakes. Presenter shots also need the local avatar runtime.
+A full production can keep the workstation busy for hours. Stop it from the
+episode row. Completed chapters remain available in Studio.
+
+The editor reads public search-interest and news feeds, popular Wikipedia
+pages, search results and bounded excerpts. The topic picker sees your brief
+and recent titles locally. Search phrases are built separately from public
+headlines and public excerpts. Trends and search requests require internet
+access. Search providers and publishers can observe those requests. Fresh
+headlines can refer to old work. Popularity signals do not measure predicted
+views on any specific platform.
+
+Review the sources, description, spoken script and chapter timing in the
+episode's editorial notes. The final script review asks the local model to
+distinguish the event in the headline from related events, and select supporting
+passages for every spoken line after edits. The server verifies the reference IDs
+and records original excerpt offsets. Missing assessments or unresolved edits
+block recording. This checks traceability, not factual accuracy. Three domains
+can still repeat a single source. The local model checks its own work and
+can make mistakes. Check factual claims against original evidence, consider
+rights to any supplied likeness and apply appropriate disclosure for synthetic
+media. The SRT links use the measured scene clock and estimate cue breaks
+within each line. They do not perform word alignment.
+
+The final film, shorts and notes appear in Library. Untouched intermediates
+move to Working after successful assembly. No files are automatically posted.
+There is no social account connection.
+
+### Optional evening production
+
+Scheduling starts off. After reviewing a successful pilot, open **Schedule
+future episodes** to explicitly enable a 21:00 start every evening or every
+other evening in the browser's time zone. Leave the station running.
+The scheduler skips missed starts after one hour and skips a slot while
+another episode is active for this owner. An unsuccessful scheduled episode
+pauses subsequent production. **Turn off schedule** stops future starts.
+Use **Stop production** separately to stop current work. Start time does
+not guarantee completion by morning.
+
+### Voice continuity
+
+The speech finisher no longer reduces gain on preceding words just because
+a quiet pause follows them. The original delivery can still soften. A brief gap between adjacent takes keeps the underscore
+at its narration level. There is no need to change the narration prompt.
+
+For pilots made with the earlier speech profile, an internal maintenance
+operation can rebuild sound from retained original takes and the score.
+It needs the recorded digests, original voice files, Library sources and
+completed picture. The worker verifies video packets and timestamps, keeps
+the old files and publishes replacement cuts together. It cannot recover
+purged sources. This operation is not part of the automatic schedule or
+available as a public HTTP route.
+
+### Episode thumbnails
+
+New documentary cuts queue a separate local thumbnail job. Studio shows the
+JPEG next to the finished cuts and stores it in the Library. Older episodes
+can use **Create YouTube thumbnail** while their original opening chapter is
+still available. The worker samples the first chapter before archive inserts
+and graphics, compares exposure, detail and text space, then sets the chapter
+title and channel name on a 3840 × 2160 canvas. Frame detail comes from the
+1080p cut. Thumbnail creation does not require another film render or connect
+to YouTube. The thumbnail can fail independently of an already delivered film.
