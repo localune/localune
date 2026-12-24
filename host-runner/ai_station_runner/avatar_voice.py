@@ -9,7 +9,30 @@ from pathlib import Path
 from ai_station_runner.live_ipc import bind_parent, read_sync, snapshot_bytes, write_sync
 
 
-def render(model, cache, words):
+class ReplyVoice:
+    """Keep the original reference plus one complete phrase, never a growing history."""
+
+    def __init__(self, reference):
+        self.reference = reference
+        self.reset()
+
+    def reset(self):
+        self.prompt = self.reference
+
+    def remember(self, model, words, patches):
+        # The streaming API exposes a rolling list. Only the newest latent of
+        # each step belongs to this patch. Never promote warmup, cut or empty speech.
+        if self.prompt is self.reference and 8 <= len(patches) < MAX_PATCHES:
+            import torch
+
+            features = torch.cat(patches, dim=1).squeeze(0).float().cpu()
+            self.prompt = model.merge_prompt_cache(self.reference, words.rstrip() + " ", features)
+
+
+MAX_PATCHES = 310
+
+
+def render(model, cache, words, reply=None):
     import numpy as np
     import torch
 
@@ -18,17 +41,23 @@ def render(model, cache, words):
         target_text=words,
         prompt_cache=cache,
         inference_timesteps=4,
-        max_len=310,
+        max_len=MAX_PATCHES,
         cfg_value=2.0,
     )
+    anchor = []
     with contextlib.closing(patches):
-        for result, _, _ in patches:
+        for result, _, history in patches:
+            if reply is not None and cache is reply.reference:
+                anchor.append(history[-1].detach().clone())
             pcm = result.numpy().reshape(-1)
             if not np.isfinite(pcm).all() or len(pcm) % 1920 or not 1920 <= len(pcm) <= 8 * 1920:
                 raise ValueError("Invalid streaming audio patch")
             # Half-band low pass then decimate from 48 to 24 kHz.
             pcm = np.convolve(pcm, [-0.032, 0, 0.282, 0.5, 0.282, 0, -0.032], mode="same")[::2]
             yield b"A" + np.rint(np.clip(pcm, -1.0, 1.0) * 32767).astype("<i2").tobytes()
+
+    if reply is not None:
+        reply.remember(model, words, anchor)
 
 
 def run(request, target):
@@ -60,11 +89,15 @@ def run(request, target):
                 if i >= 6:
                     break
         write_sync(target, b'J{"ready":true}')
+        reply = ReplyVoice(cache)
         audio = None
         while (raw := read_sync(sys.stdin.buffer)) is not None:
-            if raw[:1] == b"S" and audio is None and 1 < len(raw) <= 1401:
-                audio = render(model, cache, raw[1:].decode("utf8"))
+            if raw[:1] in (b"S", b"C") and audio is None and 1 < len(raw) <= 1401:
+                if raw[:1] == b"S":
+                    reply.reset()
+                audio = render(model, reply.prompt, raw[1:].decode("utf8"), reply)
             elif raw == b"X":
+                reply.reset()
                 if audio is not None:
                     audio.close()
                     audio = None

@@ -1,3 +1,4 @@
+import { useScreenAwake } from "../lib/screen-awake";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -50,6 +51,7 @@ export default function Live() {
   const cancelled = useRef(false);
   const live = status.connected === true;
   const busy = !status.stopped && (starting || !!runId);
+  useScreenAwake(busy);
   const secure =
     window.isSecureContext && !!navigator.mediaDevices?.getUserMedia;
   const capabilities = useQuery({

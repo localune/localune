@@ -16,6 +16,7 @@ const calls = vi.hoisted(() => ({
   stop: vi.fn(),
   start: vi.fn(),
   label: vi.fn(),
+  volume: vi.fn(),
   route: vi.fn<(route: string) => void>(),
   ask: vi.fn(),
   interrupt: vi.fn(),
@@ -30,6 +31,7 @@ vi.mock("../lib/avatar-call", () => ({
     ) {}
     unlock() {}
     setCameraLabel = calls.label;
+    setVolume = calls.volume;
     start(id: string, version: number, mic: boolean, ...extra: unknown[]) {
       calls.start(id, version, mic, ...extra);
       calls.route.mockImplementation((speakerRoute: string) =>
@@ -132,6 +134,11 @@ it("requires rights, saves private inputs before calling and keeps direct search
   await waitFor(() =>
     expect(calls.start).toHaveBeenCalledWith("profile", 1, false),
   );
+  expect(calls.volume).toHaveBeenCalledWith(200);
+  fireEvent.change(screen.getByRole("slider", { name: "Voice volume" }), {
+    target: { value: "270" },
+  });
+  expect(calls.volume).toHaveBeenLastCalledWith(270);
   fireEvent.change(screen.getByLabelText("Message"), {
     target: { value: "Hello" },
   });

@@ -2,6 +2,8 @@
 
 The phone connects to your existing Localune PC. Android handles QR scanning, address validation, reconnecting and the connection menu. The signed-in workspace runs in Android System WebView using the UI served by that PC. Models stay on the PC. No Localune cloud service or store account is required.
 
+On HTTPS, the station requests a screen wake lock during avatar calls, Live sessions and video playback. The request ends when the session stops, playback pauses or the workspace is hidden. Returning to an ongoing session requests it again. Keep Android System WebView current. Power saving policies can deny this request. No system timeout is changed.
+
 ## Connect
 
 1. Install the preview APK on Android 10 or later. Keep Android System WebView updated.

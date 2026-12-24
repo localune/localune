@@ -626,7 +626,7 @@ def test_speech_continuation_shares_a_render_window_and_clock(monkeypatch):
             next_phrase,
         )
         assert count == 26 * 960
-        assert commands == [b"Sfirst", b"N", b"Ssecond", b"N", b"N", b"N"]
+        assert commands == [b"Sfirst", b"N", b"Csecond", b"N", b"N", b"N"]
         assert sent == [b"a" * flow.BLOCK] * 8 + [b"b" * flow.BLOCK] * 18
         assert face == [b"S" + b"".join(sent[:24]), b"C" + b"".join(sent[24:])]
 
@@ -736,7 +736,51 @@ def test_flashhead_reserves_each_following_phrase_before_ack(monkeypatch, overru
             assert not offered
         else:
             assert await run == 16 * stream.SAMPLES
-            assert prompts == [b"Sstart", b"Snext"]
+            assert prompts == [b"Sstart", b"Cnext"]
             assert len(offered) == 1
 
     asyncio.run(asyncio.wait_for(scenario(), 2))
+
+
+def test_private_voice_anchor_is_bounded_and_reset_between_replies(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    from ai_station_runner.avatar_voice import MAX_PATCHES, ReplyVoice
+
+    class Features:
+        def squeeze(self, dimension):
+            assert dimension == 0
+            return self
+
+        def float(self):
+            return self
+
+        def cpu(self):
+            return self
+
+    def join(values, dim):
+        assert values == list(range(9)) and dim == 1
+        return Features()
+
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(cat=join))
+    reference = {"ref_audio_feat": object()}
+    merged = []
+
+    def merge(base, words, features):
+        assert base is reference and isinstance(features, Features)
+        merged.append(words)
+        return {**base, "prompt_text": words, "audio_feat": features}
+
+    model = SimpleNamespace(merge_prompt_cache=merge)
+    voice = ReplyVoice(reference)
+    for count in (0, 7, MAX_PATCHES):
+        voice.remember(model, "partial", list(range(count)))
+        assert voice.prompt is reference
+    voice.remember(model, "Opening.  ", list(range(9)))
+    first = voice.prompt
+    assert first["ref_audio_feat"] is reference["ref_audio_feat"]
+    voice.remember(model, "Next.", list(range(12)))
+    assert voice.prompt is first and merged == ["Opening. "]
+    voice.reset()
+    assert voice.prompt is reference and "prompt_text" not in reference

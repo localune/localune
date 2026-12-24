@@ -246,7 +246,40 @@ export class SpeechGate {
   }
 }
 
+// Gain acts on playback only. A fixed soft knee leaves quiet samples linear
+// and restrains peaks without a compressor's changing gain between sentences.
+export function voiceCurve() {
+  const curve = new Float32Array(4097);
+  for (let i = 0; i < curve.length; i++) {
+    const sample = 4 * (i / 2048 - 1);
+    const x = Math.abs(sample);
+    curve[i] =
+      x <= 0.7
+        ? sample
+        : Math.sign(sample) * (0.7 + 0.28 * Math.tanh((x - 0.7) / 0.28));
+  }
+  return curve;
+}
+
 export class AvatarCall {
+  private playbackGain?: GainNode;
+  setVolume(percent: number) {
+    if (!Number.isFinite(percent)) return;
+    const gain = Math.max(0, Math.min(400, percent)) / 400;
+    if (!this.playbackGain) {
+      this.playbackGain = this.context.createGain();
+      const limiter = this.context.createWaveShaper();
+      limiter.curve = voiceCurve();
+      this.playbackGain.gain.value = gain;
+      this.playbackGain.connect(limiter).connect(this.context.destination);
+    } else {
+      this.playbackGain.gain.setTargetAtTime(
+        gain,
+        this.context.currentTime,
+        0.012,
+      );
+    }
+  }
   private context: AudioContext;
   private socket?: WebSocket;
   private stream?: MediaStream;
@@ -627,7 +660,7 @@ export class AvatarCall {
     }
     const source = this.context.createBufferSource();
     source.buffer = buffer;
-    source.connect(this.context.destination);
+    source.connect(this.playbackGain ?? this.context.destination);
     this.meeting?.tap(source);
     this.sources.add(source);
     source.onended = () => {
@@ -836,6 +869,7 @@ export class AvatarCall {
     this.socket?.close();
     this.idle?.close();
     this.node?.disconnect();
+    this.playbackGain?.disconnect();
     this.stream?.getTracks().forEach((t) => t.stop());
     void this.context.close();
     this.cancelRun();
