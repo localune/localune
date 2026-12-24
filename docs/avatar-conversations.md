@@ -169,3 +169,9 @@ Whisper detects language and decodes each short utterance from the same encoder 
 Stop, disconnect and worker recovery reuse Live ownership and fencing. Raw stream content does not go through the Run event log. Interruptions advance a turn identifier and retire queued audio and images. A closed microphone stream is never replayed on recovery.
 
 Normal tests use fake models and an isolated socket. Hardware qualification requires explicit opt-in, an authorized portrait and voice, an idle card and the exact installed dependencies. Check cold start, a Polish and an English question, transcribed text, audible playback, interruption, a call longer than 15 seconds, account revocation and release of the native process. The [roadmap](plans/realtime-avatar-assistant.md) separates future model experiments and meeting integrations from this profile.
+
+### Voice continuity and playback
+
+During a FlashHead reply, the voice worker keeps the original voice reference and the first complete spoken phrase as a short example for the following phrases. It never builds a growing recording. A new speech sequence starts from the original voice reference. The example stays in the private worker and is discarded on reset or exit.
+
+Use **Voice volume** during a private call to adjust playback on the listening device. The default 200% doubles quieter samples, with soft limiting on peaks. Changing it also affects speech already queued for playback. It leaves microphone input and meeting output unchanged.
