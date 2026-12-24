@@ -2,7 +2,7 @@
 
 The public site is **https://localune.dev**, hosted on Cloudflare Pages from
 `master`. The landing page and installation guide use `site.config.json` for
-release filenames and links. The current candidate is **0.16.0**.
+release filenames and links. The current candidate is **0.17.0**.
 Update the configuration and the version link below the download buttons together when preparing a
 release, then verify the compiled output against the GitHub release assets.
 See [the release checklist](../docs/release-policy.md#public-release-information).
@@ -182,18 +182,16 @@ models, secrets or private workstation endpoints belong in the public output.
 - The home page uses original decorative dawn illustrations, with a separate
   composition for small screens. The app and website share the crescent and
   desktop landscape. See `asset-provenance.json` for hashes and capture details.
-- The installation and workspace previews use an isolated build with demo
-  data for setup, Chat starters, drafts and the avatar in progress. The Library
-  and gallery inspector views, gallery conversation and Live sessions show real
-  work in the dedicated Localune demo account. The new Library screenshot
-  captures a previously featured portrait edit at 1.5× device scale.
+- The workspace gallery shows the Try Localune build with sample projects,
+  captured at 1.5× scale below the tour bar. Installation uses isolated setup
+  data. The gallery conversation and Live sessions use a dedicated demo account.
 - Keep supported systems, unsigned Windows installer status and pending Windows
   GPU qualification visible. macOS remains unsupported. The FAQ links to the
   QA workbook, issue tracker and feedback form.
 - Chat, Library, Video and Agents captures are real application screens.
   The homepage shows an unsent BTC/USD agent request. The Studio storyboard
   and avatar script are examples of editing. The timeline shows a saved edit
-  with two existing clips and a sound effects track in the demo account.
+  with two existing clips and a voice track in the interactive demo.
   These screenshots do not document a finished film or an active schedule.
   The chart and report come from a separate verified run. The gallery uses
   results and recipe views from a dedicated demo account. No operator data belongs on the public site.

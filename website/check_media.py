@@ -150,7 +150,7 @@ def verify(site: Path, channel: str | None):
             assert page.locator("dialog[open] img").get_attribute("src").endswith("library-inspector.png")
             page.keyboard.press("Escape")
             page.locator("#library").focus()
-            for view in ("chat", "agent-setup", "studio", "avatars", "editor", "library"):
+            for view in ("chat", "productions", "agent-setup", "studio", "avatars", "editor", "library"):
                 page.keyboard.press("ArrowRight")
                 assert page.locator(".workspace:visible").get_attribute("id") == f"sample-{view}"
                 panel = page.locator(f"#sample-{view} .screen")

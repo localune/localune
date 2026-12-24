@@ -1,3 +1,4 @@
+import { podcast, short } from "./workflow-cards";
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -5,12 +6,10 @@ import {
   AudioLines,
   Bot,
   Camera,
-  Clapperboard,
   Film,
   Image,
   Mic,
   Music,
-  Podcast,
   ScanFace,
   Sparkles,
   Video,
@@ -24,22 +23,6 @@ type Starter = {
   icon: LucideIcon;
 } & ({ prompt: string; hint: string } | { path: string });
 
-const podcast: Starter = {
-  title: "Retell a podcast",
-  icon: Podcast,
-  detail: "Full episode → narrated MP3",
-  prompt:
-    "Retell this entire podcast in my voice, using fresh wording. Keep the names, examples and arguments in order. Return one MP3.",
-  hint: "Attach an MP3 or MP4 with Add podcast, then use Add recording for a separate voice sample. Use a voice and episode you have permission to reuse.",
-};
-const short: Starter = {
-  title: "Remake a YouTube Short",
-  icon: Clapperboard,
-  detail: "Video → talking avatar",
-  prompt:
-    "Make a talking avatar with this portrait and voice sample. Retell the first 30 seconds of my YouTube video in different words. Keep the main points and the original language.",
-  hint: "Paste a public YouTube link into this message, enable Web search and attach a portrait and voice sample you have permission to use.",
-};
 const voice: Starter = {
   title: "Clone your voice",
   icon: Mic,

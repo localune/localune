@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 
 from app.chat_providers import BUILTIN_KEY, snapshot_provider
+from app.creation_workflows import SERIES
 from app.creative_projects import Identity
 from app.db import utcnow
 from app.dependencies import depend_on
@@ -30,7 +31,7 @@ from app.studio_schema import Create, Shot, Storyboard, StudioOptions
 from app.task_control import cancel_task, lock_task
 
 router = APIRouter(prefix="/api/studio/episodes", tags=["Studio episodes"])
-NAME = "studio_episode"
+NAME = SERIES.executor
 PERMS = ["filesystem_read", "workspace_write"]
 
 

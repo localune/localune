@@ -126,6 +126,11 @@ function fixture(
       <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/studio" element={<Studio />} />
+          <Route
+            path="/studio/projects"
+            element={<Studio section="projects" />}
+          />
+          <Route path="/studio/series" element={<Studio section="series" />} />
           <Route path="/studio/new" element={<StudioProject create />} />
           <Route path="/studio/:id" element={<StudioProject />} />
         </Routes>
@@ -158,6 +163,10 @@ it("creates a project with just a name, then opens its identity without running 
 
 it("shows recognizable project cards and makes archived projects accessible", async () => {
   fixture("/studio");
+  expect(
+    await screen.findByRole("heading", { name: "Materials" }),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("link", { name: "Projects" }));
   const card = await screen.findByRole("link", { name: /Learning studio/ });
   expect(card.getAttribute("href")).toBe("/studio/project-one");
   fireEvent.click(screen.getByRole("button", { name: "Archived" }));
@@ -222,7 +231,7 @@ it("archives without deletion and can restore the same identity", async () => {
 });
 
 it("offers an intentional empty state with a direct project creation action", async () => {
-  fixture("/studio", { empty: true });
+  fixture("/studio/projects", { empty: true });
   await screen.findByRole("heading", {
     name: "Start with a world of your own",
   });
@@ -236,7 +245,7 @@ it("offers an intentional empty state with a direct project creation action", as
 it("starts a private pilot only after explicit submission and never opts into a schedule", async () => {
   const { mutations } = fixture("/studio");
   fireEvent.click(
-    await screen.findByRole("button", { name: /Documentary series/ }),
+    await screen.findByRole("link", { name: /Documentary series/ }),
   );
   fireEvent.click(await screen.findByRole("button", { name: "New episode" }));
   fireEvent.change(screen.getByLabelText("Series name"), {
@@ -283,7 +292,7 @@ it("keeps the YouTube cover separate from playable cuts, source notes and subtit
   };
   fixture("/studio", { episodes: [row] });
   fireEvent.click(
-    await screen.findByRole("button", { name: /Documentary series/ }),
+    await screen.findByRole("link", { name: /Documentary series/ }),
   );
   const link = await screen.findByRole("link", {
     name: "Download YouTube thumbnail",

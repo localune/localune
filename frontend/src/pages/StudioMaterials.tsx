@@ -38,8 +38,11 @@ export default function StudioMaterials({
     <section className="studio-material-browser" aria-label="Studio materials">
       <div className="studio-material-heading">
         <div>
-          <span className="eyebrow">THE STORIES YOU'RE MAKING</span>
+          <span className="eyebrow">STUDIO</span>
           <h2>Materials</h2>
+          <p className="muted">
+            Edit scripts and scenes, compare versions and export finished cuts.
+          </p>
         </div>
         {!readOnly && (
           <Button asChild>

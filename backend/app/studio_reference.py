@@ -16,6 +16,7 @@ from app.artifacts import register_file
 from app.assistant_decisions import infer
 from app.avatar_adaptation import fence, start
 from app.chat_providers import BUILTIN_KEY, snapshot_provider
+from app.creation_workflows import REFERENCE
 from app.creative_sessions import Fields
 from app.dependencies import depend_on
 from app.events import append_event
@@ -37,7 +38,7 @@ class Observations(Fields):
 
 def bind(root, intent, entries):
     if (
-        root.parameters.get("controller_reference_policy") != "film-v1"
+        root.parameters.get(REFERENCE.flag) != REFERENCE.value
         or root.parameters.get("mcp_capabilities") is not None
     ):
         raise ValueError("Reference films require local Chat with Web enabled")
@@ -192,7 +193,7 @@ def describe(session, run, sheet):
 
 
 class ReferenceExecutor:
-    name = "studio_reference"
+    name = REFERENCE.executor
 
     def execute(self, session, run):
         if not start(session, run):

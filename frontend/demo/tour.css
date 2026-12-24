@@ -221,7 +221,7 @@ main.account-entry {
 }
 
 @media (max-width: 720px) {
-  .conversation-app.navigation-expanded .sidebar {
+  .app-shell.navigation-expanded .sidebar {
     top: calc(56px + var(--tour-height));
   }
 }

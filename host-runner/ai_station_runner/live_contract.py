@@ -39,6 +39,7 @@ class LiveRequest(BaseModel):
         default=None, pattern=r"^[a-f0-9]{64}$", exclude_if=lambda v: v is None
     )
     recognizer: Literal["whisper-turbo-cuda"] | None = Field(default=None, exclude_if=lambda v: v is None)
+    cpu_transcription: Literal[True] | None = Field(default=None, exclude_if=lambda v: v is None)
     meeting_camera: Literal["v4l2", "pipewire"] | None = Field(default=None, exclude_if=lambda v: v is None)
     renderer: Literal["flashhead-lite", "liveportrait-mic"] | None = Field(
         default=None, exclude_if=lambda v: v is None
@@ -70,6 +71,8 @@ class LiveRequest(BaseModel):
             raise ValueError("A conversation needs both a portrait and a voice sample")
         if self.meeting_camera and not self.renderer:
             raise ValueError("Meeting devices require a supported avatar renderer")
+        if self.cpu_transcription and not self.recognizer:
+            raise ValueError("A transcription fallback requires the configured Turbo profile")
         if self.recognizer and not self.renderer:
             raise ValueError("GPU recognition requires FlashHead")
         if self.renderer and not (conversation or mic):

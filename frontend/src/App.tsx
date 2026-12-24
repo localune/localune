@@ -1,3 +1,5 @@
+import Workflows from "./pages/Workflows";
+import "./navigation.css";
 import SitePreview from "./pages/SitePreview";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -12,6 +14,8 @@ import { Command } from "cmdk";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   Activity,
+  History,
+  Workflow,
   AudioLines,
   Bot,
   Box,
@@ -22,7 +26,7 @@ import {
   Command as CommandIcon,
   Film,
   FolderGit2,
-  House,
+  LayoutDashboard,
   Image,
   Images,
   Layers,
@@ -71,36 +75,46 @@ import { Studio, StudioProject } from "./pages/Studio";
 import StudioMaterialCreate from "./pages/StudioMaterialCreate";
 import StudioMaterial from "./pages/StudioMaterial";
 
+const avatarModes: [string, string, LucideIcon][] = [
+  ["/avatars", "Animate a portrait", Users],
+  ["/talk", "Talk to an avatar", Speech],
+  ["/live", "Live camera", Camera],
+  ["/video-swap", "Video Swap", ScanFace],
+];
+
 const groups: { label: string; items: [string, string, LucideIcon][] }[] = [
   {
     label: "",
     items: [
-      ["/home", "Home", House],
       ["/chat", "Chat", MessageSquare],
+      ["/library", "Library", Images],
     ],
   },
   {
     label: "CREATE",
     items: [
-      ["/studio", "Studio", Sparkles],
       ["/images", "Images", Image],
       ["/video", "Video", Film],
       ["/audio", "Audio", AudioLines],
       ["/avatars", "Avatars", Users],
-      ["/live", "Live", Camera],
-      ["/video-swap", "Video Swap", ScanFace],
-      ["/talk", "Talk to an avatar", Speech],
     ],
   },
   {
-    label: "WORKSPACE",
+    label: "PRODUCE",
+    items: [
+      ["/workflows", "Workflows", Workflow],
+      ["/studio", "Studio", Sparkles],
+    ],
+  },
+  {
+    label: "AUTOMATE",
     items: [["/agents", "Agents", Bot]],
   },
   {
     label: "MANAGE",
     items: [
+      ["/home", "Dashboard", LayoutDashboard],
       ["/models", "Models", Box],
-      ["/library", "Library", Images],
       ["/runs", "Runs", Activity],
       ["/memory", "Memory", Layers],
     ],
@@ -108,13 +122,15 @@ const groups: { label: string; items: [string, string, LucideIcon][] }[] = [
 ];
 const destinations = [
   ...groups.flatMap((g) => g.items),
+  ...avatarModes.slice(1),
+  ["/studio/series", "Documentary series", Film],
   ["/coding", "Coding", Code2],
   ["/projects", "Projects", FolderGit2],
   ["/system", "System", Terminal],
   ["/settings", "Settings", Settings2],
 ] as [string, string, LucideIcon][];
 const actions: [string, string, string][] = [
-  ["/home", "Home activity", "Inspect, stop or acknowledge"],
+  ["/home", "Review activity", "Inspect, stop or acknowledge"],
   ["/runs", "Active runs", "Open the queue"],
   ["/settings/maintenance", "Backup and upgrade readiness", "SQLite backup"],
 ];
@@ -139,15 +155,29 @@ function Unavailable() {
   );
 }
 
-export default function App({
-  defaultNavigationOpen = false,
-}: { defaultNavigationOpen?: boolean } = {}) {
+export default function App() {
   const [open, setOpen] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const navigate = useNavigate();
   const location = useLocation();
   const firstPath = useRef(true);
-  const [navigationOpen, setNavigationOpen] = useState(defaultNavigationOpen);
+  const [desktopOpen, setDesktopOpen] = useState(true);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [showHistory, setShowHistory] = useState(true);
+  const [phone] = useState(() => window.matchMedia?.("(max-width: 720px)"));
+  const [compact, setCompact] = useState(!!phone?.matches);
+  useEffect(() => {
+    if (!phone) return;
+    const update = () => {
+      setCompact(phone.matches);
+      setDrawerOpen(false);
+    };
+    phone.addEventListener("change", update);
+    return () => phone.removeEventListener("change", update);
+  }, [phone]);
+  const navigationOpen = compact ? drawerOpen : desktopOpen;
+  const toggleNavigation = compact ? setDrawerOpen : setDesktopOpen;
+  const isAvatar = avatarModes.some(([path]) => path === location.pathname);
   const isChat =
     location.pathname === "/" ||
     location.pathname === "/chat" ||
@@ -184,12 +214,14 @@ export default function App({
     ? "Website preview"
     : location.pathname.startsWith("/setup/")
       ? "Model setup"
-      : (destinations.find(
+      : (destinations.find(([path]) => path === location.pathname)?.[1] ??
+        destinations.find(
           ([path]) =>
             path !== "/" &&
             (location.pathname === path ||
               location.pathname.startsWith(path + "/")),
-        )?.[1] ?? (location.pathname === "/" ? "Chat" : "Workspace"));
+        )?.[1] ??
+        (location.pathname === "/" ? "Chat" : "Workspace"));
   useEffect(() => {
     const listener = (event: KeyboardEvent) => {
       if (
@@ -197,7 +229,7 @@ export default function App({
         !event.defaultPrevented &&
         !document.querySelector('[role="dialog"][data-state="open"]')
       )
-        setNavigationOpen(false);
+        setDrawerOpen(false);
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         if (
@@ -220,13 +252,13 @@ export default function App({
       firstPath.current = false;
       return;
     }
-    setNavigationOpen(false);
+    setDrawerOpen(false);
     document.getElementById("main")?.focus();
     setAnnouncement(`${page} workspace`);
   }, [location.pathname, page]);
   return (
     <div
-      className={`app-shell ${isChat ? "conversation-app" : ""} ${navigationOpen ? "navigation-expanded" : ""}`}
+      className={`app-shell ${showHistory ? "" : "history-collapsed"} ${isChat ? "conversation-app" : ""} ${navigationOpen ? "navigation-expanded" : ""}`}
     >
       <a
         href="#main"
@@ -258,23 +290,25 @@ export default function App({
           {groups.map((group) => (
             <div className="nav-group" key={group.label}>
               {group.label && <div className="nav-label">{group.label}</div>}
-              {group.items.map(([path, label, Icon]) => (
-                <NavLink
-                  end={path === "/"}
-                  to={path}
-                  key={path}
-                  title={label}
-                  className={({ isActive }) =>
-                    isActive || (path === "/chat" && location.pathname === "/")
-                      ? "active"
-                      : undefined
-                  }
-                >
-                  <Icon size={17} />
-                  {label}
-                  {path === "/" && <span className="nav-marker" />}
-                </NavLink>
-              ))}
+              {group.items.map(([path, label, Icon]) => {
+                const current =
+                  (path === "/chat" && isChat) ||
+                  (path === "/avatars" && isAvatar);
+                return (
+                  <NavLink
+                    to={path}
+                    className={({ isActive }) =>
+                      isActive || current ? "active" : undefined
+                    }
+                    key={path}
+                    title={label}
+                    onClick={() => setDrawerOpen(false)}
+                  >
+                    <Icon size={17} />
+                    {label}
+                  </NavLink>
+                );
+              })}
             </div>
           ))}
           <AdvancedWorkspaces />
@@ -309,34 +343,41 @@ export default function App({
           <StationVersion />
         </div>
       </aside>
-      {isChat && navigationOpen && (
+      {compact && drawerOpen && (
         <button
           className="station-navigation-backdrop"
           aria-label="Close navigation"
-          onClick={() => setNavigationOpen(false)}
+          onClick={() => setDrawerOpen(false)}
         />
       )}
       <div className="workspace">
         <header className="topbar">
           <div className="workspace-location">
+            <Button
+              variant="ghost"
+              className="station-navigation-toggle"
+              aria-label={
+                navigationOpen ? "Collapse navigation" : "Expand navigation"
+              }
+              aria-expanded={navigationOpen}
+              aria-controls="station-navigation"
+              onClick={() => toggleNavigation((value) => !value)}
+            >
+              <PanelLeft size={18} />
+            </Button>
+            {compact && <strong className="chat-wordmark">Localune</strong>}
+            <span className="current-page">{page}</span>
             {isChat && (
               <Button
+                className="history-switch"
                 variant="ghost"
-                className="station-navigation-toggle"
-                aria-label={
-                  navigationOpen ? "Collapse navigation" : "Expand navigation"
-                }
-                aria-expanded={navigationOpen}
-                aria-controls="station-navigation"
-                onClick={() => setNavigationOpen((value) => !value)}
+                aria-expanded={showHistory}
+                aria-controls="chat-history-panel"
+                onClick={() => setShowHistory((visible) => !visible)}
               >
-                <PanelLeft size={18} />
+                <History size={16} /> History
               </Button>
             )}
-            {isChat && <strong className="chat-wordmark">Localune</strong>}
-            <span className="muted">Workspace</span>
-            <span className="slash">/</span>
-            {page}
           </div>
           <div className="row">
             <span className="private-label">
@@ -385,6 +426,16 @@ export default function App({
           tabIndex={-1}
           className={isChat ? "conversation-main" : undefined}
         >
+          {isAvatar && (
+            <nav aria-label="Avatar tools" className="workspace-tabs">
+              {avatarModes.map(([path, label, Icon]) => (
+                <NavLink key={path} to={path}>
+                  <Icon size={16} />
+                  {label}
+                </NavLink>
+              ))}
+            </nav>
+          )}
           <Routes>
             <Route path="/" element={<Chat assistant />} />
             <Route path="/home" element={<Dashboard />} />
@@ -392,7 +443,16 @@ export default function App({
             <Route path="/video-swap" element={<VideoSwap />} />
             <Route path="/live" element={<Live />} />
             <Route path="/talk" element={<Talk />} />
+            <Route path="/workflows" element={<Workflows />} />
             <Route path="/studio" element={<Studio />} />
+            <Route
+              path="/studio/projects"
+              element={<Studio section="projects" />}
+            />
+            <Route
+              path="/studio/series"
+              element={<Studio section="series" />}
+            />
             <Route
               path="/studio/materials/new"
               element={<StudioMaterialCreate />}

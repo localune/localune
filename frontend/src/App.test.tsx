@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -114,7 +115,16 @@ it("skips to the workspace without opening LAN publish", async () => {
   mount("/home");
   const skip = await screen.findByRole("link", { name: "Skip to workspace" });
   expect(screen.getByRole("main")).toBeTruthy();
-  expect(document.title).toBe("Home · Localune");
+  expect(document.title).toBe("Dashboard · Localune");
+  const menu = screen.getByRole("navigation", { name: "Main navigation" });
+  const section = menu.querySelector(".nav-group")!;
+  expect(
+    Array.from(section.querySelectorAll("a"), (link) => link.textContent),
+  ).toEqual(["Chat", "Library"]);
+  expect(
+    within(menu).getByRole("link", { name: "Dashboard" }).closest(".nav-group")
+      ?.textContent,
+  ).toContain("MANAGE");
   expect(document.getElementById("route-announcer")?.textContent).toBe("");
   expect(
     screen.queryByRole("button", { name: /bind|publish|lan|sign out/i }),
@@ -250,22 +260,22 @@ it("signs out the loopback session from chrome without offering LAN publish", as
   ).toBe(true);
 });
 
-it("opens the command palette from Control K and focuses the workspace after going home", async () => {
+it("opens the command palette from Control K and focuses the workspace after opening the dashboard", async () => {
   mount("/not-a-workspace");
   fireEvent.keyDown(document, { key: "k", ctrlKey: true });
   const dialog = await screen.findByRole("dialog", { name: "Command palette" });
   expect(dialog).toBeTruthy();
   expect(screen.getByLabelText("Search workspaces and actions")).toBeTruthy();
-  fireEvent.click(screen.getByRole("option", { name: /Home activity/ }));
+  fireEvent.click(screen.getByRole("option", { name: /Review activity/ }));
   await waitFor(() =>
     expect(
       screen.getByRole("heading", { name: /Needs attention/ }),
     ).toBeTruthy(),
   );
   expect(document.activeElement).toBe(screen.getByRole("main"));
-  expect(document.title).toBe("Home · Localune");
+  expect(document.title).toBe("Dashboard · Localune");
   expect(document.getElementById("route-announcer")?.textContent).toBe(
-    "Home workspace",
+    "Dashboard workspace",
   );
 });
 
@@ -334,7 +344,6 @@ it("keeps direct project URLs and command-palette access to advanced workspaces"
 
 it("closing Advanced preserves expanded Chat navigation and returns focus", async () => {
   mount("/chat");
-  fireEvent.click(screen.getByRole("button", { name: "Expand navigation" }));
   const trigger = screen.getByRole("button", { name: "Advanced workspaces" });
   trigger.focus();
   fireEvent.click(trigger);
@@ -356,7 +365,6 @@ it("closing Advanced preserves expanded Chat navigation and returns focus", asyn
 
 it("keeps Chat navigation open when a dialog already consumed Escape", () => {
   mount("/chat");
-  fireEvent.click(screen.getByRole("button", { name: "Expand navigation" }));
   const event = new KeyboardEvent("keydown", {
     key: "Escape",
     bubbles: true,
@@ -369,4 +377,55 @@ it("keeps Chat navigation open when a dialog already consumed Escape", () => {
       .getByRole("button", { name: "Collapse navigation" })
       .getAttribute("aria-expanded"),
   ).toBe("true");
+});
+
+it("keeps the desktop sidebar independent from history across workspace changes", async () => {
+  mount("/chat");
+  const button = (name: string) => screen.getByRole("button", { name });
+  const main = within(
+    screen.getByRole("navigation", { name: "Main navigation" }),
+  );
+  expect(button("Collapse navigation").getAttribute("aria-expanded")).toBe(
+    "true",
+  );
+  fireEvent.click(button("History"));
+  expect(button("History").getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(main.getByRole("link", { name: "Workflows" }));
+  expect(button("Collapse navigation")).toBeTruthy();
+  fireEvent.click(button("Collapse navigation"));
+  fireEvent.click(main.getByRole("link", { name: "Chat" }));
+  expect(button("Expand navigation").getAttribute("aria-expanded")).toBe(
+    "false",
+  );
+  expect(button("History").getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(button("History"));
+  expect(button("History").getAttribute("aria-expanded")).toBe("true");
+  expect(button("Expand navigation")).toBeTruthy();
+});
+
+it("closes the phone drawer on navigation without changing the desktop preference", () => {
+  let resize = () => {};
+  const phone = {
+    matches: true,
+    addEventListener: (_: string, fn: () => void) => {
+      resize = fn;
+    },
+    removeEventListener: vi.fn(),
+  };
+  vi.stubGlobal("matchMedia", () => phone);
+  mount("/chat");
+  fireEvent.click(screen.getByRole("button", { name: "Expand navigation" }));
+  fireEvent.click(
+    within(
+      screen.getByRole("navigation", { name: "Main navigation" }),
+    ).getByRole("link", { name: "Dashboard" }),
+  );
+  expect(
+    screen.getByRole("button", { name: "Expand navigation" }),
+  ).toBeTruthy();
+  phone.matches = false;
+  act(() => resize());
+  expect(
+    screen.getByRole("button", { name: "Collapse navigation" }),
+  ).toBeTruthy();
 });

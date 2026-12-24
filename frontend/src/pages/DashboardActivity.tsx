@@ -798,7 +798,7 @@ export default function DashboardActivity() {
             </p>
             {data.runtimes.length ? (
               <KeyboardActivityList
-                hint="Arrow keys choose an observation while the list is focused. Enter opens System. There is no inspectable observation Run from Home."
+                hint="Arrow keys choose an observation while the list is focused. Enter opens System. Observations have no separate run details on this dashboard."
                 items={data.runtimes.map((runtime) => ({
                   key: runtime.id,
                   to: "/system",

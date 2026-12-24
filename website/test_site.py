@@ -599,6 +599,7 @@ class WebsiteTest(unittest.TestCase):
                 views = {
                     "library": "library-inspector",
                     "chat": "youtube",
+                    "productions": "workflows",
                     "agent-setup": "agents",
                     "studio": "studio",
                     "avatars": "avatars",

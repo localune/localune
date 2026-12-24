@@ -40,6 +40,7 @@ from app.codex_coding import router as codex_router
 from app.coding_sessions import router as coding_sessions_router
 from app.config import get_settings
 from app.connectors import router as connector_router
+from app.creation_workflows import WORKFLOWS
 from app.creative_projects import router as creative_project_router
 from app.creative_sessions import router as creative_router
 from app.cursor_coding import router as cursor_coding_router
@@ -288,6 +289,12 @@ def get_run(session: Session, run_id: UUID) -> Run:
     if run is None:
         raise HTTPException(404, "Run not found")
     return run
+
+
+@app.get("/api/creation/workflows")
+def creation_workflows():
+    """Installed entry points only. Runtime, input and owner checks happen on use."""
+    return [{"id": item.id, "entry": item.entry} for item in WORKFLOWS]
 
 
 @app.get("/api/health")
