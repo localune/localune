@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
 import {
   SpeechGate,
+  voiceCurve,
   SpeechQueue,
   speechPackets,
   envelope,
@@ -10,6 +11,15 @@ import {
 import source from "./avatar-mic.js?raw";
 
 describe("avatar conversation", () => {
+  it("boosts ordinary voice samples while limiting both polarities without gain pumping", () => {
+    const curve = voiceCurve();
+    expect(curve[2048]).toBe(0);
+    expect(curve[2048 + 128]).toBe(0.25);
+    expect(curve[2048 - 128]).toBe(-0.25);
+    expect(
+      curve.every((v, i) => Math.abs(v) < 1 && (i === 0 || v >= curve[i - 1])),
+    ).toBe(true);
+  });
   it("encodes turn identifiers and rejects playback clock authority from capture", () => {
     const raw = envelope(1, 556, new Uint8Array([112, 108, 0, 1]));
     expect(Array.from(raw)).toEqual([

@@ -60,7 +60,7 @@ async def speak(broker, body, current, emit, more=None):
                         words = await more()
                     if words is not None:
                         phrase = 0
-                        command = b"S" + words
+                        command = b"C" + words
                         continue
                 if pending:
                     await put(audio, bytes(pending))
