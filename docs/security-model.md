@@ -2386,3 +2386,22 @@ Description text is untrusted. Neither pixels from the reference film nor
 its soundtrack become reusable production inputs. Uploaded files retain
 their ordinary owner and snapshot checks. The registered child Task handles
 Stop and claim recovery. An interrupted inspection cannot fulfill an export.
+
+### Documentary archive selection
+
+Only the network-enabled episode editor looks up documentary inserts. The
+optional archive stage accepts contiguous noun phrases from already retrieved
+public evidence. It does not accept a URL, a local path or a search query from
+the client. Catalog requests use three fixed HTTPS hosts and API paths. Media
+requests allow selected NASA, Wikimedia and Flickr asset paths. Requests carry
+no credentials, ignore environment proxies, reject redirects and compression
+and reuse the checked public DNS and pinned TLS transport. The editor limits
+the total transfer to 480 MiB and 110 requests, with smaller per-file limits.
+
+Downloaded bytes are untrusted. The editor bounds geometry and decode work,
+re-encodes JPEGs or short muted H.264 excerpts and keeps only those local
+artifacts as Working files. Raw catalog responses do not enter the renderer.
+Only a separate local vision Run can approve an insert after a blind frame
+inspection and a second check against the narration. The final
+picture pass verifies owner, source Run, media identity and timing. A search
+result or model verdict cannot authorize publication or establish rights.

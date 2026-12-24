@@ -202,3 +202,53 @@ def test_missing_or_invalid_media_is_not_enqueued():
             ).status_code
             == 422
         )
+
+
+def test_sentence_edges_keep_their_level_next_to_quiet_gaps(tmp_path):
+    from app.voice_level_dsp import LEGACY_PROFILE
+
+    rate = 24000
+    tone = 0.045 * np.sin(np.arange(rate * 3) * 2 * np.pi * 180 / rate)
+    silence = np.zeros(rate)
+    x = np.concatenate([silence, tone, silence, tone, silence])
+    source = tmp_path / "speech.wav"
+    with wave.open(str(source), "wb") as w:
+        w.setparams((1, 2, rate, len(x), "NONE", "not compressed"))
+        w.writeframes((x * 32767).astype("<i2").tobytes())
+
+    def difference(profile):
+        out = tmp_path / (profile + ".wav")
+        assert level_wave(source, out, profile=profile)["profile"] == profile
+        with wave.open(str(out)) as reader:
+            samples = np.frombuffer(reader.readframes(reader.getnframes()), dtype="<i2").astype(float)
+        assert len(samples) == len(x)
+        assert not np.any(samples[x == 0])
+        rms = np.sqrt(np.mean(samples.reshape(-1, rate // 4) ** 2, axis=1))
+        return 20 * np.log10(rms[[15, 31]] / rms[[10, 26]])
+
+    assert max(difference(LEGACY_PROFILE)) < -2
+    assert min(difference(PROFILE)) > -1
+
+
+def test_quieter_last_syllable_recovers_before_the_pause(tmp_path):
+    from app.voice_level_dsp import PREVIEW_PROFILE
+
+    rate = 24000
+    t = np.arange(rate * 3) / rate
+    signal = np.sin(2 * np.pi * t * 180) * np.where(t < 1.5, 0.12, np.where(t < 2, 0.038, 0))
+    src = tmp_path / "quiet-ending.wav"
+    with wave.open(str(src), "wb") as w:
+        w.setparams((1, 2, rate, len(t), "NONE", "not compressed"))
+        w.writeframes((signal * 32767).astype("<i2").tobytes())
+
+    def loss(profile):
+        out = tmp_path / (profile + ".wav")
+        assert level_wave(src, out, profile=profile)["samples"] == len(signal)
+        with wave.open(str(out)) as w:
+            x = np.frombuffer(w.readframes(len(signal)), dtype="<i2").astype(float)
+        if profile == PROFILE:
+            assert not x[2 * rate :].any()
+        rms = np.sqrt(np.mean(x.reshape(-1, rate // 10) ** 2, axis=1))
+        return 20 * np.log10(rms[8] / rms[19])
+
+    assert loss(PROFILE) < 3 < loss(PREVIEW_PROFILE)

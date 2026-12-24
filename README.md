@@ -94,7 +94,7 @@ Normal tests use fake executors. Real integrations are opt-in.
 
 </details>
 
-[Localune 0.15.0](docs/releases/0.15.0.md) turns a reference film and your logo into an original spot. Ask for a new soundtrack in the same chat to keep the edit.
+[Localune 0.16.0](docs/releases/0.16.0.md) turns a series brief into a narrated documentary, captioned shorts and a thumbnail. Review the sources and finished cuts in Studio.
 
 **Using Android?** In **Settings → Private access**, choose a reachable address and scan its QR code with the Android app. Sign in to continue the same chat on your phone.
 

@@ -1,0 +1,217 @@
+"""Write for the ear first. Camera planning cannot rewrite the voice track."""
+
+from functools import lru_cache
+
+from app import episode_research as research
+from app.episode_direction import CAMERA, treatment
+
+WRITER = """Write a flowing English documentary essay meant to be spoken. Only the assigned focus. Imagine a curious friend who asks excellent questions. Start inside the most striking contradiction, then let one observation lead to a question, and that question to the next discovery. Use contractions, confident conversational rhythm, short punch lines and carefully explained physical detail. Address the listener occasionally. Strive for a real insight someone could retell at dinner.
+Every paragraph is an object containing keys text (string) and sources (array of integers). Every paragraph must answer a different question. Never say the same thing twice, even paraphrased. No poetic filler or rhetorical hype. No film direction or description of imagined footage. Slow down to explain how something actually works. A lack of detail in a report is NEVER evidence of what happened or why. Never fill gaps with invented explanations. Omit unknowns silently. Never mention sources or listeners in the narration. Do not construct artificial analogies or time comparisons. Keep the distinction between historical plans and actions, theory and measurement, a local result and a global claim. Include no invented anecdotes, quotes, intentions, statistics or dates. Spell numbers naturally for the ear. Source IDs must be relevant. Use facts from at least two DIFFERENT publishers, even in a short. The focus is a question, not a source restriction. If a detail has only one source, explain its context using a different publisher. Never add unsupported citations.
+For long chapters, start where previous_end left off without a recap. Stop at the boundary of the assigned focus. Stay inside the supplied time period and end at the stated stopping point. Only the final chapter resolves the film question. A short is a self-contained puzzle with an unrelated opening line and a clear payoff. If another short exists, use a different physical object or mechanism, a different central question, and a different payoff. Do not retell it with new words. Respect the paragraph budgets supplied. Return {"title":"short heading","paragraphs":[{"text":"complete spoken paragraph with several sentences","sources":[1,2]}]}."""
+
+
+async def write_script(ask, data, target):
+    short = target < 120
+    count = 3 if short else 7
+    span = round(target / count)
+    plan = {
+        "number_of_paragraphs": count,
+        "words_per_paragraph": span,
+        "format": data["format"],
+        "roles": ["striking hook", "mechanism", "payoff"]
+        if short
+        else [
+            "A contradiction in one short opening sentence. Make the listener want the answer.",
+            "The setting. What concrete problem did someone face?",
+            "Explain one surprising mechanism step by step.",
+            "Introduce a different, verifiable physical detail.",
+            "What observation changes what we can conclude?",
+            "Follow a clue to its consequence. Omit it if there is no evidence.",
+            "A consequence. End with a turn or, in the final chapter, the payoff.",
+        ],
+    }
+    packet = await ask(WRITER, {**data, "budget": plan}, 2600)
+    paragraphs = read_paragraphs(packet.get("paragraphs"), data["pages"])
+    for _ in range(3):
+        size = sum(len(row["text"].split()) for row in paragraphs)
+        if target * (0.92 if short else 0.80) <= size <= target * 1.10:
+            break
+        if size < target:
+            more = await ask(
+                """Expand a spoken English documentary passage with exactly the requested number of NEW paragraphs. Each must teach a different new idea missing from this draft. Prefer new, substantiated physical details and mechanisms. If nothing new is available, return an empty array. Never reword the previous information. No imaginary history or unsupported detail. Match focus. Keep the requested length. Return {"paragraphs":[{"after":0,"text":"new paragraph","sources":[1]}]} with zero-based insertion points before the ending.""",
+                {
+                    **data,
+                    "draft": paragraphs,
+                    "new_paragraphs": max(1, round((target - size) / span)),
+                    "words_per_paragraph": round((target - size) / max(1, round((target - size) / span))),
+                },
+                1900,
+            )
+            if not more.get("paragraphs") and size >= target * 0.68:
+                break
+            for item in reversed(read_paragraphs(more.get("paragraphs"), data["pages"])):
+                after = item.get("after")
+                if type(after) is not int or after < 0 or after >= len(paragraphs) - 1:
+                    after = max(0, len(paragraphs) - 2)
+                if size + len(item["text"].split()) > target * 1.12:
+                    continue
+                paragraphs.insert(after + 1, item)
+                size += len(item["text"].split())
+        else:
+            shorter = await ask(
+                """Tighten this spoken script to the budget. Cut repetition while preserving facts, flow and sources. Return {"paragraphs":[{"text":"spoken words","sources":[1]}]}.""",
+                {"draft": paragraphs, "budget": plan},
+                2400,
+            )
+            paragraphs = read_paragraphs(shorter.get("paragraphs"), data["pages"])
+    return str(packet.get("title") or data["focus"])[:80], paragraphs
+
+
+def read_paragraphs(rows, pages):
+    available = {p["id"] for p in pages}
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 18:
+        raise ValueError("Provide paragraphs with their evidence")
+    result = []
+    for row in rows:
+        if (
+            not isinstance(row, dict)
+            or not isinstance(row.get("text"), str)
+            or not isinstance(row.get("sources"), list)
+        ):
+            raise ValueError("Each paragraph requires text and numbered sources")
+        ids = list(dict.fromkeys(i for i in row["sources"] if type(i) is int and i in available))
+        text = " ".join(row["text"].split())
+        if not ids or not text or len(text) > 2000:
+            raise ValueError("Use source IDs from the page list for every paragraph")
+        result.append({"text": text, "sources": ids, "after": row.get("after")})
+    return result
+
+
+def segment(paragraphs, short):
+    """Minimum-cost cuts at sentence or phrase boundaries, preserving all words."""
+    words = [(word, i) for i, p in enumerate(paragraphs) for word in p["text"].split()]
+    if not 15 <= len(words) <= 650:
+        raise ValueError("Write a complete passage within the suggested budget")
+
+    @lru_cache(maxsize=None)
+    def cost(start):
+        if start == len(words):
+            return 0, ()
+        goal = 10 if short or start == 0 else 21
+        best = float("inf"), ()
+        for stop in range(start + 1, min(len(words), start + (17 if short or start == 0 else 34)) + 1):
+            last = words[stop - 1][0].rstrip('”"’')
+            boundary = stop == len(words) or words[stop - 1][1] != words[stop][1]
+            score = (stop - start - goal) ** 2 + (
+                0
+                if boundary
+                else 9
+                if last.endswith((".", "?", "!"))
+                else 105
+                if last.endswith((",", "—", ":"))
+                else 320
+            )
+            rest, stops = cost(stop)
+            if score + rest < best[0]:
+                best = score + rest, (stop, *stops)
+        return best
+
+    # Fill from the right so long passages never grow the Python call stack.
+    for i in reversed(range(len(words))):
+        cost(i)
+    lines = []
+    start = 0
+    for end in cost(0)[1]:
+        selection = words[start:end]
+        lines.append(
+            {
+                "line": " ".join(w for w, _ in selection),
+                "sources": sorted({s for _, i in selection for s in paragraphs[i]["sources"]}),
+            }
+        )
+        start = end
+    return lines
+
+
+async def direct(ask, beats, data, *, passages=None):
+    directions = {}
+    pictures = {}
+    seen = set()
+
+    def signature(brief):
+        return frozenset(word.strip(".,:;!?") for word in brief.casefold().split())
+
+    for previous in data.get("prior_shots", []):
+        seen.add(signature(previous))
+    for _ in range(3):
+        missing = [{"index": i, "line": b.line} for i, b in enumerate(beats) if i not in pictures]
+        if not missing:
+            break
+        packet = await ask(
+            CAMERA,
+            {
+                "format": data["format"],
+                "focus": data["focus"],
+                "avoid_compositions": [*data.get("prior_shots", []), *pictures.values()][-24:],
+                "locked": missing,
+            },
+            3500,
+        )
+        if not isinstance(packet.get("shots"), list):
+            continue
+        for row in packet["shots"]:
+            if not isinstance(row, dict) or type(row.get("index")) is not int:
+                continue
+            index, picture = row["index"], row.get("picture")
+            if not isinstance(picture, str) or not 8 <= len(picture.strip()) <= 650:
+                continue
+            words = signature(picture)
+            if (
+                0 <= index < len(beats)
+                and index not in pictures
+                and not any(len(prior & words) >= 0.85 * len(prior | words) for prior in seen)
+            ):
+                pictures[index] = picture.strip()
+                seen.add(words)
+                directions[index] = treatment(beats[index].line, row)
+    if len(pictures) != len(beats):
+        raise ValueError("Missing or repeated shot direction")
+    return [
+        dict(
+            b.model_dump(),
+            shot=pictures[i],
+            **directions[i],
+            passages=passages[i]
+            if passages is not None
+            else research.anchors(b.line, [p for p in data["pages"] if p["id"] in b.sources])[:2],
+        )
+        for i, b in enumerate(beats)
+    ]
+
+
+async def radio_edit(ask, paragraphs, data, outline, index, previous):
+    """Edit the whole passage in context before checking individual claims."""
+    prompt = """You are the final script editor for an original audio documentary. Your task is to make the viewer lean forward. Deliver only the CURRENT chapter, in continuous spoken English. Cut hard. A person should be able to follow it while driving. Each sentence either reveals a new piece of evidence, raises the next question or makes a difficult idea click. Use direct verbs, everyday speech, a wry human detail grounded in a source, and occasional questions. Shift between short lines and longer, conversational ones. No passive summary of research findings. No declarations of significance. Do not speak about the script or chapter.
+The previous chapter runs directly into this one. Pick up its last idea without introducing the subject again. If this is the opening chapter, start with an intriguing concrete question of at most twelve words. Delete every recap and any material whose reveal belongs in later chapters. Answer the question only when the outline calls for it. Keep a possible explanation conditional throughout. Never turn an inference into a fact. Keep numbers in spoken English. Replace generic claims, jargon and filler with specific details from the supplied pages. Never invent quotes, intentions or history.
+Write approximately six paragraphs with two to five sentences per paragraph. Keep the requested total word count if evidence allows. Cite only supplied page IDs, drawing on two or more publishers overall. Return {"paragraphs":[{"text":"complete spoken paragraph","sources":[1]}]}."""
+    packet = {
+        "current": index + 1,
+        "chapter_count": len(outline),
+        "focus": data["focus"],
+        "reserved_for_later": outline[index + 1 :],
+        "previous": previous[-5200:],
+        "pages": data["pages"],
+        "draft": paragraphs,
+        "words": data["target_spoken_words"],
+    }
+    for _ in range(2):
+        edit = await ask(prompt, packet, 2800)
+        try:
+            revised = read_paragraphs(edit.get("paragraphs"), data["pages"])
+        except ValueError:
+            continue
+        length = sum(len(p["text"].split()) for p in revised)
+        if packet["words"] * 0.62 <= length <= packet["words"] * 1.14:
+            return revised
+        packet["revision"] = f"That was {length} words. Aim for {packet['words']}."
+    return paragraphs

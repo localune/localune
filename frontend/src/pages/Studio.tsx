@@ -29,6 +29,7 @@ import {
 } from "../components/creative/creative-project";
 import "./Studio.css";
 import "./StudioMaterial.css";
+import StudioEpisodes from "./StudioEpisodes";
 import StudioMaterials from "./StudioMaterials";
 import { useCreativeEntry as useStudioEntry } from "../components/creative/useCreativeEntry";
 
@@ -100,6 +101,7 @@ export function Studio() {
         Keep a brand, a course or a series together. Give each project its own
         visual identity and voice.
       </PageTitle>
+      <StudioEpisodes />
       <StudioMaterials />
       <div className="studio-toolbar">
         <div className="mode-tabs" aria-label="Creative project status">

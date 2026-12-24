@@ -1,0 +1,374 @@
+"""Public trend signals are leads. Only retrieved pages can support a script."""
+
+import asyncio
+import html
+import json
+import re
+from datetime import timedelta
+from email.utils import parsedate_to_datetime
+from urllib.parse import urlsplit
+
+from app.db import utcnow
+from app.http_fetch import fetch_public
+from app.providers import ProviderError
+from app.web_search import search
+
+FEEDS = {
+    "Search interest": "https://trends.google.com/trending/rss?geo=US",
+    "World": "https://feeds.bbci.co.uk/news/world/rss.xml",
+    "Science": "https://www.sciencedaily.com/rss/top/science.xml",
+    "Headlines": "https://www.theguardian.com/international/rss",
+}
+
+
+async def read(url):
+    try:
+        page = await fetch_public(url)
+        if page.get("status") == 200 and page.get("text"):
+            return page
+    except (ValueError, ProviderError, OSError):
+        pass
+    return {}
+
+
+def field(text, tag):
+    found = re.search(rf"<{tag}>(.*?)</{tag}>", text, re.S)
+    if not found:
+        return ""
+    return " ".join(html.unescape(found[1].removeprefix("<![CDATA[").removesuffix("]]>")).split())
+
+
+def headlines(text, today):
+    # Excerpts may stop mid-item. Never expand XML entities or load external resources.
+    for item in text.split("<item>")[1:13]:
+        title, date = field(item, "title"), field(item, "pubDate")
+        try:
+            age = (today - parsedate_to_datetime(date).date()).days
+        except (ValueError, OverflowError, TypeError):
+            continue
+        if title and -1 <= age <= 7:
+            yield {"title": title[:180], "date": date[:40], "interest": field(item, "ht:approx_traffic")[:20]}
+
+
+def pageviews(text):
+    articles = text.partition('"articles":[')[2]
+    for part in re.findall(r"\{[^{}]{1,600}\}", articles)[:42]:
+        try:
+            row = json.loads(part)
+        except ValueError:
+            continue
+        title = row.get("article") if isinstance(row, dict) else None
+        if (
+            isinstance(title, str)
+            and ":" not in title
+            and title != "Main_Page"
+            and type(row.get("views")) is int
+        ):
+            yield title.replace("_", " ")[:160], row["views"]
+
+
+async def trends():
+    today = utcnow().date()
+    feeds = dict(FEEDS)
+    for lag in (2, 9):
+        date = today - timedelta(days=lag)
+        feeds[date.isoformat()] = (
+            f"https://wikimedia.org/api/rest_v1/metrics/pageviews/top/en.wikipedia.org/all-access/{date:%Y/%m/%d}"
+        )
+    pages = await asyncio.gather(*(read(url) for url in feeds.values()))
+    signals = []
+    for label, page in zip(FEEDS, pages, strict=False):
+        for row in headlines(page.get("text", ""), today):
+            signals.append({"feed": label, "url": feeds[label], **row})
+    last = dict(pageviews(pages[-1].get("text", "")))
+    for title, views in pageviews(pages[-2].get("text", "")):
+        day = (today - timedelta(days=2)).isoformat()
+        signals.append(
+            {
+                "feed": "Wikipedia most read",
+                "date": day,
+                "title": title,
+                "views": views,
+                "week_earlier": last.get(title),
+                "url": feeds[day],
+            }
+        )
+    if not signals:
+        raise ValueError("No current public signals. Check the station network before retrying.")
+    return [dict(row, id=i) for i, row in enumerate(signals, 1)]
+
+
+def domain(url):
+    host = (urlsplit(url).hostname or "").removeprefix("www.")
+    count = 3 if host.endswith((".co.uk", ".com.au", ".org.uk", ".gov.uk", ".co.jp")) else 2
+    return ".".join(host.split(".")[-count:])
+
+
+async def discover(query):
+    try:
+        return (await search(query))["sources"]
+    except ProviderError:
+        return []
+
+
+async def evidence(queries):
+    results = await asyncio.gather(*(discover(query) for query in queries))
+    candidates = {}
+    for rank in range(5):
+        for group in results:
+            if len(group) > rank:
+                src = group[rank]
+                candidates.setdefault(src["url"], src["title"])
+    pages, seen = [], set()
+    for start in range(0, min(16, len(candidates)), 4):
+        urls = list(candidates)[start : start + 4]
+        batch = await asyncio.gather(*(read(url) for url in urls))
+        for url, page in zip(urls, batch, strict=True):
+            text = " ".join(page.get("text", "").split())
+            if len(text) < 700 or not english_prose(text) or text[:320] in seen or "\x00" in text:
+                continue
+            host = domain(page["url"])
+            if not host or sum(p["publisher"] == host for p in pages) >= 2:
+                continue
+            seen.add(text[:320])
+            pages.append(
+                {
+                    "id": len(pages) + 1,
+                    "title": candidates[url],
+                    "publisher": host,
+                    "url": page["url"],
+                    "text": text[:7800],
+                }
+            )
+        if len(pages) >= 6 and len({p["publisher"] for p in pages}) >= 3:
+            break
+    return pages
+
+
+def safe_queries(values):
+    if not isinstance(values, list):
+        return []
+    return list(
+        dict.fromkeys(
+            q.strip()
+            for q in values
+            if isinstance(q, str) and re.fullmatch(r"[\w ,'’\-]{5,105}", q) and len(q.split()) >= 2
+        )
+    )[:4]
+
+
+def windows(text, n=12):
+    words = re.findall(r"\w+", text.casefold())
+    return {tuple(words[i : i + n]) for i in range(len(words) - n + 1)}
+
+
+def resolve_signal(signals, lead):
+    if not isinstance(lead, dict) or not isinstance(lead.get("headline"), str):
+        return None
+
+    def normalize(title):
+        return re.findall(r"\w+", title.casefold())
+
+    return next((row for row in signals if normalize(row["title"]) == normalize(lead["headline"])), None)
+
+
+def combine(initial, deeper):
+    pages = []
+    seen = set()
+    for page in [*initial[:1], *deeper, *initial[1:]]:
+        publisher = page["publisher"]
+        if publisher in seen or any(page["text"][:300] == p["text"][:300] for p in pages):
+            continue
+        pages.append({**page, "id": len(pages) + 1})
+        seen.add(publisher)
+        if len(pages) == 5:
+            break
+    return pages
+
+
+def english_prose(text):
+    # The series is narrated in English. Avoid reasoning over translated fragments
+    # or letting navigation in English mask the language of the article.
+    words = re.findall("[a-z]+", text.lower())
+    common = set("the of and to in was on which their that this for from with are were".split())
+    return bool(words) and sum(w in common for w in words) / len(words) > 0.075
+
+
+def anchors(line, pages):
+    """Retrieve actual character ranges, never a quote or a URL supplied by the writer."""
+    from collections import Counter
+    from math import log
+
+    def terms(s):
+        return {word for word in re.findall("[a-z]+", s.lower()) if len(word) >= 4}
+
+    query = terms(line)
+    fragments = []
+    for page in pages:
+        text = page["text"]
+        for m in re.finditer(r"(?s).+?(?:[.!?]+(?=\s|$)|\Z)", text):
+            if len(m[0]) < 25:
+                continue
+            start = m.start()
+            for pos in range(start, m.end(), 380):
+                end = min(m.end(), pos + 380)
+                fragment = text[pos:end]
+                fragments.append((terms(fragment), page["id"], pos, end, fragment))
+    frequency = Counter(word for words, *_ in fragments for word in words)
+
+    def score(fragment):
+        return sum(log((len(fragments) + 1) / frequency[w]) for w in sorted(fragment[0] & query))
+
+    ordered = sorted(fragments, key=score, reverse=True)
+    return [
+        {"page": page, "start": start, "end": end, "excerpt": snippet.strip()}
+        for words, page, start, end, snippet in ordered[:3]
+        if words & query
+    ]
+
+
+def focused_pages(pages, outline, index):
+    """Allocate evidence by discriminative vocabulary, preserving original IDs.
+
+    Prefer each sentence in just one chapter. When a brief is particularly
+    sparse, allow the best matching background from a second publisher.
+    """
+    from collections import Counter
+    from math import sqrt
+
+    def terms(text):
+        return {
+            t
+            for t in re.findall(r"[a-z]{4,}|\d{2,}(?:[.,]\d+)*", text.casefold())
+            if t
+            not in {
+                "with",
+                "that",
+                "their",
+                "were",
+                "this",
+                "when",
+                "what",
+                "from",
+                "which",
+                "into",
+                "where",
+                "they",
+                "there",
+                "have",
+                "about",
+                "also",
+                "would",
+                "than",
+                "only",
+                "other",
+                "during",
+                "first",
+                "over",
+                "been",
+                "could",
+                "more",
+                "through",
+                "because",
+                "between",
+                "after",
+                "these",
+                "while",
+                "before",
+                "some",
+            }
+        }
+
+    vocabulary = [terms(brief) for brief in outline]
+    counts = Counter(t for words in vocabulary for t in words)
+    candidates = []
+    for page in pages:
+        sentences = re.split(r'(?<=[.!?])\s+(?=[“"A-Z0-9])', page["text"])
+        ranked = []
+        for pos, sentence in enumerate(sentences):
+            if len(sentence) < 35 or len(sentence) > 1000:
+                continue
+            words = terms(sentence)
+            weights = [
+                sum(1 / counts[t] ** 2 for t in sorted(words & brief)) / sqrt(8 + len(brief))
+                for brief in vocabulary
+            ]
+            score = weights[index]
+            if score > 0:
+                ranked.append((score == max(weights), score, pos, sentence))
+        if ranked:
+            candidates.append((page, sorted(ranked, reverse=True)))
+    selected = []
+    for page, ranked in candidates:
+        matches = [row for row in ranked if row[0]][:14]
+        if not matches and sum(rows[0][0] for _, rows in candidates) >= 2:
+            continue
+        rows = sorted(matches or ranked[:2], key=lambda row: row[2])
+        selected.append({**page, "text": "\n".join(row[-1] for row in rows)})
+    return selected if len(selected) >= 2 else pages
+
+
+def public_terms(values, pages):
+    """Only send words already in retrieved public evidence to search providers."""
+    lexicon = set(re.findall(r"\w+", " ".join(p["text"] for p in pages).casefold()))
+    result = []
+    for query in safe_queries(values):
+        terms = [t for t in re.findall(r"\w+", query) if t.casefold() in lexicon]
+        if len(terms) >= 3:
+            result.append(" ".join(terms))
+    return list(dict.fromkeys(result))[:2]
+
+
+async def chapter_sources(ask, angle, selected, pages):
+    proposal = await ask(
+        """Use only the public evidence for this chapter. Build two specific English searches of five to eight terms each, with distinctive proper names. Seek the original account of an event and the physical mechanism explaining it. Choose terms from the supplied excerpts. No dates unless directly relevant. Return {"queries":["words"]}.""",
+        {"subject": angle, "excerpts": [p["text"][:1500] for p in selected]},
+        400,
+    )
+    queries = public_terms(proposal.get("queries"), selected)
+    if not queries:
+        return []
+    found = await evidence(queries)
+    urls = {p["url"] for p in pages}
+    known = {p["publisher"] for p in pages}
+    vocabulary = {w for q in queries for w in q.lower().split() if len(w) >= 4}
+
+    def rank(p):
+        words = set(re.findall(r"\w+", p["text"].lower()))
+        return len(vocabulary & words)
+
+    candidates = sorted(found, key=lambda p: (p["publisher"] not in known, rank(p)), reverse=True)
+    results = []
+    for p in candidates:
+        if p["url"] in urls or rank(p) < 3 or any(r["publisher"] == p["publisher"] for r in results):
+            continue
+        if any(p["text"][:300] == r["text"][:300] for r in pages):
+            continue
+        results.append({**p, "id": max(row["id"] for row in pages) + len(results) + 1})
+        if len(results) == 3:
+            break
+    return results
+
+
+def short_sources(angle, pages):
+    """Include new chapter reporting without copying an entire long film into the prompt."""
+    ranked = []
+    for page in pages:
+        matches = anchors(angle, [page])
+        words = set(re.findall(r"[a-z]{4,}", angle.casefold()))
+        score = max(
+            (len(words.intersection(re.findall(r"[a-z]{4,}", m["excerpt"].casefold()))) for m in matches),
+            default=0,
+        )
+        row = {k: page[k] for k in ("id", "publisher", "title", "text")}
+        if len(row["text"]) > 2600:
+            row["text"] = row["text"][:1100] + "\n" + "\n".join(m["excerpt"] for m in matches)
+        ranked.append((score, row))
+    # Keep one page per publisher first. Document IDs must stay stable for the evidence check.
+    first, rest = {}, []
+    for _, row in sorted(ranked, key=lambda pair: pair[0], reverse=True):
+        if row["publisher"] in first:
+            rest.append(row)
+        else:
+            first[row["publisher"]] = row
+    return [*first.values(), *rest][:7]

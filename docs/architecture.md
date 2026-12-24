@@ -2171,3 +2171,14 @@ receives descriptive observations and timings. It writes one original action
 per planned take. The compositor gets the supplied artwork on a fitted card.
 Only this card can enter the new storyboard as an existing visual. Ordinary
 Studio music, shot, export and Library workflows handle the result.
+
+### Documentary archive and picture edit
+
+An episode editor can select public archive material after writing the script.
+A local model proposes subjects and maps numbered candidates to phrases in
+specific scenes. Only the editor has network access for this work. It records
+normalized local excerpts with provenance. The episode producer can enqueue a
+local vision review before commissioning the chapters. An inconclusive review
+does not replace a generated scene. Measured voice durations set the actual
+insert windows. The picture pass reads owned artifacts, preserves the encoded
+audio and publishes the film, vertical cuts and source notes together.
