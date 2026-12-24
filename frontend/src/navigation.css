@@ -1,0 +1,225 @@
+.app-shell .workspace-location {
+  min-width: 0;
+}
+.app-shell .station-navigation-toggle {
+  flex-shrink: 0;
+}
+.app-shell .history-switch {
+  margin-left: 8px;
+  border: 1px solid var(--border);
+  font-size: 12px;
+}
+.app-shell .history-switch[aria-expanded="true"] {
+  color: #d3c7ff;
+  background: #28243d;
+}
+@media (min-width: 1101px) {
+  .history-collapsed .chat-entry-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .history-collapsed .chat-desktop-history {
+    display: none;
+  }
+}
+@media (max-width: 720px) {
+  .app-shell .topbar {
+    height: 56px;
+  }
+  .app-shell.navigation-expanded .sidebar .search-button {
+    display: flex;
+  }
+  .app-shell.navigation-expanded .sidebar nav a,
+  .app-shell.navigation-expanded .sidebar-bottom > a {
+    gap: 10px;
+  }
+  .app-shell .workspace-location {
+    overflow: hidden;
+    white-space: nowrap;
+  }
+}
+.workspace-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 0 auto 24px;
+  max-width: 1280px;
+  border-bottom: 1px solid var(--border);
+  padding: 0 0 12px;
+}
+.workspace-tabs a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 9px;
+  padding: 10px 14px;
+  font-size: 14px;
+  color: var(--muted);
+  text-decoration: none;
+}
+.workspace-tabs a:hover {
+  background: #ffffff09;
+  color: inherit;
+}
+.workspace-tabs a.active {
+  color: #d8d0ff;
+  background: #302952;
+}
+.workflow-page {
+  margin: auto;
+  max-width: 1120px;
+}
+.workflow-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(345px, 100%), 1fr));
+  gap: 18px;
+}
+@media (min-width: 1000px) {
+  .workflow-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.workflow-card {
+  --accent: #bcadff;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: clamp(20px, 3vw, 32px);
+  background: linear-gradient(
+    125deg,
+    color-mix(in srgb, var(--accent) 7%, #171723),
+    #171723 80%
+  );
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  text-decoration: none;
+  color: inherit;
+}
+.workflow-card:nth-child(2) {
+  --accent: #f4c38b;
+}
+.workflow-card:nth-child(3) {
+  --accent: #9ee3da;
+}
+.workflow-card:nth-child(4) {
+  --accent: #e0aff4;
+}
+.workflow-card:hover,
+.workflow-card:focus-visible {
+  border-color: var(--accent);
+}
+.workflow-card h2 {
+  margin: 8px 0 0;
+  font-size: clamp(21px, 2vw, 26px);
+  letter-spacing: -0.03em;
+}
+.workflow-card p,
+.workflow-note,
+.workflow-draft p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.workflow-format,
+.workflow-card > span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--accent);
+  font-weight: 550;
+  font-size: 13px;
+}
+.workflow-card > span {
+  margin-top: auto;
+  padding-top: 12px;
+}
+.workflow-note {
+  margin-top: 24px;
+}
+.workflow-note a,
+.workflow-draft a {
+  color: #c3b9ff;
+}
+.workflow-draft {
+  border-left: 2px solid #ac94ff;
+  padding: 2px 12px;
+  font-size: 14px;
+  text-align: left;
+  margin-bottom: 12px;
+}
+.workflow-draft a {
+  margin-left: 12px;
+  font-size: 13px;
+}
+.workflow-draft p {
+  margin-top: 4px;
+}
+@media (max-width: 600px) {
+  .workspace-tabs a {
+    flex: 1 1 43%;
+    font-size: 12px;
+    padding: 10px 4px;
+    gap: 5px;
+  }
+  .workspace-tabs {
+    margin-bottom: 16px;
+  }
+  .workflow-grid {
+    gap: 12px;
+  }
+}
+.app-shell .current-page {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.app-shell .topbar {
+  gap: 12px;
+}
+@media (min-width: 721px) {
+  .app-shell .topbar {
+    height: 56px;
+    padding-inline: 24px;
+  }
+  .app-shell.navigation-expanded .sidebar {
+    padding-inline: 14px;
+  }
+}
+@media (max-width: 600px) {
+  .app-shell .chat-wordmark {
+    display: none;
+  }
+}
+@media (min-width: 721px) and (max-height: 960px) {
+  .app-shell .sidebar {
+    padding-block: 14px 10px;
+  }
+  .app-shell .brand,
+  .app-shell .sidebar .search-button {
+    margin-bottom: 10px;
+  }
+  .app-shell .nav-group {
+    margin-bottom: 7px;
+  }
+  .app-shell .nav-label {
+    margin-bottom: 2px;
+  }
+  .app-shell.navigation-expanded .sidebar nav a,
+  .app-shell.navigation-expanded .sidebar-bottom > a {
+    padding-block: 5px;
+    margin-block: 1px;
+  }
+  .app-shell .sidebar .local-card {
+    margin-top: 5px;
+    padding-top: 7px;
+  }
+}
+@media (min-width: 721px) and (max-height: 820px) {
+  .app-shell .sidebar .local-card {
+    display: none;
+  }
+  .app-shell .sidebar .search-button {
+    padding-block: 6px;
+  }
+}

@@ -1,4 +1,4 @@
-import { paths, workspace, seedWorkspaces } from "./workspaces";
+import { paths, workspace, seedWorkspaces, sampleWaveform } from "./workspaces";
 import type { Artifact } from "../src/api";
 import { version } from "../package.json";
 
@@ -60,6 +60,23 @@ const catalog: [string, string, string, number, number, number, number?][] = [
     960,
   ],
   ["brass", "Brass Key", "borrowed-morning/02.mp3", 7981539, 0, 0, 285],
+  [
+    "maya",
+    "Maya · studio portrait",
+    "showcase/maya-edited.webp",
+    114712,
+    896,
+    1152,
+  ],
+  [
+    "narrator",
+    "Studio voice",
+    "showcase/original-voice.mp3",
+    39981,
+    0,
+    0,
+    4.584,
+  ],
   ["fox", "First snow", "showcase/snow.webp", 231642, 1536, 864],
   ["coast", "The coast", "showcase/coastal-original.webp", 293804, 1344, 768],
   [
@@ -360,6 +377,7 @@ export function read(url: URL) {
         !q.get("agent_id") &&
         !q.get("project_id"),
     );
+  if (route === "/runs/" + sampleWaveform.id) return sampleWaveform;
   if (route.startsWith("/runs/")) {
     const run = runs.find((row) => route.split("/")[2] === row.id);
     if (run && route.endsWith("/events"))
@@ -376,6 +394,28 @@ export function read(url: URL) {
         created_at: run.created_at,
       }));
     return run;
+  }
+  if (route.startsWith("/timelines/sources/")) {
+    const source = library.find((row) => row.id === route.split("/")[3]);
+    if (source?.type === "video")
+      return {
+        artifact_id: source.id,
+        kind: "video",
+        title: source.title,
+        width: 1280,
+        height: 704,
+        frames: 192,
+        fps: 24,
+      };
+    if (source?.id === "narrator")
+      return {
+        artifact_id: source.id,
+        kind: "audio",
+        title: source.title,
+        sample_rate: 24000,
+        channels: 1,
+        samples: 108480,
+      };
   }
   if (route === "/artifacts") {
     if (q.has("run_id")) return library.filter((a) => a.id === q.get("run_id"));

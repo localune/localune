@@ -70,7 +70,10 @@ const empty = {
 };
 type Profile = typeof empty;
 type Saved = { id: string; version: number; profile: Profile };
-type Options = { profiles: Saved[]; models: { id: string; name: string }[] };
+type Options = {
+  profiles: Saved[];
+  models: { id: string; name: string; size_bytes?: number }[];
+};
 const initial: CallState = { stage: "Preparing", ready: false };
 const languages = {
   auto: "Follow the speaker",
@@ -637,6 +640,12 @@ export default function Talk() {
               </Button>
             </div>
           )}
+          {calling && state.cpuTranscription && (
+            <p className="muted">
+              Low GPU memory. Whisper Small transcribes on the station’s CPU.
+              The avatar and language model stay on GPU.
+            </p>
+          )}
           <p className="muted">
             {meeting && state.stage === "Connecting"
               ? "Waiting for Localune audio devices. Listening will start paused."
@@ -762,6 +771,23 @@ export default function Talk() {
                 </select>
               </label>
             )}
+            <label>
+              Local language model
+              <select
+                value={p.model}
+                onChange={(e) => update({ model: e.target.value })}
+                disabled={disabled}
+              >
+                {models.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                    {m.size_bytes
+                      ? " · " + (m.size_bytes / 1024 ** 3).toFixed(1) + " GiB"
+                      : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
             <div className="talk-pair">
               <label>
                 Name
@@ -908,7 +934,7 @@ export default function Talk() {
               </p>
             )}
             <details>
-              <summary>Reference notes, pronunciation &amp; model</summary>
+              <summary>Reference notes, pronunciation &amp; images</summary>
               <label>
                 Reference notes
                 <textarea
@@ -928,20 +954,6 @@ export default function Talk() {
                   value={p.pronunciation}
                   onChange={(e) => update({ pronunciation: e.target.value })}
                 />
-              </label>
-              <label>
-                Local language model
-                <select
-                  value={p.model}
-                  onChange={(e) => update({ model: e.target.value })}
-                  disabled={disabled}
-                >
-                  {models.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </select>
               </label>
               <label>
                 <input

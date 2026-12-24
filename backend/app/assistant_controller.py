@@ -23,6 +23,7 @@ from app.assistant_controller_tools import (
 from app.assistant_decisions import Decision
 from app.assistant_video_profiles import public_catalog as public_video_catalog
 from app.chat_providers import chat_permissions, snapshot_provider
+from app.creation_workflows import snapshot_adaptations
 from app.db import utcnow
 from app.dependencies import depend_on
 from app.events import append_event
@@ -440,26 +441,7 @@ def enqueue(session, conversation, body, *, commit=True, external=None):
             "controller_verified_edits": VERIFIED_EDITS,
             "controller_web_image_policy": "public-images-v1",
             "controller_studio_policy": "studio-v1",
-            **(
-                {"controller_reference_policy": "film-v1"}
-                if external is None and (body.source_video_id or body.web_search.enabled)
-                else {}
-            ),
-            **(
-                {"controller_avatar_adaptation": True}
-                if external is None
-                and counts.get("image")
-                and counts.get("audio")
-                and (body.source_video_id or body.web_search.enabled)
-                else {}
-            ),
-            **(
-                {"controller_podcast_adaptation": True}
-                if external is None
-                and body.audio_artifact_id
-                and (body.source_podcast_id or body.source_video_id or body.web_search.enabled)
-                else {}
-            ),
+            **snapshot_adaptations(body, counts, local=external is None),
             "controller_studio_timing_policy": "fit",
             "controller_studio_revision_policy": "source-v1",
             "controller_studio_materials": studio_catalog,

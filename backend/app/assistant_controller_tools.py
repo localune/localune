@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 
+from app.creation_workflows import DEDICATED_TOOLS
 from app.mcp_turn_policy import (
     audio_answer_has_proof,
     eligible_artifact_refs,
@@ -351,17 +352,8 @@ def available_tools(params):
             and params.get("controller_web_image_policy") != "public-images-v1"
         ):
             continue
-        if name == "podcast.adapt" and (
-            not params.get("controller_podcast_adaptation")
-            or params.get("controller_provider", {}).get("location") != "local"
-            or capabilities is not None
-        ):
-            continue
-        if name == "avatar.adapt" and (
-            not params.get("controller_avatar_adaptation")
-            or params.get("controller_provider", {}).get("location") != "local"
-            or capabilities is not None
-        ):
+        adaptation = DEDICATED_TOOLS.get(name)
+        if adaptation and not adaptation.accepts(params):
             continue
         if name == "studio.produce" and (
             params.get("controller_studio_policy") != "studio-v1"

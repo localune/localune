@@ -284,6 +284,7 @@ def test_flashhead_contract():
     for changes in (
         {"meeting_camera": "/dev/video1"},
         {"meeting_camera": "v4l2", "renderer": None, "gpus": [3]},
+        {"cpu_transcription": True},
         {"recognizer": "/untrusted"},
         {"recognizer": "whisper-turbo-cuda", "renderer": None, "gpus": [3]},
         {"gpus": [3]},

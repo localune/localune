@@ -52,13 +52,23 @@ def onboard(client, log):
                 ("settings", "Settings"),
                 ("talk", "Talk to an avatar"),
                 ("models", "Models"),
-                ("studio", "A home for every creative direction"),
+                ("workflows", "Workflows"),
+                ("studio", "Materials"),
+                ("studio/projects", "Projects"),
                 ("video-swap", "Video Swap"),
                 ("live", "Live"),
-                ("home", "Your workspace, in focus."),
+                ("home", "Station dashboard"),
             ]:
                 page.goto(f"{origin}/#/{path}")
                 page.locator("main").get_by_role("heading", name=heading, exact=True).first.wait_for()
+                if path == "workflows":
+                    expect(page.locator(".workflow-card")).to_have_count(4)
+                    page.locator('a[href="#/studio/series"]').click()
+                    expect(page.get_by_role("button", name="New episode")).to_be_visible()
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (
+                        width,
+                        "series",
+                    )
                 if path == "talk":
                     page.locator("main input[type=file]").first.wait_for(state="attached")
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (width, path)

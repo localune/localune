@@ -71,8 +71,8 @@ function MetricCards({
     <>
       <p id={labelId} className="dashboard-note">
         Arrow keys choose a host metric while the list is focused. Enter
-        inspects Runs from that card. CPU, memory and storage stay on Home.
-        There is no inspectable telemetry Run.
+        inspects Runs from that card. CPU, memory and storage stay on the
+        dashboard. There is no inspectable telemetry Run.
       </p>
       <div
         ref={listRef}
@@ -186,7 +186,7 @@ export default function Dashboard() {
     <>
       <PageTitle
         eyebrow="WORKSTATION / OVERVIEW"
-        title="Your workspace, in focus."
+        title="Station dashboard"
         action={
           <Button variant="secondary" asChild>
             <Link to="/system">
@@ -197,8 +197,7 @@ export default function Dashboard() {
           </Button>
         }
       >
-        Attention first: inspect, stop or acknowledge work, then local
-        resources.
+        Review pending decisions, check running tasks and monitor your hardware.
       </PageTitle>
       <nav className="dashboard-actions" aria-label="Quick actions">
         <Button asChild>
@@ -211,7 +210,7 @@ export default function Dashboard() {
           <Link to="/agents">Create agent</Link>
         </Button>
         <Button variant="secondary" asChild>
-          <Link to="/projects">Open project</Link>
+          <Link to="/workflows">Browse workflows</Link>
         </Button>
       </nav>
       <ErrorNotice error={hardware.error ?? status.error} />

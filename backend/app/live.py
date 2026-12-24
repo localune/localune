@@ -115,6 +115,7 @@ def private_run(session, identity):
 def view(run):
     return {
         "run": run_dict(run),
+        "cpu_transcription": bool(run.allocated_resources.get("cpu_transcription")),
         "ready": run.status == "running" and run.metadata_json.get("live_ready") is True,
     }
 
@@ -248,6 +249,11 @@ def start(body: Start, session: DB, http: Request):
             avatar_revision=avatar_conversation.record(session, body.avatar_id).id,
             speech_identity=ready["speech_identity"],
             **({"recognizer": ready["recognizer"]} if ready.get("recognizer") else {}),
+            **(
+                {"allow_cpu_transcription": True}
+                if ready.get("recognizer_fallback") == "whisper-small-cpu"
+                else {}
+            ),
         )
     task = Task(
         id=identity,

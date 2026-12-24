@@ -1,6 +1,6 @@
 # Talk to an avatar
 
-This experimental Linux profile combines an installed language model, either LivePortrait with Wav2ARKit or FlashHead Lite, VoxCPM2 and a multilingual Whisper recognizer. **Talk to an avatar** opens at `#/talk`, also linked from Chat. **Live** remains the separate camera and voice transformation workspace.
+This experimental Linux profile combines an installed language model, either LivePortrait with Wav2ARKit or FlashHead Lite, VoxCPM2 and a multilingual Whisper recognizer. **Avatars → Talk to an avatar** opens at `#/talk`. **Live** remains the separate camera and voice transformation workspace.
 
 ## Make a call
 
@@ -157,6 +157,8 @@ For higher recognition quality, set the Host Runner variable `AI_STATION_AVATAR_
 Install the five pinned files under `turbo/` and the two libraries from [nvidia-cublas-cu12 12.6.4.1](https://pypi.org/project/nvidia-cublas-cu12/12.6.4.1/) under `cublas/`. Keep the licenses at the root and follow the [exact file inventory](../host-runner/ai_station_runner/recipes/avatar-turbo-v1.json). Both folders and the root must be direct, Runner-owned directories without group or public write access. Files must be private read-only regular files with one link. Do not modify the global library search path. The supervisor exposes these libraries only to the recognition process after verification.
 
 Restart the idle Runner and check for `recognizer=whisper-turbo-cuda` in the conversation capabilities. The GPU with more free memory hosts the face and recognizer (at least 7,900 MiB free after the language model loads). The other needs at least 7,300 MiB for voice. An incomplete installation disables startup. Clear the variable and restart the idle Runner to return to Whisper Small. This setting applies only to conversations, independently of transcription for uploaded media.
+
+With both speech profiles installed, Localune first checks whether Turbo fits after the language model loads. If it does not, the same call can use the verified Whisper Small recognizer on the CPU. The face then needs 6,400 MiB and the voice needs 7,300 MiB. The call displays this change. The language model, face and voice remain on the GPUs. To change the model, open **Avatars → Talk to an avatar → Local language model** under the saved avatar. Stop an incompatible load in **Models** first.
 
 ## Execution
 

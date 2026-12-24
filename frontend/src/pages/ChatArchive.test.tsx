@@ -15,7 +15,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
   sessionStorage.clear();
 });
-function mount({ archived = false, fail = false } = {}) {
+function mount({
+  archived = false,
+  fail = false,
+  path = "/chat/conversation",
+} = {}) {
   let row = {
     id: "conversation",
     title: "Saved conversation",
@@ -101,8 +105,9 @@ function mount({ archived = false, fail = false } = {}) {
         })
       }
     >
-      <MemoryRouter initialEntries={["/chat/conversation"]}>
+      <MemoryRouter initialEntries={[path]}>
         <Routes>
+          <Route path="/chat" element={<Chat />} />
           <Route path="/chat/:id" element={<Chat />} />
         </Routes>
       </MemoryRouter>
@@ -186,4 +191,30 @@ it("keeps conversation controls out of the transcript and opens them without wri
   );
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(requests.some((r) => r.method)).toBe(false);
+});
+
+it("keeps local workflow briefs separate from the unsent chat and ignores arbitrary URL text", async () => {
+  const requests = mount({ path: "/chat" });
+  const field = () =>
+    document.getElementById("new-chat-message") as HTMLTextAreaElement;
+  fireEvent.change(field(), { target: { value: "Private draft" } });
+  cleanup();
+  for (const [id, prompt] of [
+    ["reference-spot", "30-second ad"],
+    ["podcast-retelling", "entire podcast"],
+    ["avatar-retelling", "first 30 seconds"],
+  ]) {
+    requests.push(...mount({ path: "/chat?workflow=" + id }));
+    expect(field().value).toContain(prompt);
+    fireEvent.change(field(), { target: { value: "Edited " + id } });
+    fireEvent.click(screen.getByRole("link", { name: "Back to Chat" }));
+    expect(field().value).toBe("Private draft");
+    cleanup();
+    mount({ path: "/chat?workflow=" + id });
+    expect(field().value).toBe("Edited " + id);
+    cleanup();
+  }
+  mount({ path: "/chat?workflow=untrusted&prompt=unexpected" });
+  expect(field().value).toBe("Private draft");
+  expect(requests.some((r) => r.path === "/api/chat/turns")).toBe(false);
 });

@@ -94,16 +94,16 @@ Normal tests use fake executors. Real integrations are opt-in.
 
 </details>
 
-[Localune 0.16.0](docs/releases/0.16.0.md) turns a series brief into a narrated documentary, captioned shorts and a thumbnail. Review the sources and finished cuts in Studio.
+[Localune 0.17.0](docs/releases/0.17.0.md) brings production workflows together and keeps your tools visible while you browse chat history.
 
 **Using Android?** In **Settings → Private access**, choose a reachable address and scan its QR code with the Android app. Sign in to continue the same chat on your phone.
 
 ## From chat to the cutting room
 
 Attach a portrait and a voice sample to make a narrated film.
-Open **Studio** to change the order of the shots, adjust the narration and music, or export the finished MP4.
+Open **Workflows** to start a documentary, a brand film, a podcast retelling or a short with an avatar. Open **Studio** to change the order of the shots, adjust the narration and music, or export the finished MP4.
 
-[![Localune Studio editing The Getaway, with a coastal driving scene, preview controls and a multitrack timeline](website/assets/workspaces/editor.png)](https://localune.dev/#sample-editor)
+[![Localune editing a coastal film, with a video preview, playback controls and a multitrack timeline](website/assets/workspaces/editor.png)](https://localune.dev/#sample-editor)
 
 | Try it | Where to start |
 | --- | --- |

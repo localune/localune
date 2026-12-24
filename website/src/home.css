@@ -1010,7 +1010,7 @@ body:has(dialog[open]) {
 }
 .tasks {
   display: grid;
-  grid-template-columns: repeat(6, auto);
+  grid-template-columns: repeat(7, auto);
   gap: 3px;
   margin: 0 auto;
   border-radius: 28px;
@@ -1049,7 +1049,8 @@ body:has(dialog[open]) {
   color: var(--ink);
   font-weight: 620;
 }
-@media (max-width: 900px) {
+@media (max-width: 1050px) {
+  .tasks a:last-child { grid-column: 2; }
   .tasks {
     grid-template-columns: repeat(3, 1fr);
     border-radius: 22px;

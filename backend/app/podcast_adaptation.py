@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.artifacts import PendingArtifactFiles, adopt_existing, register_file
 from app.avatar_adaptation import LOCAL, completed, compose, fence, output, parent, start, takes
 from app.config import get_settings
+from app.creation_workflows import PODCAST
 from app.models import Artifact, Run
 from app.paths import artifact_relative, safe_join
 from app.permissions import require
@@ -26,7 +27,7 @@ def request_parameters(session, root, arguments):
     from app.assistant_controller_tools import AdaptPodcast, available_tools, catalog
     from app.http_fetch import prompt_public_urls
 
-    if "podcast.adapt" not in available_tools(root.parameters):
+    if PODCAST.tool not in available_tools(root.parameters):
         raise ValueError("A podcast requires local Chat, a source and a separate voice sample")
     args = AdaptPodcast.model_validate(arguments)
     request = root.parameters["controller_request"]
@@ -458,7 +459,7 @@ def export(session, run, state):
 
 
 class PodcastExecutor:
-    name = "podcast_adaptation"
+    name = PODCAST.executor
 
     def execute(self, session, run):
         from app.assistant_controller import wait_for

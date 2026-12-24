@@ -30,6 +30,7 @@ export type Stage =
   | "Muted";
 export type CallState = {
   stage: Stage;
+  cpuTranscription?: boolean;
   camera?: CameraKind;
   speakerRoute?: "connected" | "disconnected" | "unknown";
   outputs?: { id: string; label: string }[];
@@ -43,7 +44,7 @@ export type CallState = {
   conversation?: string;
   runId?: string;
 };
-export type Session = { run: Run; ready: boolean };
+export type Session = { run: Run; ready: boolean; cpu_transcription?: boolean };
 
 // Retry only a read. Never replay a question or create a second session.
 export async function pollCall<T>(
@@ -361,6 +362,7 @@ export class AvatarCall {
         current = refreshed;
       }
       if (!this.valid()) return;
+      this.update({ cpuTranscription: current.cpu_transcription });
       this.stage("Connecting");
       const camera = current.run.parameters.meeting_camera;
       const socket = (this.socket = new WebSocket(

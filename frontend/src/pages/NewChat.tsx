@@ -1,3 +1,4 @@
+import { chatWorkflow } from "./workflow-cards";
 import ChatStarters from "./ChatStarters";
 import { browserTimezone } from "./AgentCronFields";
 import { useConversationAttachmentUpload } from "./attachment-upload";
@@ -101,7 +102,11 @@ export default function NewChat({
     label?: string;
     location?: "local" | "external";
   } | null>(null);
-  const draftState = useChatDraft("new");
+  const workflow = workTaskId
+    ? undefined
+    : chatWorkflow(params.get("workflow"));
+  const scope = workflow ? "workflow:" + workflow.id : "new";
+  const draftState = useChatDraft(scope, undefined, workflow?.prompt);
   const submittedDraft = useRef("");
   const draft = draftState.value,
     setDraft = draftState.update;
@@ -224,7 +229,7 @@ export default function NewChat({
     mutationFn: async (values: ReturnType<typeof prepareTurn>) => {
       const body = JSON.stringify(values);
       if (pendingRequest.current?.body !== body)
-        pendingRequest.current = { body, id: await chatRequestId("new", body) };
+        pendingRequest.current = { body, id: await chatRequestId(scope, body) };
       return api<Receipt>("/chat/turns", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -237,7 +242,7 @@ export default function NewChat({
     onSuccess: (receipt) => {
       pendingRequest.current = null;
       draftState.accept(submittedDraft.current);
-      clearChatRequest("new");
+      clearChatRequest(scope);
       void cache.invalidateQueries({ queryKey: ["chat-preferences"] });
       void cache.invalidateQueries({ queryKey: ["conversations"] });
       onAccepted(receipt.conversation_id);
@@ -251,6 +256,7 @@ export default function NewChat({
     preferences.isPending ||
     (!!workTaskId && workspace.isPending);
   const canSend =
+    (!workflow || provider?.location === "local") &&
     dataReady &&
     musicScopeReady(options, draft) &&
     !!draft.trim() &&
@@ -371,6 +377,17 @@ export default function NewChat({
           blocked={thinking.blocked}
           onChange={thinking.onChange}
         />
+      )}
+      {workflow && (
+        <div className="workflow-draft">
+          <strong>{workflow.title}</strong>
+          <Link to="/chat">Back to Chat</Link>
+          <p>
+            {provider?.location === "external"
+              ? "Select a local model for this workflow."
+              : workflow.hint}
+          </p>
+        </div>
       )}
       {draftState.restored && (
         <p className="muted">
@@ -510,7 +527,8 @@ export default function NewChat({
       {!workTaskId &&
         provider?.location === "local" &&
         options.action === "auto" &&
-        (draft.length === 0 &&
+        (!workflow &&
+        draft.length === 0 &&
         !attachments.length &&
         acceptsLocalAttachments(options) ? (
           <ChatStarters

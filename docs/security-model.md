@@ -2341,6 +2341,8 @@ ownership, profile revision and permissions before retrieval. Selected local
 text is untrusted reference material added after query planning. Anyone who
 can ask the avatar questions may learn data from its profile and documents. Ordinary calls cannot enable meeting output mid-call.
 
+The worker may select CPU transcription for a FlashHead conversation with the verified Turbo installation. The same speech identity and file checks apply. The private Runner accepts only a fixed flag. The CPU listener gets the bundled Small model and no CUDA device or extra library path. No browser field can select an executable or a model path.
+
 The supervised output worker takes a fixed camera type, parent PID and
 bounded renderer JPEGs over stdin. It opens no listener. The browser can
 acknowledge recent frame numbers and toggle a fixed AI label via the

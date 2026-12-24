@@ -118,6 +118,7 @@ class LiveExecutor(HostMediaExecutor):
                 ),
                 **({"renderer": run.parameters["renderer"]} if run.parameters.get("renderer") else {}),
                 **({"recognizer": run.parameters["recognizer"]} if run.parameters.get("recognizer") else {}),
+                **({"cpu_transcription": True} if run.allocated_resources.get("cpu_transcription") else {}),
                 "image": run.parameters.get("image"),
                 "voice": run.parameters.get("voice"),
                 "gpus": [int(gpu) for gpu in run.allocated_resources["gpus"]],

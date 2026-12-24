@@ -394,7 +394,7 @@ is a separate generation. Runtime depends on hardware and the number of cuts.
 
 ## Produce a documentary series
 
-Open **Studio → Documentary series → New episode**. Name the series and describe
+Open **Workflows → Documentary series** or **Studio → Documentary series**, then choose **New episode**. Name the series and describe
 what should make a story worth telling. For example, try “Look for a true
 story behind a current headline. Start with one puzzling object, follow its
 history and end with what the evidence still cannot tell us.” The editor

@@ -243,11 +243,7 @@ export function Tour() {
             },
           }}
         >
-          <App
-            defaultNavigationOpen={
-              window.matchMedia("(min-width: 1280px)").matches
-            }
-          />
+          <App />
         </AccountContext.Provider>
       )}
       <dialog

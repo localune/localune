@@ -109,6 +109,8 @@ def capabilities(mode="face_swap"):
                     result["meeting_camera"] = camera_backend()
                     if speech.get("turbo"):
                         result["recognizer"] = "whisper-turbo-cuda"
+                        # Both components belong to the same verified speech installation.
+                        result["recognizer_fallback"] = "whisper-small-cpu"
                 if not avatar_runtime.QUALIFIED:
                     raise ValueError("The live speech adapter still needs validation")
             except (OSError, ValueError, TypeError):
