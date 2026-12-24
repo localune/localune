@@ -1,3 +1,4 @@
+import { useVideoScreenAwake } from "./lib/screen-awake";
 import Workflows from "./pages/Workflows";
 import "./navigation.css";
 import SitePreview from "./pages/SitePreview";
@@ -156,6 +157,7 @@ function Unavailable() {
 }
 
 export default function App() {
+  useVideoScreenAwake();
   const [open, setOpen] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const navigate = useNavigate();

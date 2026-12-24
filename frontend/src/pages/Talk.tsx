@@ -1,3 +1,4 @@
+import { useScreenAwake } from "../lib/screen-awake";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -130,6 +131,7 @@ export default function Talk() {
   const p = current.profile;
   const webEnabled = p.web && (!meeting || !!p.meeting_web);
   const disabled = busy || upload || calling;
+  useScreenAwake(calling);
   const canSave = !!(
     p.name.trim() &&
     p.model &&
