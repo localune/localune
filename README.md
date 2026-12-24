@@ -94,7 +94,7 @@ Normal tests use fake executors. Real integrations are opt-in.
 
 </details>
 
-[Localune 0.17.0](docs/releases/0.17.0.md) brings production workflows together and keeps your tools visible while you browse chat history.
+[Localune 0.17.1](docs/releases/0.17.1.md) adds volume control for avatar calls and keeps supported screens awake during calls and video playback.
 
 **Using Android?** In **Settings → Private access**, choose a reachable address and scan its QR code with the Android app. Sign in to continue the same chat on your phone.
 
