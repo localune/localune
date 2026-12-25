@@ -206,7 +206,26 @@ class Window:
         return b""
 
 
-def probe(head, total):
+def reel_window(stream, total, offset, duration):
+    """Use packet positions rather than assuming a constant bitrate across a reel."""
+    from bisect import bisect_left
+
+    index = stream.index_entries
+    if len(index):
+
+        def position(time):
+            at = bisect_left(index, int(time / stream.time_base), key=lambda row: row.timestamp)
+            return index[at].pos if at < len(index) else total
+
+        first = max(0, position(max(0, offset - 5)) - MIB)
+        last = min(total, position(offset + 12) + MIB)
+        if 0 <= first < last <= total and last - first <= 31 * MIB:
+            return first, last - first
+    width = min(total, 24 * MIB)
+    return min(total - width, max(0, int(total * offset / duration) - width // 3)), width
+
+
+def probe(head, total, count):
     with av.open(
         Window(head, b"", total, total),
         format="mov",
@@ -224,7 +243,8 @@ def probe(head, total):
         duration = float((v.duration or 0) * v.time_base)
         if not 30 <= duration <= 14400:
             raise ValueError("Unsuitable archive length")
-        return duration
+        offsets = [round((i + 0.5) / count * duration, 2) for i in range(count)]
+        return [(t, *reel_window(v, total, t, duration)) for t in offsets]
 
 
 async def sample_reel(budget, url, guard, *, count=4):
@@ -239,14 +259,11 @@ async def sample_reel(budget, url, guard, *, count=4):
     size = head_info["total"]
     if size == len(head):
         return [(await guard(asyncio.to_thread(motion, head)), hashlib.sha256(head).hexdigest(), None)]
-    duration = await guard(asyncio.to_thread(probe, head, size))
+    windows = await guard(asyncio.to_thread(probe, head, size, count))
     selected = []
-    width = min(24 * MIB, size)
-    for i in range(count):
+    for offset, start, width in windows:
         if budget.remaining < width + 45 * MIB or budget.requests < 15:
             break
-        offset = round((i + 0.5) / count * duration, 2)
-        start = min(size - width, max(0, int(size * offset / duration) - width // 3))
         info = {}
         body = await guard(budget.get(url, span=(start, start + width - 1), headers_out=info))
         if not body or info != head_info:

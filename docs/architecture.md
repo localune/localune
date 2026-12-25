@@ -2199,13 +2199,17 @@ requires retrieved articles. Only the editor has network access for this
 work. Catalog labels are untrusted hints. A local model ranks candidates
 against the locked lines and the editor records normalized local excerpts
 with provenance. When a large fast-start reel supports byte ranges, the
-editor samples different positions using a bounded sparse reader. Each
+editor uses the packet index when available to sample different positions
+with a bounded sparse reader. Each
 sample records the URL, ranges as offset and length, digest of concatenated
 bytes in listed order and source start time. The episode producer can enqueue a
 local vision review before commissioning the chapters. A blind inspection
-precedes comparison to up to three eligible lines. An inconclusive review
+precedes comparison to up to four lines in the film and two in the
+vertical cuts. Footage gets the first chance at an open slot. A source may
+appear once in the film and once in a short with independent checks. An inconclusive review
 does not replace a generated scene. Approved photos can supply a Library
-shot directly. The final pass animates the stills, preserves wide compositions
+shot directly. Faces and identifiable people are excluded. Anonymous
+background figures in wide views are permitted. The final pass animates the stills, preserves wide compositions
 and times extracted terms to estimates from the narration waveform.
 Measured voice durations set the actual insert windows. The picture pass reads owned artifacts, preserves the encoded
 audio and publishes the film, vertical cuts and source notes together.

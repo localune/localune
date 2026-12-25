@@ -211,7 +211,9 @@ async def develop(scout, parts, ask, save, check, store):
             reels += 1
             for url in item.urls[:3]:
                 try:
-                    samples = await sample_reel(budget, url, guard, count=5 if reels < 3 else 3)
+                    samples = await sample_reel(
+                        budget, url, guard, count=9 if reels == 1 else 6 if reels == 2 else 3
+                    )
                 except errors:
                     continue
                 if samples:

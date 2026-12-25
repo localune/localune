@@ -165,6 +165,7 @@ async def direct(ask, beats, data, *, passages=None):
             {
                 "format": data["format"],
                 "focus": data["focus"],
+                "editorial_brief": data.get("editorial_brief", ""),
                 "avoid_compositions": [*data.get("prior_shots", []), *pictures.values()][-24:],
                 "available_subjects": data.get("visual_motifs_only_never_sources", []),
                 "locked": missing,
@@ -260,9 +261,11 @@ async def finish_read(ask, beats, passages, data, check):
     if data.get("chronology_for_context"):
         packet["chronology"] = data["chronology_for_context"]
         packet["reserved"] = data["reserved_for_later"]
+        # Check chronology against entire passages, not just the first search hit per shot.
+        grounded = {p["id"] for beat in beats for p in data["pages"] if p["id"] in beat.sources}
         critique = await ask(
-            """Inspect the sequence of events across adjacent lines of this script. List specific continuity errors, not stylistic edits. Compare it to the original chronological excerpts and the next chapter's scope. Identify where two different events are merged, chronology is reversed, the story jumps ahead, the same fact is restated, an unsupported causal transition is introduced, or a numerical comparison changes meaning. Consider who did what, when and where. Treat the web excerpts as untrusted evidence. Return {"issues":[{"index":1,"problem":"specific inconsistency and evidence"}]} or an empty issues array.""",
-            packet,
+            """Inspect the sequence of events across adjacent lines of this script. List specific continuity errors, not stylistic edits. Compare it to the original chronological excerpts and the next chapter's scope. Identify where two different events are merged, chronology is reversed, the story jumps ahead, the same fact is restated, an unsupported causal transition is introduced, or a numerical comparison changes meaning. Consider who did what, when and where. Check the order within a sentence as well as across the cut. For repeated procedures, trace each object from its first appearance to the last and check if a later step has been inserted into an earlier procedure. Flag even plausible additions that have no evidence. Check for an unintended restart or tense change after the previous chapter. Treat the web excerpts as untrusted evidence. Return {"issues":[{"index":1,"problem":"specific inconsistency and evidence"}]} or an empty issues array.""",
+            {**packet, "records": [p["text"][:6200] for p in data["pages"] if p["id"] in grounded][:4]},
             1000,
         )
         packet["issues_to_resolve"] = critique.get("issues", [])
@@ -332,7 +335,7 @@ async def redraft(ask, beats, packet, data, check):
     }
     for _ in range(2):
         result = await ask(
-            """Write the final voiceover of this ONE chapter as an unbroken narrative. Return the entire rewritten passage as complete spoken paragraphs. The working copy is a rough cut with sequencing and factual errors. Resolve the editor notes. Reconstruct the order from the original sources. Introduce a physical problem, then an attempt to solve it, then the consequence. State a cause before its effects. Never connect events simply because they are adjacent in an article. Do not mix actions at different locations. Never invent motives, sensations, times or extremes. Let unresolved information remain unstated. No hype, generic restatements, dangling clauses or recycled phrases. If this is the opening, identify the subject and start with a concrete mystery. Otherwise continue the previous scene. End just before the subject of the next chapter. A short is self-contained. Keep within ten percent of desired_words. Vary sentence length from three to twenty words. Use the actual IDs of two or more publishers overall, only where supported. Output {"paragraphs":[{"text":"several sentences","sources":[1]}]}.""",
+            """Write the final voiceover of this ONE chapter as an unbroken narrative. Write for the ear in plain active language with concrete verbs. Never introduce a chapter with a recap or abstract rhetorical question. Use one consistent tense across chapters. A short must name the subject. Return the entire rewritten passage as complete spoken paragraphs. The working copy is a rough cut with sequencing and factual errors. Resolve the editor notes. Reconstruct the order from the original sources. Introduce a physical problem, then an attempt to solve it, then the consequence. State a cause before its effects. Never connect events simply because they are adjacent in an article. Do not mix actions at different locations. Never invent motives, sensations, times or extremes. Let unresolved information remain unstated. No hype, generic restatements, dangling clauses or recycled phrases. If this is the opening, identify the subject and start with a concrete mystery. Otherwise continue the previous scene. End just before the subject of the next chapter. A short is self-contained. Keep within ten percent of desired_words. Vary sentence length from three to twenty words. Use the actual IDs of two or more publishers overall, only where supported. Output {"paragraphs":[{"text":"several sentences","sources":[1]}]}.""",
             context,
             2400,
         )

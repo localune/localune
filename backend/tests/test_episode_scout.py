@@ -81,7 +81,7 @@ def test_partial_download_checks_positions_and_object_identity(monkeypatch):
             headers_out.update(total=80 * MIB, etag='"first"' if span[0] == 0 else '"changed"')
             return b"0000ftyp"
 
-    monkeypatch.setattr(episode_stock, "probe", lambda *_: 100)
+    monkeypatch.setattr(episode_stock, "probe", lambda *_: [(18, 8 * MIB, 4 * MIB)])
     monkeypatch.setattr(episode_stock, "motion", lambda *_a, **_k: pytest.fail("mixed objects"))
     assert not asyncio.run(episode_stock.sample_reel(BudgetStub(), "reel", guard))
     src = Window(b"first", b"last", 100, 104)
@@ -404,3 +404,51 @@ def test_published_transcripts_do_not_supply_ready_made_scripts():
     assert timed_program("Episode 7 Runtime 4:12 " + marks)
     assert not timed_program("Record of crew communications " + marks)
     assert not timed_program("Estimated running time 12:30. Gate opens 12:00.")
+
+
+def test_reel_reader_uses_packet_index_for_variable_bitrate():
+    from app.episode_stock import reel_window
+
+    stream = SimpleNamespace(
+        time_base=1, index_entries=[SimpleNamespace(timestamp=i, pos=(i + 1) * MIB) for i in range(50)]
+    )
+    # The second half of this 100 s reel is much larger. Linear interpolation misses the clip.
+    assert reel_window(stream, 500 * MIB, 20, 100) == (15 * MIB, 19 * MIB)
+    stream.index_entries = []
+    start, width = reel_window(stream, 500 * MIB, 20, 100)
+    assert width == 24 * MIB and 0 <= start <= 500 * MIB - width
+
+
+def test_archive_reuse_requires_independent_vertical_verdict():
+    from app.episode_review import approved, destination
+
+    shot = dict(line="A bridge under construction.", shot="Long bridge")
+    parts = [dict(beats=[shot], vertical=v) for v in [False, False, True]]
+    row = dict(
+        part=0, scene=0, options=[[2, 0], [0, 0], [1, 0]], title="A bridge", frames=88, artifact_id="clip"
+    )
+    answers = iter(["direct", "conflict", "direct", "direct"])
+
+    def evaluate(content, prompt, schema):
+        if schema is Screen:
+            return Screen(observation="Stone bridge", classification="clean", framing="wide")
+        return Match(observation="A bridge", classification=next(answers), framing="wide")
+
+    first = review_options(b"", row, parts, evaluate, set())
+    assert first["placement"] == [0, 0] and "alternate" not in first
+    second = review_options(b"", row, parts, evaluate, set())
+    root = SimpleNamespace(id="root", owner_id=2, task_id=1, metadata_json={"archive_review": "check"})
+    editor = SimpleNamespace(metadata_json={"archive": [row], "parts": parts})
+    job = SimpleNamespace(
+        executor_type="studio_archive_review",
+        owner_id=2,
+        task_id=1,
+        parent_run_id="root",
+        status="succeeded",
+        metadata_json={"verdicts": {"clip": second}},
+    )
+    session = SimpleNamespace(get=lambda *_: job)
+    assert [destination(r) for r in approved(session, root, editor)] == [(0, 0), (2, 0)]
+    second["alternate"]["placement"] = [1, 0]
+    with pytest.raises(ValueError, match="secondary"):
+        approved(session, root, editor)
