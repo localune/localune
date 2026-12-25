@@ -256,3 +256,17 @@ def test_chronological_evidence_uses_only_original_text():
     assert asyncio.run(event_record(lookup, [page], {"chapters": ["Rehearsal"]})) == [
         dict(page=3, offset=9, excerpt=entry)
     ]
+
+
+def test_narrator_can_cite_the_full_timeline_even_with_sparse_keyword_matches():
+    from app.episode_research import contextualize, institutional_queries
+    from app.episode_script import read_paragraphs
+
+    pages = [dict(id=i, publisher=str(i), title="Example", text="Site ABC. " * 600) for i in (3, 7, 9)]
+    record = [dict(page=9, excerpt="A crane arrived.")]
+    result = contextualize([pages[0]], pages, [7], record)
+    assert [r["id"] for r in result] == [3, 7, 9] and result[-1]["text"] == "A crane arrived."
+    assert institutional_queries("Site", pages, "Private") == ["Site ABC"]
+    assert read_paragraphs([dict(sources=["9", True, "100"], text="A crane arrived.")], result)[0][
+        "sources"
+    ] == [9]

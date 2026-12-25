@@ -80,7 +80,14 @@ def read_paragraphs(rows, pages):
             or not isinstance(row.get("sources"), list)
         ):
             raise ValueError("Each paragraph requires text and numbered sources")
-        ids = list(dict.fromkeys(i for i in row["sources"] if type(i) is int and i in available))
+        ids = list(
+            dict.fromkeys(
+                int(i)
+                for i in row["sources"]
+                if (type(i) is int or (isinstance(i, str) and re.fullmatch(r"[0-9]{1,4}", i)))
+                and int(i) in available
+            )
+        )
         text = " ".join(row["text"].split())
         if not ids or not text or len(text) > 2000:
             raise ValueError("Use source IDs from the page list for every paragraph")

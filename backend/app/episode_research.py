@@ -509,3 +509,48 @@ async def screen_supplements(ask, headline, angle, pages):
     if not isinstance(selected, list):
         return []
     return [p for p in pages if p["id"] in {i for i in selected if type(i) is int}]
+
+
+def contextualize(evidence, pages, core, record):
+    """Keep the original event sequence beside isolated sentence matches.
+
+    Every page ID given to the narrator must be available to its citation validator.
+    Keep bounded headroom for audio editing and the independent review.
+    """
+    by_id = {p["id"]: p for p in evidence}
+    excerpts = {}
+    for event in record:
+        excerpts.setdefault(event["page"], []).append(event["excerpt"])
+    selected = []
+    for page in pages:
+        key = page["id"]
+        if key not in by_id and key not in excerpts and key not in core:
+            continue
+        text = by_id.get(key, {}).get("text", "")
+        if key in core and len(text) < 2400:
+            text = page["text"][:5700]
+        elif not text:
+            text = "\n".join(excerpts[key])
+        selected.append(
+            {
+                **{k: page[k] for k in ("id", "publisher", "title")},
+                "text": text[: 5700 if key in core else 2450],
+            }
+        )
+    return selected
+
+
+def institutional_queries(topic, initial, proposed):
+    """Look up a named organization separately from broad search results."""
+    from collections import Counter
+
+    corpus = " ".join(p["text"] for p in initial)
+    counts = Counter(re.findall(r"\b[A-Z]{3,8}\b", corpus))
+    options = [w for w, n in counts.most_common(3) if n >= 3 and w.casefold() not in topic.casefold()]
+    if (
+        isinstance(proposed, str)
+        and re.fullmatch(r"[a-zA-Z ]{2,32}", proposed)
+        and proposed.casefold() in corpus.casefold()
+    ):
+        options.insert(0, proposed)
+    return list(dict.fromkeys((topic + " " + name)[:105] for name in options))[:2]

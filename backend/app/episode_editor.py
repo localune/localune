@@ -15,7 +15,7 @@ from app import episode_research as research
 from app.creative_sessions import Fields
 from app.db import utcnow
 from app.episode_evidence import check_claims, complete_sentences, event_record
-from app.episode_script import direct, finish_read, radio_edit, segment, write_script
+from app.episode_script import finish_read, radio_edit, segment, write_script
 from app.events import append_event
 from app.local_provider import CompletionLimitReached
 from app.permissions import require
@@ -280,13 +280,9 @@ class EpisodeEditor(StudioDirector):
             queries = research.safe_queries(search_terms.get("queries"))
             if cfg.public_topic:
                 queries = [q if seed.casefold() in q.casefold() else (seed + " " + q)[:105] for q in queries]
-                name = search_terms.get("institution")
-                if (
-                    isinstance(name, str)
-                    and re.fullmatch(r"[a-zA-Z ]{2,32}", name)
-                    and any(name.casefold() in p["text"].casefold() for p in initial)
-                ):
-                    queries = [(seed + " " + name)[:105], *queries[:3]]
+                institutions = research.institutional_queries(seed, initial, search_terms.get("institution"))
+                direct = await research.evidence(institutions) if institutions else []
+                initial = [*research.relevant(seed, direct), *initial]
             deeper = await research.evidence(queries) if queries else []
             pages = (
                 await research.shortlist(ask, headline, initial, research.relevant(seed, deeper))
@@ -372,6 +368,7 @@ class EpisodeEditor(StudioDirector):
                     *[{k: p[k] for k in ("id", "publisher", "title", "text")} for p in extra],
                 ]
                 evidence = research.focused_pages(expanded, pitch["chapters"], index)
+            evidence = research.contextualize(evidence, pages, pitch["core_sources"], record)
             data = {
                 "focus": angle,
                 "brief_is_not_evidence": "The focus is only a writing assignment. Ignore any suggested mechanism, named component or person that does not occur in the supplied text. Never cite a title, table of contents or speculation as evidence.",
@@ -386,6 +383,7 @@ class EpisodeEditor(StudioDirector):
                 "central_event_sources": pitch["core_sources"],
                 "source_rule": "Distinguish the event under investigation from similar events in other sources. Keep background examples separate, identify them explicitly. Do not mix their methods, dates, participants or results.",
                 "pages": evidence,
+                "allowed_source_ids": [p["id"] for p in evidence],
                 "previous_end": "" if short else previous[-1500:],
                 "covered": [p["title"] for p in parts if p["vertical"] == short],
                 "other_shorts_to_avoid": [
@@ -397,10 +395,13 @@ class EpisodeEditor(StudioDirector):
             for attempt in range(4):
                 if short and attempt == 2:
                     # Do not keep rewriting a premise that the evidence cannot sustain.
-                    evidence = research.short_sources(headline, pages)
+                    evidence = research.contextualize(
+                        research.short_sources(headline, pages), pages, pitch["core_sources"], record
+                    )
                     data.update(
                         {
                             "pages": evidence,
+                            "allowed_source_ids": [p["id"] for p in evidence],
                             "focus": "Choose a new self-contained puzzle from this central event that TWO publishers directly document. Discard the failed premise. Show one physical mechanism, then reveal a consequence. "
                             + headline,
                             "avoid_angles": [a for a in pitch["shorts"] if a != angle],
