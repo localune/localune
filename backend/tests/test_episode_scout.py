@@ -340,3 +340,30 @@ def test_assigned_episode_reaches_camera_direction(monkeypatch):
     asyncio.run(editor.EpisodeEditor().write_episode(ask, save, cfg, []))
     assert len(report["parts"]) == 3
     assert report["parts"][0]["beats"][0]["shot"].startswith("An image")
+
+
+def test_continuous_rewrite_still_needs_evidence_and_never_orphans_a_phrase():
+    from app.episode_editor import Beat
+    from app.episode_script import complete_read, redraft
+
+    def beat(s):
+        return Beat(line=s, sources=[1], shot="A railway crossing")
+
+    assert not complete_read([beat("The bridge closed."), beat("leaving a gap.")])
+    draft = [beat(f"A bridge was built along the river on day {i}.") for i in range(8)]
+
+    async def write(*args):
+        return dict(paragraphs=[dict(text=b.line, sources=[1, 2]) for b in draft])
+
+    checked = []
+
+    async def verify(lines):
+        checked.append(lines)
+        return lines, ["checked"] * len(lines)
+
+    data = dict(format="vertical short", focus="A bridge", pages=[dict(id=1), dict(id=2)])
+    packet = dict(
+        subject="Bridge", previous="", reserved=[], chronology=[], issues_to_resolve=[], opening_to_resolve=""
+    )
+    result = asyncio.run(redraft(write, draft, packet, data, verify))
+    assert checked and result and result[0] == checked[0] and result[1][0] == "checked"

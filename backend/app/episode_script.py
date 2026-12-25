@@ -264,6 +264,10 @@ async def finish_read(ask, beats, passages, data, check):
             1000,
         )
         packet["issues_to_resolve"] = critique.get("issues", [])
+        if packet["issues_to_resolve"] or not complete_read(beats):
+            polished = await redraft(ask, beats, packet, data, check)
+            if polished:
+                return polished
     for _ in range(2):
         result = await ask(
             """Read these locked lines aloud in order as one continuous documentary, ignoring the shot breaks. A previous edit may have removed the beginning of a sentence or changed the chronology. Check the first breath, named subject, grammar, unfinished thoughts, repeated conclusions and cause versus effect. For a first chapter or standalone short ensure we can identify the subject within the first two lines and open with a compelling short concrete puzzle. For a later chapter pick up the preceding thought. Check every quantity, what it refers to and whether it is a remaining or consumed amount. Eliminate semantic repetition. When two lines make the same point, replace one with a different supported physical observation. Keep a chronological sequence. Resolve the continuity report using source evidence. Avoid promises of what is going to happen. Replace content belonging to reserved chapters with detail from this one. Fix only actual problems. Replace any broken opening with a complete sentence. Do not start with a digit. Use spoken English, spell out units and numbers, no telegraphic fragments or stock dramatic filler. Keep each replacement close to the same length, under 35 words. Ground all statements in the supplied support. Keep the existing facts and citations. No new claims, analogies or quotations. Return {"fixes":[{"index":0,"line":"complete spoken text"}]} or {"fixes":[]} if already polished.""",
@@ -290,7 +294,58 @@ async def finish_read(ask, beats, passages, data, check):
             revised, refs = await check(revised)
         else:
             refs = passages
-        if revised and revised[0].line.lstrip('“"‘').strip()[:1].isupper() and sentence_end(revised[-1].line):
+        if complete_read(revised):
             return revised, refs
         packet["revision"] = "Repair the opening and end on a complete, punctuated sentence."
     raise ValueError("The chapter needs a complete spoken opening and ending")
+
+
+def complete_read(lines):
+    if not lines or not sentence_end(lines[-1].line):
+        return False
+    return all(
+        beat.line.lstrip('“"‘ ').strip()[:1].isupper()
+        for i, beat in enumerate(lines)
+        if i == 0 or sentence_end(lines[i - 1].line)
+    )
+
+
+async def redraft(ask, beats, packet, data, check):
+    """Repair a broken narrative as a continuous passage rather than local substitutions."""
+    target = sum(len(b.line.split()) for b in beats)
+    short = data["format"] == "vertical short"
+    context = {
+        "subject": packet["subject"],
+        "format": packet["format"],
+        "focus": data["focus"],
+        "previous": packet["previous"],
+        "next_chapters_to_avoid": packet["reserved"],
+        "sources": data["pages"],
+        "record": packet["chronology"],
+        "editor_notes": packet["issues_to_resolve"],
+        "working_copy": " ".join(b.line for b in beats),
+        "desired_words": target,
+        "opening_to_resolve": packet["opening_to_resolve"],
+    }
+    for _ in range(2):
+        result = await ask(
+            """Write the final voiceover of this ONE chapter as an unbroken narrative. Return the entire rewritten passage as complete spoken paragraphs. The working copy is a rough cut with sequencing and factual errors. Resolve the editor notes. Reconstruct the order from the original sources. Introduce a physical problem, then an attempt to solve it, then the consequence. State a cause before its effects. Never connect events simply because they are adjacent in an article. Do not mix actions at different locations. Never invent motives, sensations, times or extremes. Let unresolved information remain unstated. No hype, generic restatements, dangling clauses or recycled phrases. If this is the opening, identify the subject and start with a concrete mystery. Otherwise continue the previous scene. End just before the subject of the next chapter. A short is self-contained. Keep within ten percent of desired_words. Vary sentence length from three to twenty words. Use the actual IDs of two or more publishers overall, only where supported. Output {"paragraphs":[{"text":"several sentences","sources":[1]}]}.""",
+            context,
+            2400,
+        )
+        try:
+            paragraphs = read_paragraphs(result.get("paragraphs"), data["pages"])
+            draft = [type(beats[0])(**row, shot="Pending direction") for row in segment(paragraphs, short)]
+            size = sum(len(b.line.split()) for b in draft)
+            if not 0.88 * target <= size <= 1.12 * target or not 4 <= len(draft) <= 32:
+                context["length_feedback"] = f"The last take was {size} words. Aim for {target}."
+                continue
+            revised, refs = await check(draft)
+            if (
+                complete_read(revised)
+                and 0.88 * target <= sum(len(b.line.split()) for b in revised) <= 1.12 * target
+            ):
+                return revised, refs
+        except ValueError as exc:
+            context["revision"] = str(exc)[:240]
+    return None
