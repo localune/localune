@@ -2391,14 +2391,21 @@ Stop and claim recovery. An interrupted inspection cannot fulfill an export.
 
 ### Documentary archive selection
 
-Only the network-enabled episode editor looks up documentary inserts. The
-optional archive stage accepts contiguous noun phrases from already retrieved
-public evidence. It does not accept a URL, a local path or a search query from
-the client. Catalog requests use three fixed HTTPS hosts and API paths. Media
+Only the network-enabled episode editor looks up documentary inserts. An
+optional public topic (a short name or phrase entered explicitly for web
+research) replaces the public trend headline for one pilot. The discovery
+brief, private channel identity and past work stay out of public queries.
+Catalog lookups still require contiguous phrases in retrieved public evidence.
+They do not accept URLs or paths from the client. Catalog requests use three fixed HTTPS hosts and API paths. Media
 requests allow selected NASA, Wikimedia and Flickr asset paths. Requests carry
 no credentials, ignore environment proxies, reject redirects and compression
 and reuse the checked public DNS and pinned TLS transport. The editor limits
 the total transfer to 480 MiB and 110 requests, with smaller per-file limits.
+
+For large fast-start MP4 files, a range request must return 206 with a
+matching length, range and total size. Subsequent ranges require the same
+strong object tag as the header. Each range counts against the same budget.
+The decoder sees only in-memory bytes. Reads in unfilled gaps stop.
 
 Downloaded bytes are untrusted. The editor bounds geometry and decode work,
 re-encodes JPEGs or short muted H.264 excerpts and keeps only those local

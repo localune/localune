@@ -1,0 +1,128 @@
+"""Public assignments, archive discovery, media fences and measured placement."""
+
+import asyncio
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+from app.episode_catalog import MIB, Budget, Candidate
+from app.episode_editor import Episode, EpisodeEditor
+from app.episode_exhibit import annotate, marks, print_frame
+from app.episode_research import relevant
+from app.episode_review import Match, Screen, place, review_options
+from app.episode_scout import connections, inventory, terms
+from app.episode_stock import Window
+from app.studio_episodes import plan_part
+from PIL import Image
+from pydantic import ValidationError
+
+
+def subject(topic):
+    return Episode(
+        channel="private",
+        client_request_id=uuid4(),
+        model="local",
+        public_topic=topic,
+        remit="private house story",
+    )
+
+
+def test_only_public_subject_leaves_the_station(monkeypatch):
+    cfg = subject("Survey 21")
+    for bad in ["https://example.com", "/tmp/test", "one\ntwo", "../home", " "]:
+        with pytest.raises(ValidationError):
+            subject(bad)
+    queries = []
+
+    async def evidence(values):
+        queries.extend(values)
+        return []
+
+    async def ask(prompt, packet, limit):
+        assert "private" not in repr(packet)
+        return {"queries": ["history of mapping"]}
+
+    async def save(stage, **data):
+        pass
+
+    monkeypatch.setattr("app.episode_research.evidence", evidence)
+    monkeypatch.setattr("app.episode_research.trends", lambda: pytest.fail("Assigned story replaced"))
+    with pytest.raises(ValueError, match="three-publisher"):
+        asyncio.run(EpisodeEditor().write_episode(ask, save, cfg, []))
+    assert queries and all(q.startswith("Survey 21") for q in queries)
+    page = {"title": "Survey 21", "text": "A small satellite"}
+    assert relevant(cfg.public_topic, [page, {**page, "title": "Survey 2"}]) == [page]
+
+
+def test_catalog_is_diverse_and_respects_numbered_events():
+    def row(id, title):
+        return Candidate("Archive", title, "map", str(id), "office", "CC0", False, ())
+
+    items = [row(i, "Survey 21 bridge") for i in range(9)]
+    items += [row(10, "Survey 22 bridge"), row(11, "Survey 21 logo")]
+    anchor = terms("Survey 21")
+    board = inventory(items, anchor)
+    assert len(board) == 4
+    links = connections([{"beats": [dict(line="The bridge", shot="stone bridge")]}], board, anchor)
+    assert len(links) == 3 and all(c.title == "Survey 21 bridge" for c in links)
+
+
+def test_partial_download_checks_positions_and_object_identity(monkeypatch):
+    from app import episode_stock
+
+    async def guard(task):
+        return await task
+
+    class BudgetStub:
+        remaining = 480 * MIB
+        requests = 100
+
+        async def get(self, url, span, headers_out):
+            headers_out.update(total=80 * MIB, etag='"first"' if span[0] == 0 else '"changed"')
+            return b"0000ftyp"
+
+    monkeypatch.setattr(episode_stock, "probe", lambda *_: 100)
+    monkeypatch.setattr(episode_stock, "motion", lambda *_a, **_k: pytest.fail("mixed objects"))
+    assert not asyncio.run(episode_stock.sample_reel(BudgetStub(), "reel", guard))
+    src = Window(b"first", b"last", 100, 104)
+    assert src.read(12) == b"first" and src.read(1) == b""
+    assert src.seek(-4, 2) == 100 and src.read(9) == b"last"
+    with pytest.raises(OSError):
+        src.seek(105)
+    budget = Budget()
+    url = "https://images-assets.nasa.gov/video/name/name~medium.mp4"
+    for span in [(-1, 4), (2, 1), (0, 32 * MIB), (0, 9 * 1024 * MIB)]:
+        assert not asyncio.run(budget.get(url, span=span))
+    assert budget.requests == 110
+
+
+def test_reassign_after_blind_review_and_use_the_measured_photo_duration():
+    beat = dict(line="A bridge seen from above.", shot="Long bridge", label="Bridge", phrases=["bridge"])
+    parts = [dict(title="Crossing", beats=[beat, beat], vertical=False)]
+    answers = iter(["conflict", "direct"])
+
+    def evaluate(content, prompt, schema):
+        if schema is Screen:
+            assert "bridge" not in prompt
+            return Screen(observation="Stone bridge", classification="clean", framing="wide")
+        return Match(observation="A bridge", classification=next(answers), framing="wide")
+
+    row = dict(part=0, scene=0, options=[[0, 0], [0, 1]], title="A bridge", provider="Archive", frames=0)
+    decision = review_options(b"", row, parts, evaluate, set())
+    assert decision["placement"] == [0, 1] and decision["phrase"] == "bridge"
+    cues = [SimpleNamespace(first=i == 0, part=0, frames=175, presenter=False) for i in range(2)]
+    (cut,) = place([cues], [{**row, "inspection": decision}])
+    assert cut["start"] == 175 and cut["frames"] == 175
+    key = uuid4()
+    board = plan_part(subject("Bridge"), {**parts[0], "archive_photos": {1: key}, "archive_scenes": [1]}, 0)
+    assert board.scenes[1].source_artifact_id == key and board.scenes[1].visual_kind == "library"
+
+
+def test_annotation_tracks_the_spoken_word_and_respects_wide_frames():
+    pair = marks("Water, then steam. More water.", ["water", "steam", "water"], [1, 8, 18, 23, 54, 63])
+    assert pair == ((1, "water"), (18, "steam"), (54, "water"))
+    im = Image.new("RGB", (1080, 720), "orange")
+    out = print_frame(im, (1920, 1080), 10, 60, wide=True, variant=0)
+    cue = SimpleNamespace(marks=pair, mode="sequence", frames=120)
+    annotate(out, cue, 20)
+    assert out.size == (1920, 1080) and out.getpixel((960, 540)) == im.getpixel((0, 0))

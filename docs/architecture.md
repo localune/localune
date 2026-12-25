@@ -2177,12 +2177,22 @@ Studio music, shot, export and Library workflows handle the result.
 
 ### Documentary archive and picture edit
 
-An episode editor can select public archive material after writing the script.
-A local model proposes subjects and maps numbered candidates to phrases in
-specific scenes. Only the editor has network access for this work. It records
-normalized local excerpts with provenance. The episode producer can enqueue a
-local vision review before commissioning the chapters. An inconclusive review
-does not replace a generated scene. Measured voice durations set the actual
+An optional public topic assigns a single episode. A scheduled follow-up
+discovers a new subject from public signals. For an archive-enabled episode
+with local vision available, the editor scouts the catalogs before outlining.
+The writer sees possible visual subjects, while the evidence review still
+requires retrieved articles. Only the editor has network access for this
+work. Catalog labels are untrusted hints. A local model ranks candidates
+against the locked lines and the editor records normalized local excerpts
+with provenance. When a large fast-start reel supports byte ranges, the
+editor samples different positions using a bounded sparse reader. Each
+sample records the URL, ranges as offset and length, digest of concatenated
+bytes in listed order and source start time. The episode producer can enqueue a
+local vision review before commissioning the chapters. A blind inspection
+precedes comparison to up to three eligible lines. An inconclusive review
+does not replace a generated scene. Approved photos can supply a Library
+shot directly. The final pass animates the stills, preserves wide compositions
+and times extracted terms to estimates from the narration waveform. Measured voice durations set the actual
 insert windows. The picture pass reads owned artifacts, preserves the encoded
 audio and publishes the film, vertical cuts and source notes together.
 

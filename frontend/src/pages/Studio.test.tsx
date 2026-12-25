@@ -251,6 +251,9 @@ it("starts a private pilot only after explicit submission and never opts into a 
   fireEvent.change(screen.getByLabelText("Series name"), {
     target: { value: "A Second Look" },
   });
+  fireEvent.change(screen.getByLabelText(/Public topic for this episode/), {
+    target: { value: "Survey 21" },
+  });
   expect(
     screen
       .getByRole("checkbox", { name: /Find archive footage/ })
@@ -268,6 +271,7 @@ it("starts a private pilot only after explicit submission and never opts into a 
     method: "POST",
     body: {
       channel: "A Second Look",
+      public_topic: "Survey 21",
       archive: true,
       model: "local-model",
       minutes: 12,
