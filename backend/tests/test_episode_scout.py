@@ -270,3 +270,73 @@ def test_narrator_can_cite_the_full_timeline_even_with_sparse_keyword_matches():
     assert read_paragraphs([dict(sources=["9", True, "100"], text="A crane arrived.")], result)[0][
         "sources"
     ] == [9]
+
+
+def test_assigned_episode_reaches_camera_direction(monkeypatch):
+    from app import episode_editor as editor
+    from app import episode_research as research
+
+    cfg = subject("Survey 21").model_copy(update={"minutes": 4, "shorts": 1})
+    articles = [
+        dict(
+            id=i,
+            publisher=f"journal{i}.example",
+            url=f"https://journal{i}.example/",
+            title="Survey 21",
+            text=f"Survey 21 report {i} on a bridge. " * 80,
+        )
+        for i in [1, 2, 3]
+    ]
+
+    async def evidence(queries):
+        return articles
+
+    async def no_extra(*args):
+        return []
+
+    async def ask(prompt, packet, limit):
+        if "documents" in packet:
+            return dict(ranked=[1, 2, 3])
+        if "chapter_count" in packet:
+            return dict(
+                usable=True,
+                sources=[1, 2, 3],
+                core_sources=[1, 2],
+                title="Bridge",
+                description="Two stages",
+                chapters=["building", "closing"],
+                shorts=["inspection"],
+            )
+        if "locked" in packet:
+            return dict(
+                shots=[
+                    dict(index=row["index"], picture=f"An image of bridge {row['line'].split()[0]}")
+                    for row in packet["locked"]
+                ]
+            )
+        return dict(queries=[], events=[], fixes=[])
+
+    async def draft(ask, data, target):
+        base = data["format"].split(" ")[1][:1]
+        return "Part", [dict(text=" ".join(f"{base}word{i}." for i in range(target)), sources=[1, 2])]
+
+    async def radio(ask, paragraphs, *a):
+        return paragraphs
+
+    async def verified(ask, beats, *a):
+        return beats, [[dict(excerpt="A bridge")] for b in beats]
+
+    report = {}
+
+    async def save(stage, **data):
+        report.update(data)
+
+    monkeypatch.setattr(research, "evidence", evidence)
+    monkeypatch.setattr(research, "chapter_sources", no_extra)
+    monkeypatch.setattr(editor, "write_script", draft)
+    monkeypatch.setattr(editor, "check_claims", verified)
+    monkeypatch.setattr(editor, "radio_edit", radio)
+    monkeypatch.setattr(editor, "finish_read", lambda a, b, c, d, e: e(b))
+    asyncio.run(editor.EpisodeEditor().write_episode(ask, save, cfg, []))
+    assert len(report["parts"]) == 3
+    assert report["parts"][0]["beats"][0]["shot"].startswith("An image")

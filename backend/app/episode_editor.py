@@ -15,7 +15,7 @@ from app import episode_research as research
 from app.creative_sessions import Fields
 from app.db import utcnow
 from app.episode_evidence import check_claims, complete_sentences, event_record
-from app.episode_script import finish_read, radio_edit, segment, write_script
+from app.episode_script import direct, finish_read, radio_edit, segment, write_script
 from app.events import append_event
 from app.local_provider import CompletionLimitReached
 from app.permissions import require
