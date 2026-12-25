@@ -1,5 +1,6 @@
 """Write for the ear first. Camera planning cannot rewrite the voice track."""
 
+import re
 from functools import lru_cache
 
 from app import episode_research as research
@@ -83,6 +84,7 @@ def read_paragraphs(rows, pages):
         text = " ".join(row["text"].split())
         if not ids or not text or len(text) > 2000:
             raise ValueError("Use source IDs from the page list for every paragraph")
+        text = re.sub(r"\b[Nn]o\.\s*(?=\d)", "number ", text)
         result.append({"text": text, "sources": ids, "after": row.get("after")})
     return result
 
@@ -101,6 +103,8 @@ def segment(paragraphs, short):
         best = float("inf"), ()
         for stop in range(start + 1, min(len(words), start + (17 if short or start == 0 else 34)) + 1):
             last = words[stop - 1][0].rstrip('”"’')
+            if stop < len(words) and last.endswith(".") and not sentence_end(last):
+                continue
             boundary = stop == len(words) or words[stop - 1][1] != words[stop][1]
             score = (stop - start - goal) ** 2 + (
                 0
@@ -109,7 +113,7 @@ def segment(paragraphs, short):
                 if last.endswith((".", "?", "!"))
                 else 105
                 if last.endswith((",", "—", ":"))
-                else 320
+                else 750
             )
             rest, stops = cost(stop)
             if score + rest < best[0]:
@@ -121,6 +125,8 @@ def segment(paragraphs, short):
         cost(i)
     lines = []
     start = 0
+    if not cost(0)[1]:
+        raise ValueError("Cannot divide narration into complete phrases")
     for end in cost(0)[1]:
         selection = words[start:end]
         lines.append(
@@ -192,7 +198,7 @@ async def direct(ask, beats, data, *, passages=None):
 
 async def radio_edit(ask, paragraphs, data, outline, index, previous):
     """Edit the whole passage in context before checking individual claims."""
-    prompt = """You are the final script editor for an original audio documentary. Your task is to make the viewer lean forward. Deliver only the CURRENT chapter, in continuous spoken English. Cut hard. A person should be able to follow it while driving. Each sentence either reveals a new piece of evidence, raises the next question or makes a difficult idea click. Use direct verbs, everyday speech, a wry human detail grounded in a source, and occasional questions. Shift between short lines and longer, conversational ones. No passive summary of research findings. No declarations of significance. Do not speak about the script or chapter.
+    prompt = """You are the final script editor for an original audio documentary. Your task is to make the viewer lean forward. Deliver only the CURRENT chapter, in continuous spoken English. Cut hard. A person should be able to follow it while driving. Every sentence must be complete and short enough for one breath, under 25 words. Introduce the real subject early in the film. Each sentence either reveals a new piece of evidence, raises the next question or makes a difficult idea click. Use direct verbs, everyday speech, a wry human detail grounded in a source, and occasional questions. Shift between short lines and longer, conversational ones. No passive summary of research findings. No declarations of significance. Do not speak about the script or chapter.
 The previous chapter runs directly into this one. Pick up its last idea without introducing the subject again. If this is the opening chapter, start with an intriguing concrete question of at most twelve words. Delete every recap and any material whose reveal belongs in later chapters. Answer the question only when the outline calls for it. Keep a possible explanation conditional throughout. Never turn an inference into a fact. Keep numbers in spoken English. Replace generic claims, jargon and filler with specific details from the supplied pages. Never invent quotes, intentions or history.
 Use the requested paragraph count and spoken words per paragraph. Write in two to five sentences per paragraph. Keep the requested total word count if evidence allows. Cite only supplied page IDs, drawing on two or more publishers overall. Return {"paragraphs":[{"text":"complete spoken paragraph","sources":[1]}]}."""
     packet = {
@@ -221,3 +227,53 @@ Use the requested paragraph count and spoken words per paragraph. Write in two t
             f"That was {length} words. Aim for {packet['words']}. Keep the draft's concrete details and their implications. Do not compress adjacent events into a summary."
         )
     return paragraphs
+
+
+def sentence_end(text):
+    """Common initials, honorifics and label prefixes belong with their following word."""
+    last = text.rstrip('”"’')
+    return last.endswith((".", "?", "!")) and not re.search(
+        r"(?:^|\s)(?:[A-Z]|[Nn]o|Mr|Mrs|Ms|Dr|Prof|St|[Ff]ig|[Vv]ol|[Vv]s|[Ss]ec)\.$", last
+    )
+
+
+async def finish_read(ask, beats, passages, data, check):
+    """Run a continuity pass after all factual cuts. Revalidate every change."""
+    packet = {
+        "subject": data["assignment"],
+        "format": data["format"],
+        "previous": data["previous_end"][-540:],
+        "opening_to_resolve": data.get("opening_to_pay_off", ""),
+        "lines": [dict(index=i, line=b.line) for i, b in enumerate(beats)],
+        "support": [dict(index=i, text=refs[0]["excerpt"]) for i, refs in enumerate(passages) if refs],
+    }
+    for _ in range(2):
+        result = await ask(
+            """Read these locked lines aloud in order as one continuous documentary, ignoring the shot breaks. A previous edit may have removed the beginning of a sentence or changed the chronology. Check the first breath, named subject, grammar, unfinished thoughts, repeated conclusions and cause versus effect. For a first chapter or standalone short ensure we can identify the subject within the first two lines and open with a compelling short concrete puzzle. For a later chapter pick up the preceding thought. Fix only actual problems. Replace any broken opening with a complete sentence. Do not start with a digit. Use spoken English, spell out units and numbers, no telegraphic fragments or stock dramatic filler. Keep each replacement close to the same length, under 35 words. Ground all statements in the supplied support. Keep the existing facts and citations. No new claims, analogies or quotations. Return {"fixes":[{"index":0,"line":"complete spoken text"}]} or {"fixes":[]} if already polished.""",
+            packet,
+            1750,
+        )
+        edits = result.get("fixes")
+        if not isinstance(edits, list):
+            continue
+        revised = list(beats)
+        for edit in edits:
+            if not isinstance(edit, dict):
+                continue
+            i = edit.get("index")
+            line = edit.get("line")
+            if (
+                type(i) is int
+                and 0 <= i < len(beats)
+                and isinstance(line, str)
+                and 5 <= len(line.strip()) <= 360
+            ):
+                revised[i] = type(beats[i]).model_validate({**beats[i].model_dump(), "line": line.strip()})
+        if revised != beats:
+            revised, refs = await check(revised)
+        else:
+            refs = passages
+        if revised and revised[0].line.lstrip('“"‘').strip()[:1].isupper() and sentence_end(revised[-1].line):
+            return revised, refs
+        packet["revision"] = "Repair the opening and end on a complete, punctuated sentence."
+    raise ValueError("The chapter needs a complete spoken opening and ending")

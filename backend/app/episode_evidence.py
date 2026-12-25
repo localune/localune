@@ -179,12 +179,14 @@ async def check_claims(ask, beats, pages, core, headline):
 
 def complete_sentences(lines, omit):
     """If a correction cannot be verified, remove the whole sentence across shot boundaries."""
+    from app.episode_script import sentence_end
+
     if not omit:
         return list(range(len(lines)))
     keep = []
     start = 0
     for i, beat in enumerate(lines):
-        if i == len(lines) - 1 or beat.line.rstrip('”"’').endswith((".", "?", "!")):
+        if i == len(lines) - 1 or sentence_end(beat.line):
             sentence = range(start, i + 1)
             if not omit.intersection(sentence):
                 keep.extend(sentence)

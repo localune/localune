@@ -14,8 +14,8 @@ from pydantic import Field, StrictInt
 from app import episode_research as research
 from app.creative_sessions import Fields
 from app.db import utcnow
-from app.episode_evidence import check_claims
-from app.episode_script import direct, radio_edit, segment, write_script
+from app.episode_evidence import check_claims, complete_sentences
+from app.episode_script import direct, finish_read, radio_edit, segment, write_script
 from app.events import append_event
 from app.local_provider import CompletionLimitReached
 from app.permissions import require
@@ -449,7 +449,7 @@ class EpisodeEditor(StudioDirector):
                             remove.add(i)
                             continue
                         beats[i] = proposed_correction(beats[i], fix)
-                    beats = unique_lines([b for i, b in enumerate(beats) if i not in remove])
+                    beats = unique_lines([beats[i] for i in complete_sentences(beats, remove)])
                     word_budget = (
                         target if short else max(round(target * 0.90), min(narration_size(beats), target))
                     )
@@ -464,6 +464,13 @@ class EpisodeEditor(StudioDirector):
                         )
                         if echoed_openings(beats):
                             raise ValueError("An adjacent line repeats the preceding clause")
+
+                    async def verify(revised):
+                        return await check_claims(ask, revised, pages, pitch["core_sources"], headline)
+
+                    beats, passages = await finish_read(ask, beats, passages, data, verify)
+                    if echoed_openings(beats):
+                        raise ValueError("The final read introduced a repeated opening")
                     confirmed = {b.line for b in beats}
                     changes = sum(b.line not in confirmed for b in proposed)
                     if len(beats) < len(proposed) and not short:

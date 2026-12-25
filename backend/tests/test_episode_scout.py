@@ -198,3 +198,31 @@ def test_ranked_sources_reject_unknown_ids_and_preserve_distinct_publishers():
     actual = asyncio.run(shortlist(rank, "Survey 21", pages[:4], pages[4:]))
     assert [page["title"] for page in actual] == [pages[i]["title"] for i in [3, 5, 1]]
     assert [p["id"] for p in actual] == [1, 2, 3]
+
+
+def test_no_stranded_number_after_a_cut_and_recheck_continuity_fixes():
+    from app.episode_editor import Beat
+    from app.episode_evidence import complete_sentences
+    from app.episode_script import finish_read, read_paragraphs
+
+    assert (
+        read_paragraphs([dict(text="Door No. 7 sticks.", sources=[1])], [{"id": 1}])[0]["text"]
+        == "Door number 7 sticks."
+    )
+    rows = [
+        Beat(line=s, shot="Overhead view", sources=[1])
+        for s in ["The lock on door No.", "7 stuck.", "We waited."]
+    ]
+    assert complete_sentences(rows, {0}) == [2]
+    attempts = []
+
+    async def verify(beats):
+        attempts.append(beats)
+        return beats, ["reviewed"]
+
+    async def edit(*args):
+        return {"fixes": [dict(index=0, line="Why was the door stuck?")]}
+
+    data = dict(assignment="Station", format="chapter 1", previous_end="")
+    result, proof = asyncio.run(finish_read(edit, rows[1:], [[], []], data, verify))
+    assert attempts == [result] and proof == ["reviewed"]
