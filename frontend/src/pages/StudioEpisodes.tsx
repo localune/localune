@@ -40,6 +40,8 @@ type Episode = {
   error: string;
   stage: string;
   archive_found?: number;
+  archive_reused?: number;
+  archive_seconds?: number;
   archive_checked?: number;
   archive_used?: number;
   thumbnail?: string | null;
@@ -166,9 +168,14 @@ export default function StudioEpisodes() {
               <span role="status">{progress(row)}</span>
               {row.settings.archive && row.archive_used != null && (
                 <p>
-                  {row.archive_used} archive inserts ·{" "}
-                  {row.archive_checked ?? 0} visually checked. Review the
-                  credits in the source notes before sharing.
+                  {row.archive_used} archive inserts
+                  {row.archive_seconds != null &&
+                    ` · ${row.archive_seconds}s on screen across all cuts`}
+                  . {row.archive_checked ?? 0} candidates checked
+                  {row.archive_reused
+                    ? `, including ${row.archive_reused} from your Library`
+                    : ""}
+                  . Review source credits and rights before sharing.
                 </p>
               )}
               {row.error && <p role="alert">{row.error}</p>}
@@ -532,12 +539,13 @@ function EpisodeForm({
               checked={cfg.archive}
               onChange={(e) => change({ ...cfg, archive: e.target.checked })}
             />
-            Find archive footage and photos using public source terms
+            Find archive footage and photos before generating scenes
           </label>
           <small>
-            NASA, Wikimedia Commons and Openverse receive search terms. Localune
-            checks the selected frames with a local vision model when available.
-            Review usage rights before publishing.
+            Localune checks public catalogs and previous archive downloads in
+            your Library. NASA, Wikimedia Commons and Openverse receive public
+            search terms. Matching requires a local vision model. Review usage
+            rights before publishing.
           </small>
           {cfg.archive && (
             <>

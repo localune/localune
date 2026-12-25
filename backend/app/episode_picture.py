@@ -294,7 +294,12 @@ def finish(session, run, episode, editor, clips, run_ids, check):
                 episode.metadata_json = {**episode.metadata_json, "before_picture": prior, "outputs": outputs}
             else:
                 organize(session, run_ids, session.get(Artifact, outputs[0]))
-            run.metadata_json = {**run.metadata_json, "outputs": outputs, "archive_used": len(extra)}
+            run.metadata_json = {
+                **run.metadata_json,
+                "outputs": outputs,
+                "archive_used": len(extra),
+                "archive_seconds": round(sum(item["frames"] for item in extra) / 30, 1),
+            }
             transition(session, run, RunStatus.SUCCEEDED, event_type="run.completed")
             if not upgrading:
                 from app.episode_cover import enqueue as queue_cover

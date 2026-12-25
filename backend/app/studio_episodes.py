@@ -161,8 +161,23 @@ def plan_part(cfg, part, index):
     presenter = cfg.portrait and not short
     reserved = {0, len(beats) // 2, len(beats) - 1} if presenter else set()
     occupied = set(part.get("archive_scenes", []))
+    # Never commission a background image for an already covered scene.
+    # A title/diagram can occupy the spare seconds around a short video.
+    panels = set()
+    if not presenter and part.get("archive_first"):
+        for i, b in enumerate(beats):
+            if (
+                i not in occupied
+                and i > 0
+                and i - 1 not in panels
+                and b.get("phrases")
+                and b.get("treatment") in ("contrast", "sequence", "emphasis")
+            ):
+                panels.add(i)
     moving = (
-        moving_indices(beats, short, reserved | occupied, fill_gaps=part.get("fill_motion_gaps", False))
+        moving_indices(
+            beats, short, reserved | occupied | panels, fill_gaps=part.get("fill_motion_gaps", False)
+        )
         if cfg.motion and len(beats) >= 4
         else set()
     )
@@ -172,7 +187,8 @@ def plan_part(cfg, part, index):
         brief = beat["shot"]
         if cfg.public_topic and cfg.public_topic.casefold() not in brief.casefold():
             brief = f"Documentary reconstruction of {cfg.public_topic}. {brief}"
-        kind = "graphics" if i in reserved else "library" if photo else "image"
+        graphic = i in reserved or (not presenter and (i in occupied or i in panels) and not photo)
+        kind = "graphics" if graphic else "library" if photo else "image"
         if i in moving and kind != "graphics":
             kind = "video"
         # Measured speech sets final length. A low floor avoids silent holds on fast lines.
@@ -217,7 +233,7 @@ def commission(session, root, part, index, cast):
     from app.episode_review import approved, destination
 
     stock = approved(session, root, writer(session, root))
-    occupied = [destination(r)[1] for r in stock if destination(r)[0] == index]
+    occupied = [destination(r)[1] for r in stock if destination(r)[0] == index and r.get("options")]
     photos = {
         destination(r)[1]: r["artifact_id"]
         for r in stock
@@ -233,7 +249,8 @@ def commission(session, root, part, index, cast):
             **part,
             "archive_scenes": occupied,
             "archive_photos": photos,
-            "fill_motion_gaps": root.parameters["episode"].get("archive", False) and not occupied,
+            "archive_first": bool(stock),
+            "fill_motion_gaps": root.parameters["episode"].get("archive", False) and not stock,
         },
         index,
     )
@@ -425,7 +442,9 @@ def summary(session, run):
         "task_id": run.task_id,
         "settings": {"archive": False, **run.parameters["episode"]},
         "archive_found": len(editor.metadata_json.get("archive", [])),
+        "archive_reused": editor.metadata_json.get("archive_reused", 0),
         "archive_used": meta.get("archive_used"),
+        "archive_seconds": meta.get("archive_seconds"),
         "archive_checked": len(review.metadata_json.get("verdicts", {})) if review else 0,
         "schedule": run.task.metadata_json.get("episode_schedule", {}),
         "title": meta.get("title") or (editor.metadata_json.get("pitch") or {}).get("title"),

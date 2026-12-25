@@ -43,8 +43,12 @@ def inventory(items, anchor):
     for c in items:
         if c.page in unique or title_counts[c.title] >= 3:
             continue
+        if re.search(r"\bportrait\b", c.title, re.I) and not re.search(
+            r"\b(crew|team|group|staff)\b", c.title, re.I
+        ):
+            continue
         if re.search(
-            r"\b(?:logo|emblem|portrait|replica|artist.s concept|commemorative|tribute|anniversary|museum exhibit|press conference|press kit)\b",
+            r"\b(?:logo|emblem|replica|artist.s concept|commemorative|tribute|anniversary|museum exhibit|press conference|press kit)\b",
             c.title,
             re.I,
         ):
@@ -130,11 +134,59 @@ def connections(parts, items, anchor):
             )
             options.append((round(score, 2), key))
         if options:
-            links[c] = sorted(options, reverse=True)[:6]
+            links[c] = sorted(options, reverse=True)[:14]
     return links
 
 
-async def develop(scout, parts, ask, save, check, store):
+async def fill_catalog(scout, parts, pages, ask, check):
+    """Search for missing subjects after the actual script exists.
+
+    The private brief, shot directions and Library data never become queries.
+    Cap the entire episode, including shorts and scheduled productions.
+    """
+    from app.episode_archive import guarded, public_subjects
+
+    missing = []
+    names = set(scout.terms)
+    catalog = list(scout.items)
+    base = terms(scout.terms[0]) if scout.terms else set()
+    links = connections(parts, catalog, base)
+    covered = Counter(key for pairs in links.values() for score, key in pairs if score >= 45)
+    for p, part in enumerate(parts):
+        for i, b in enumerate(part["beats"]):
+            if covered[p, i] < 3:
+                missing.append(dict(line=b["line"], subject=b["shot"][:165]))
+    if not missing:
+        return
+    for start in range(0, len(missing), 12):
+        if len(names) >= 17 or scout.budget.requests < 45:
+            break
+        try:
+            reply = await ask(
+                """For each shot suggest a search for the real archival image of the people as a group, vehicle, location or physical object in that scene. Prefer the actual public event plus the specific subject in one concise noun phrase. No personal names, no imagined details. Copy each phrase contiguously from the public record. Return {"subjects":["noun phrase"]} in priority order.""",
+                {"public_subject": scout.terms[:1], "shots": missing[start : start + 12]},
+                520,
+            )
+        except (ValueError, ProviderError):
+            continue
+        additions = public_subjects(reply.get("subjects"), pages)
+        for query in additions:
+            if len(names) >= 17 or scout.budget.requests < 45:
+                break
+            if query in names:
+                continue
+            names.add(query)
+            scout.terms.append(query)
+            providers = ["stills", "photos", "openverse"]
+            result = await guarded(
+                asyncio.gather(*(lookup(scout.budget, k, query) for k in providers)), check
+            )
+            for batch in result:
+                catalog.extend(batch)
+    scout.items = inventory(catalog, base)
+
+
+async def develop(scout, parts, ask, save, check, store, *, cache=None):
     from app.episode_archive import SELECT, guarded, matches
 
     budget = scout.budget
@@ -194,6 +246,22 @@ async def develop(scout, parts, ask, save, check, store):
         IndexError,
         ZeroDivisionError,
     )
+    # Cached items never consume the HTTP budget. Refresh all placements
+    # and run a new blind inspection against the new script.
+    for item in sorted(links, key=lambda c: max(links[c]), reverse=True):
+        prior = (cache or {}).get(item.page, [])
+        if not prior:
+            continue
+        pool.discard(item)
+        options = [list(key) for _, key in sorted(links[item], reverse=True)]
+        pi, index = options[0]
+        for record in prior[:12]:
+            if len(records) >= 80:
+                break
+            records.append({**record, "part": pi, "scene": index, "options": options})
+            used[pi, index] += 1
+    reused = len(records)
+    await save("archive", archive=list(records), archive_reused=reused, archive_catalog_size=len(scout.items))
     while pool and budget.requests and budget.remaining > 1024 and len(records) < 120:
         # Spread first choices across the whole film and the shorts before filling backups.
         def priority(c):

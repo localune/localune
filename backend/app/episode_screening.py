@@ -101,7 +101,7 @@ def review(session, root, editor, evaluate, check):
             for i, (cue, content) in enumerate(
                 zip(cues, samples(src, [c.frames for c in cues], check), strict=True)
             ):
-                if not cue.presenter:
+                if not cue.presenter and not cue.replace:
                     output[f"{p}/{i}"] = judge(content, topic, part, i, evaluate)
     return output
 

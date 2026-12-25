@@ -311,9 +311,13 @@ async def gather_stock(session, run, database, ask, save, scout=None, *, budget=
                 session.rollback()
 
     if scout and scout.items:
-        from app.episode_scout import develop
+        from app.episode_reuse import available
+        from app.episode_scout import develop, fill_catalog
 
-        return await develop(scout, run.metadata_json["parts"], ask, save, check, store)
+        parts = run.metadata_json["parts"]
+        await fill_catalog(scout, parts, run.metadata_json["pages"], ask, check)
+        cache = await database(lambda: available(session, run, scout.items))
+        return await develop(scout, parts, ask, save, check, store, cache=cache)
     await select_stock(
         ask,
         save,

@@ -38,6 +38,7 @@ class Cue:
     marks: tuple = ()
     replace: bool = False
     library: bool = False
+    typography: tuple = ()
 
 
 def chapter_cues(session, root, production, part, channel, index, presenter):
@@ -58,7 +59,10 @@ def chapter_cues(session, root, production, part, channel, index, presenter):
         groups = []
         frames = scene["duration_frames"]
         markers = ()
-        replace = beat.get("screening", {}).get("decision") == "conflict" and bool(settings.get("voices"))
+        editorial = scene["visual_kind"] == "graphics" and not (presenter and not short)
+        replace = (editorial or beat.get("screening", {}).get("decision") == "conflict") and bool(
+            settings.get("voices")
+        )
         if short or replace or (beat.get("phrases") and settings.get("voices")):
             v = settings["voices"][str(i)]
             if (
@@ -97,11 +101,12 @@ def chapter_cues(session, root, production, part, channel, index, presenter):
                 mode,
                 phrases,
                 transition,
-                groups,
+                groups if short else [],
                 bool(presenter and not short and scene["visual_kind"] == "graphics"),
                 markers,
                 replace,
                 scene["visual_kind"] == "library",
+                tuple(groups) if replace and not short else (),
             )
         )
     return cues

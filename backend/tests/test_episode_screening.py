@@ -67,6 +67,7 @@ def test_conflict_card_can_be_read_in_both_orientations():
         channel="Series", title="The dig", frames=100, groups=[(10, 95, [["Two", "engines"]], [10, 50])]
     )
     for size in [(1080, 1920), (1920, 1080)]:
+        cue.typography = tuple(cue.groups)
         a = signal_plate(size, cue, 20)
         b = signal_plate(size, cue, 77)
         assert a.size == b.size == size and a.tobytes() != b.tobytes()

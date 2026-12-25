@@ -196,7 +196,7 @@ def signal_plate(size, cue, t):
 
         caption(out, cue.groups, t)
     else:
-        selected = next((group for group in reversed(cue.groups) if group[0] <= t), None)
+        selected = next((group for group in reversed(cue.typography) if group[0] <= t), None)
         if selected:
             at, _, rows, ticks = selected
             current = sum(x <= t for x in ticks) - 1

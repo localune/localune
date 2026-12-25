@@ -2198,7 +2198,17 @@ The writer sees possible visual subjects, while the evidence review still
 requires retrieved articles. Only the editor has network access for this
 work. Catalog labels are untrusted hints. A local model ranks candidates
 against the locked lines and the editor records normalized local excerpts
-with provenance. When a large fast-start reel supports byte ranges, the
+with provenance. After the script is locked, sparse scenes get another
+catalog search using phrases verified in the public evidence. The editor
+can reuse matching archive downloads from prior successful editor runs
+by this same owner. Both new and reused records go through placement and
+local visual inspection again. A covered shot needs no generated
+background in a voice-over episode. A verified photo supplies a Library
+shot or a full-duration insert, and motion graphics cover any space around
+short moving excerpts. The episode reports actual insert seconds over all
+cuts separately from the number of candidates found in this Library.
+
+When a large fast-start reel supports byte ranges, the
 editor uses the packet index when available to sample different positions
 with a bounded sparse reader. Each
 sample records the URL, ranges as offset and length, digest of concatenated
@@ -2209,7 +2219,7 @@ vertical cuts. Footage gets the first chance at an open slot. A source may
 appear once in the film and once in a short with independent checks. An inconclusive review
 does not replace a generated scene. Approved photos can supply a Library
 shot directly. The default excludes identifiable people. A separate per-episode
-choice permits original wide group views for editorial use. Featured
+choice permits original group photos and team scenes for editorial use. Featured
 individuals are still excluded. Group imagery goes directly to the final
 edit with no crop or animation of the subjects and stays out of the
 thumbnail source. The option resets for scheduled episodes.

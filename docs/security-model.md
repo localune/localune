@@ -2415,6 +2415,14 @@ inspection and a second check against the narration. The final
 picture pass verifies owner, source Run, media identity and timing. A search
 result or model verdict cannot authorize publication or establish rights.
 
+Archive reuse is limited to complete, non-trashed media from successful
+episode editors belonging to the current owner. The catalog must still
+list the same URL, title, provider, creator, media type and rights. Only
+the placement can change. The new review and render verify the original
+source metadata, owner, run and media bytes. User uploads and generated
+outputs are excluded from this lookup. No Library metadata enters a
+catalog query.
+
 Editorial group scenes require explicit selection per pilot. The local
 reviewer receives the original frame samples and must exclude portraits,
 featured individuals, children and ceremonial appearances. Human review
