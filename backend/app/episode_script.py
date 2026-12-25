@@ -212,6 +212,7 @@ Use the requested paragraph count and spoken words per paragraph. Write in two t
         "current": index + 1,
         "chronology_for_context": data.get("chronology_for_context", []),
         "chapter_count": len(outline),
+        "editorial_brief": data.get("editorial_brief", ""),
         "focus": data["focus"],
         "reserved_for_later": outline[index + 1 :],
         "previous": previous[-5200:],
@@ -249,6 +250,7 @@ async def finish_read(ask, beats, passages, data, check):
     """Run a continuity pass after all factual cuts. Revalidate every change."""
     packet = {
         "subject": data["assignment"],
+        "editorial_brief": data.get("editorial_brief", ""),
         "format": data["format"],
         "previous": data["previous_end"][-540:],
         "opening_to_resolve": data.get("opening_to_pay_off", ""),
@@ -316,6 +318,7 @@ async def redraft(ask, beats, packet, data, check):
     short = data["format"] == "vertical short"
     context = {
         "subject": packet["subject"],
+        "editorial_brief": data.get("editorial_brief", ""),
         "format": packet["format"],
         "focus": data["focus"],
         "previous": packet["previous"],

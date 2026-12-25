@@ -2178,7 +2178,21 @@ Studio music, shot, export and Library workflows handle the result.
 ### Documentary archive and picture edit
 
 An optional public topic assigns a single episode. A scheduled follow-up
-discovers a new subject from public signals. For an archive-enabled episode
+discovers a new subject from public signals. An assignment never silently
+switches to another story. An invalid outline can be corrected twice with
+the same evidence, but an explicit finding of insufficient evidence ends
+the attempt. The editor requires three distinct publishers, including two
+for the central event. It can compare a chapter against extracts ordered
+by the model, redraft an entire passage and check the new lines against
+sources again. These checks reduce errors but do not establish truth or
+guarantee the independence of publishers. An editor should verify the
+source notes before publication.
+
+For eligible local GPU models the editor requests up to 32,768 tokens
+within the hardware budget for the evidence and writing passes. Existing
+larger contexts, managed presets and vision profiles are preserved.
+
+For an archive-enabled episode
 with local vision available, the editor scouts the catalogs before outlining.
 The writer sees possible visual subjects, while the evidence review still
 requires retrieved articles. Only the editor has network access for this
@@ -2192,8 +2206,8 @@ local vision review before commissioning the chapters. A blind inspection
 precedes comparison to up to three eligible lines. An inconclusive review
 does not replace a generated scene. Approved photos can supply a Library
 shot directly. The final pass animates the stills, preserves wide compositions
-and times extracted terms to estimates from the narration waveform. Measured voice durations set the actual
-insert windows. The picture pass reads owned artifacts, preserves the encoded
+and times extracted terms to estimates from the narration waveform.
+Measured voice durations set the actual insert windows. The picture pass reads owned artifacts, preserves the encoded
 audio and publishes the film, vertical cuts and source notes together.
 
 ### Production entry points

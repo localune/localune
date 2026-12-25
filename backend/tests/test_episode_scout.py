@@ -298,6 +298,9 @@ def test_assigned_episode_reaches_camera_direction(monkeypatch):
         if "documents" in packet:
             return dict(ranked=[1, 2, 3])
         if "chapter_count" in packet:
+            assert packet["editorial_brief"] == cfg.remit
+            if "pitch" not in packet and "correction" not in packet:
+                return dict(usable=True, sources=[1, 2], core_sources=[1, 2])
             return dict(
                 usable=True,
                 sources=[1, 2, 3],
@@ -373,3 +376,22 @@ def test_continuous_rewrite_still_needs_evidence_and_never_orphans_a_phrase():
     )
     result = asyncio.run(redraft(write, draft, packet, data, verify))
     assert checked and result and result[0] == checked[0] and result[1][0] == "checked"
+
+
+def test_outline_retry_does_not_count_duplicates_or_lose_the_full_record():
+    from app.episode_editor import PitchIssue, validate_pitch
+
+    pages = [dict(id=i, publisher=p) for i, p in enumerate("aabc", 1)]
+    pitch = dict(
+        title="A tunnel", usable=True, chapters=["Dig"], shorts=[], sources=[1, 2, "3"], core_sources=[1, 2]
+    )
+    with pytest.raises(PitchIssue, match="three-publisher"):
+        validate_pitch(pitch, pages, [], 1, 0)
+    pitch["sources"].extend([True, "4"])
+    with pytest.raises(PitchIssue, match="central event"):
+        validate_pitch(pitch, pages, [], 1, 0)
+    pitch["core_sources"] = ["2", "4"]
+    with pytest.raises(PitchIssue, match="chapters"):
+        validate_pitch(pitch, pages, [], 2, 0)
+    assert validate_pitch(pitch, pages, [], 1, 0) == pages
+    assert pitch["core_sources"] == [2, 4]
