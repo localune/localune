@@ -281,8 +281,8 @@ class EpisodeEditor(StudioDirector):
             if cfg.public_topic:
                 queries = [q if seed.casefold() in q.casefold() else (seed + " " + q)[:105] for q in queries]
                 institutions = research.institutional_queries(seed, initial, search_terms.get("institution"))
-                direct = await research.evidence(institutions) if institutions else []
-                initial = [*research.relevant(seed, direct), *initial]
+                institutional_pages = await research.evidence(institutions) if institutions else []
+                initial = [*research.relevant(seed, institutional_pages), *initial]
             deeper = await research.evidence(queries) if queries else []
             pages = (
                 await research.shortlist(ask, headline, initial, research.relevant(seed, deeper))
