@@ -89,3 +89,13 @@ def test_direction_keeps_subject_and_context_in_each_batch():
     )
     assert len(result) == 13 and len(seen) == 3
     assert seen[-1][0]["context_only"] == "Spoken line 10. Spoken line 11."
+
+
+def test_rejected_library_still_is_not_reapplied_over_its_replacement():
+    from app.episode_review import place
+
+    original = dict(part=0, scene=0, frames=0, position=0.1, provider="Example", options=[[0, 0]])
+    cue = Record(first=True, part=0, frames=110, presenter=False, replace=True, library=True)
+    assert place([[cue]], [original]) == []
+    cue.library = False
+    assert len(place([[cue]], [original])) == 1

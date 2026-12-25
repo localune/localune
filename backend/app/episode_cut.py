@@ -37,6 +37,7 @@ class Cue:
     presenter: bool = False
     marks: tuple = ()
     replace: bool = False
+    library: bool = False
 
 
 def chapter_cues(session, root, production, part, channel, index, presenter):
@@ -100,6 +101,7 @@ def chapter_cues(session, root, production, part, channel, index, presenter):
                 bool(presenter and not short and scene["visual_kind"] == "graphics"),
                 markers,
                 replace,
+                scene["visual_kind"] == "library",
             )
         )
     return cues
