@@ -214,3 +214,50 @@ def label_face(words, w):
     from app.episode_graphics import fitted
 
     return fitted(" ".join(words), round(w * 0.093), w * 0.81)
+
+
+def team_print(image, size, cue, t, credit):
+    """Show an intact historical print beside type without covering the people."""
+    from app.episode_graphics import lines
+
+    w, h = size
+    short = h > w
+    out = paper(w, h).copy()
+    draw = ImageDraw.Draw(out)
+    x = round(w * 0.066)
+    y = round(h * (0.133 if short else 0.1))
+    label(draw, (x, y), credit, 32, w * 0.41, WHITE, False)
+    label(draw, (w - x, y), cue.channel, 32, w * 0.4, CYAN, False, "rm")
+    y += 48
+    draw.line((x, y, w - x, y), fill=RULE, width=2)
+    draw.line((x, y, x + round((w - 2 * x) * t / max(1, cue.frames - 1)), y), fill=ACCENT, width=4)
+    if short:
+        canvas = (w - 2 * x, round(0.367 * h))
+    else:
+        canvas = (round(0.565 * w), round(0.69 * h))
+    photo = ImageOps.contain(image, canvas, Image.Resampling.BICUBIC)
+    px = w - x - photo.width if not short else (w - photo.width) // 2
+    py = round((0.358 if short else 0.54) * h) - photo.height // 2
+    out.paste(photo, (px, py))
+    for a, b in [(0, 0), (1, 0), (1, 1), (0, 1)]:
+        dx = px + a * photo.width + (2 * a - 1) * 11
+        dy = py + b * photo.height + (2 * b - 1) * 11
+        draw.line(((dx + 28 * (1 - 2 * a), dy), (dx, dy), (dx, dy + 28 * (1 - 2 * b))), fill=CYAN, width=3)
+    if short:
+        from app.episode_captions import caption
+
+        caption(out, cue.groups, t)
+    else:
+        width = round(w * 0.265)
+        label(draw, (x, 0.29 * h), f"CHAPTER    /    {cue.part + 1:02d}", 30, width, ACCENT)
+        words = lines(cue.title, 14)
+        step = min(79, 0.397 * h / len(words))
+        for i, word in enumerate(words):
+            y = (0.53 * h) + (i - (len(words) - 1) / 2) * step
+            label(draw, (x, y), word, step, width, WHITE)
+        draw.line((x, 0.772 * h, x + width, 0.772 * h), fill=RULE, width=2)
+        current = next((group for group in reversed(cue.typography) if group[0] <= t), None)
+        if current:
+            words = [word for row in current[2] for word in row]
+            label(draw, (x, 0.83 * h), " ".join(words), 42, width, CYAN)
+    return out

@@ -2430,7 +2430,7 @@ outputs are excluded from this lookup. No Library metadata enters a
 catalog query.
 
 Editorial group scenes require explicit selection per pilot. The local
-reviewer receives the original frame samples and must exclude portraits,
+reviewer receives the original frame samples and must exclude individual portraits,
 featured individuals, children and ceremonial appearances. Human review
 of permissions and actual contents is still required. The optional screen
 of assembled shots runs as a second local review bound to the episode,

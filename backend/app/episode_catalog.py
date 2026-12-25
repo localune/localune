@@ -169,7 +169,7 @@ def nasa(data):
         yield Candidate(
             "NASA",
             title,
-            desc[:235],
+            desc[:540],
             "https://images.nasa.gov/details/" + key,
             author or "NASA " + plain(row.get("center"), 12),
             "https://www.nasa.gov/nasa-brand-center/images-and-media/",
@@ -235,7 +235,7 @@ def commons(data):
         )
 
 
-async def lookup(budget, provider, query):
+async def lookup(budget, provider, query, *, page=1):
     host, values, parse = {
         "nasa": ("images-api.nasa.gov", dict(q=query, media_type="video", page_size=90), nasa),
         "stills": ("images-api.nasa.gov", dict(q=query, media_type="image", page_size=90), nasa),
@@ -260,6 +260,10 @@ async def lookup(budget, provider, query):
             commons,
         ),
     }["commons" if provider == "photos" else provider]
+    if page != 1:
+        if provider not in ("stills", "nasa") or type(page) is not int or not 2 <= page <= 4:
+            raise ValueError("Invalid archive page")
+        values["page"] = page
     blob = await budget.get("https://" + host + API[host] + "?" + urlencode(values), catalog=True)
     found = []
     try:

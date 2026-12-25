@@ -159,3 +159,133 @@ def test_recent_articles_keep_dates_and_exclude_prior_work_and_other_accounts():
     assert not previous_reporting(session, current, "Unrelated")
     parent.owner_id = 3
     assert not previous_reporting(session, current, "Weather")
+
+
+def test_paper_edit_uses_context_and_checks_all_indices():
+    from app.episode_paper_edit import arrange, bind
+
+    good = candidate()
+    different = Candidate(
+        "Archive", "Survey 21 play", "A stage rehearsal", "stage", "agency", "rights", False, ()
+    )
+    parts = [dict(vertical=False, beats=[dict(line="The team had a plan."), dict(line="It worked.")])]
+    slots = [(0, 0), (0, 1)]
+    assert not bind(
+        {"placements": [{"line": True, "media": [0]}, {"line": 1, "media": [True, -1, 2]}]}, [good], slots
+    )
+
+    async def direct(_, packet, limit):
+        assert packet["catalog"][0]["caption"] == good.description
+        assert packet["lines"][1]["speech"] == "It worked."
+        assert "railway" in packet["reporting"][0]
+        return dict(placements=[dict(line=0, media=[0]), dict(line=1, media=[0])])
+
+    selected = asyncio.run(
+        arrange(
+            direct,
+            "Survey 21",
+            [dict(text="The crew studied a railway.")],
+            parts,
+            {good: [(1, (0, 0))], different: [(55, (0, 1))]},
+        )
+    )
+    assert list(selected) == [good]
+    assert [pair for score, pair in selected[good]] == slots
+
+
+def test_caption_and_neighboring_speech_require_independent_review_for_illustrations():
+    from app.episode_review import Recheck
+
+    parts = [
+        dict(
+            vertical=False,
+            beats=[
+                dict(line="The rail line was new."),
+                dict(line="They opened the line.", shot="Long line of people"),
+            ],
+        )
+    ]
+    row = {
+        **prior(),
+        "title": "Waiting in line",
+        "options": [[0, 1]],
+        "caption": "People in line at a bus stop.",
+    }
+
+    def assess(_, prompt, schema):
+        if schema is Screen:
+            return schema(observation="People standing in line", classification="group", framing="wide")
+        assert "rail line" in prompt and row["caption"] in prompt
+        assert "Long line of people" not in prompt
+        if schema is Recheck:
+            return schema(observation="A queue is not a railway", classification="different", framing="wide")
+        return schema(observation="A line", classification="illustration", framing="wide")
+
+    occupied = set()
+    assert not review_options(b"", row, parts, assess, occupied, groups=True)["suitable"] and not occupied
+
+
+def test_portrait_requires_group_verdict_and_is_kept_uncropped():
+    parts = [dict(vertical=False, beats=[dict(line="The survey team set out.", shot="Bridge")])]
+    row = {**prior(), "options": [[0, 0]], "caption": candidate().description}
+
+    def assess(value, prompt, schema):
+        if schema is Screen:
+            return schema(observation="A team portrait", classification=value, framing="wide")
+        return schema(observation="Correct team", classification="direct", framing="wide")
+
+    for value, groups, ok in [
+        ("clean", True, False),
+        ("people", True, False),
+        ("group", False, False),
+        ("group", True, True),
+    ]:
+        assert review_options(value, row, parts, assess, set(), groups=groups)["suitable"] is ok
+
+
+def test_search_pagination_is_bounded_and_reserved_for_supported_catalogs():
+    import pytest
+    from app.episode_catalog import lookup
+
+    seen = []
+
+    async def get(url, *, catalog):
+        seen.append(url)
+        return b"{}"
+
+    for name, i in [("openverse", 2), ("stills", 5), ("stills", 2.0)]:
+        with pytest.raises(ValueError):
+            asyncio.run(lookup(Record(get=get), name, "water", page=i))
+    asyncio.run(lookup(Record(get=get), "stills", "water", page=2))
+    assert len(seen) == 1 and "page=2" in seen[0]
+
+
+def test_group_print_keeps_all_edges_clear_of_titles_and_captions():
+    from app.episode_exhibit import team_print
+    from PIL import Image, ImageChops, ImageOps
+
+    im = Image.new("RGB", (640, 410), "navy")
+    im.paste("red", (0, 0, 40, 40))
+    im.paste("yellow", (600, 370, 640, 410))
+    cue = Record(
+        channel="Series",
+        title="The search",
+        part=1,
+        frames=120,
+        groups=[(10, 110, [["A"], ["team"]], [10, 56])],
+        typography=[(10, 110, [["A"], ["team"]], [10, 56])],
+    )
+    for w, h in [(1920, 1080), (1080, 1920)]:
+        short = h > w
+        x = round(w * 0.066)
+        ref = ImageOps.contain(
+            im,
+            (w - 2 * x, round(0.367 * h)) if short else (round(0.565 * w), round(0.69 * h)),
+            Image.Resampling.BICUBIC,
+        )
+        px = w - x - ref.width if not short else (w - ref.width) // 2
+        py = round((0.358 if short else 0.54) * h) - ref.height // 2
+        for t in (0, 25, 60, 96):
+            render = team_print(im, (w, h), cue, t, "Archive")
+            region = render.crop((px, py, px + ref.width, py + ref.height))
+            assert not ImageChops.difference(region, ref).getbbox()

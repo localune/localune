@@ -317,7 +317,9 @@ async def gather_stock(session, run, database, ask, save, scout=None, *, budget=
         parts = run.metadata_json["parts"]
         await fill_catalog(scout, parts, run.metadata_json["pages"], ask, check)
         cache = await database(lambda: available(session, run, scout.items))
-        return await develop(scout, parts, ask, save, check, store, cache=cache)
+        return await develop(
+            scout, parts, ask, save, check, store, cache=cache, pages=run.metadata_json["pages"]
+        )
     await select_stock(
         ask,
         save,

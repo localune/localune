@@ -2196,8 +2196,13 @@ For an archive-enabled episode
 with local vision available, the editor scouts the catalogs before outlining.
 The writer sees possible visual subjects, while the evidence review still
 requires retrieved articles. Only the editor has network access for this
-work. Catalog labels are untrusted hints. A local model ranks candidates
-against the locked lines and the editor records normalized local excerpts
+work. Catalog labels are untrusted hints. Where the first page contains
+many matches the editor can read up to four pages of the principal photo
+collection within the same request budget. A local model compares captions
+against source excerpts, neighboring sentences and locked lines. Its edit
+plan can only reference bounded catalog and line indices. Where a catalog
+caption is available, a generic illustration requires another visual check
+for changes of subject, setting or event. The editor records normalized local excerpts
 with provenance. After the script is locked, sparse scenes get another
 catalog search using phrases verified in the public evidence. The editor
 can reuse matching archive downloads from prior successful editor runs
@@ -2214,8 +2219,9 @@ with a bounded sparse reader. Each
 sample records the URL, ranges as offset and length, digest of concatenated
 bytes in listed order and source start time. The episode producer can enqueue a
 local vision review before commissioning the chapters. A blind inspection
-precedes comparison to up to four lines in the film and two in the
-vertical cuts. Footage gets the first chance at an open slot. A source may
+precedes comparison to up to four lines for photos or five for video
+in the film and two in the vertical cuts. Approved team introductions and
+moving footage have priority over general establishing shots. A source may
 appear once in the film and once in a short with independent checks. An inconclusive review
 does not replace a generated scene. Approved photos can supply a Library
 shot directly. The default excludes identifiable people. A separate per-episode

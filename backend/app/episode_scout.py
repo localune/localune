@@ -89,8 +89,27 @@ async def scout_story(ask, pages, headline, save, budget):
         groups = await guarded(asyncio.gather(*(lookup(budget, k, query) for k in providers)), check)
         for group in groups:
             items.extend(group)
+        if i == 0 and len(groups[1]) >= 45:
+            for page in range(2, 5):
+                if budget.requests < 40:
+                    break
+                batch = await guarded(lookup(budget, "stills", query, page=page), check)
+                items.extend(batch)
+                if len(batch) < 25:
+                    break
     ranked = inventory(items, terms(queries[0]) if queries else set())
-    titles = list(dict.fromkeys(c.title for c in ranked))[:24]
+    # Condense competing scans and angles into distinct leads for the writer.
+    leads = []
+    subjects = []
+    for c in ranked:
+        subject = terms(c.title)
+        if not subject or any(len(subject & seen) / len(subject | seen) > 0.62 for seen in subjects):
+            continue
+        leads.append(c.title)
+        subjects.append(subject)
+        if len(leads) == 40:
+            break
+    titles = leads
     await save("research", archive_catalog_size=len(ranked), visual_leads=titles)
     return Scout(budget, queries, ranked, titles)
 
@@ -186,50 +205,22 @@ async def fill_catalog(scout, parts, pages, ask, check):
     scout.items = inventory(catalog, base)
 
 
-async def develop(scout, parts, ask, save, check, store, *, cache=None):
-    from app.episode_archive import SELECT, guarded, matches
+async def develop(scout, parts, ask, save, check, store, *, cache=None, pages=()):
+    from app.episode_archive import guarded
+    from app.episode_paper_edit import arrange
 
     budget = scout.budget
     anchor = terms(scout.terms[0]) if scout.terms else set()
     links = connections(parts, scout.items, anchor)
     guard = partial(guarded, check=check)
-    # The language model can raise a relevant record, never approve one.
-    for pi, part in enumerate(parts):
-        for start in range(0, len(part["beats"]), 6):
-            lines = [
-                dict(scene=i, line=b["line"], picture=b["shot"][:125])
-                for i, b in enumerate(part["beats"])
-                if start <= i < start + 6
-            ]
-            scores = {
-                c: max((s for s, (p, i) in opts if p == pi and start <= i < start + 6), default=0)
-                for c, opts in links.items()
-            }
-            catalog = [c for c in sorted(scores, key=scores.get, reverse=True) if scores[c]][:35]
-            if not catalog:
-                continue
-            cards = [
-                dict(
-                    id=k,
-                    title=c.title,
-                    description=c.description[:120],
-                    medium="video" if c.video else "photo",
-                )
-                for k, c in enumerate(catalog)
-            ]
-            try:
-                edits = matches(
-                    part, (await ask(SELECT, {"lines": lines, "catalog": cards}, 1400)).get("edits"), catalog
-                )
-            except (ValueError, ProviderError):
-                continue
-            for i, (_, _, choices) in edits.items():
-                if not start <= i < start + 6:
-                    continue
-                for rank, k in enumerate(choices):
-                    c = catalog[k]
-                    links[c] = [(s + (20 - 6 * rank if key == (pi, i) else 0), key) for s, key in links[c]]
-    await save("archive", archive=[])
+    if pages and scout.terms and links:
+        links = await arrange(ask, scout.terms[0], pages, parts, links)
+    await save(
+        "archive",
+        archive=[],
+        archive_matched=len(links),
+        archive_captions={c.page: c.description for c in links},
+    )
     pool = set(links)
     used = Counter()
     seen = []

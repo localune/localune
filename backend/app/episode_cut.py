@@ -155,12 +155,19 @@ def framed(image, size, n, length):
     return board
 
 
-def footage(root, insert, size, check):
+def footage(root, insert, size, check, cue=None):
     """Muted, frame-accurate inserts from vetted local 30 fps H.264 media."""
     if insert["source"].get("kind") == "image":
         with verified_media(root, insert["source"]) as handle, Image.open(handle, formats=["JPEG"]) as image:
             if max(image.size) > 2100:
                 raise ValueError("Unexpected archive photograph")
+            if cue and insert.get("inspection", {}).get("issue") == "group":
+                from app.episode_exhibit import team_print
+
+                for n in range(insert["frames"]):
+                    check()
+                    yield team_print(image, size, cue, n, insert["credit"])
+                return
             for n in range(insert["frames"]):
                 check()
                 yield print_frame(
@@ -284,13 +291,18 @@ def render(handle, output, cues, check, *, short, root=None, inserts=()):
                             check()
                         cue = cues[cue_index]
                         credit = ""
+                        composed = False
                         if insert and count >= insert["start"]:
                             if reader is None:
-                                reader = footage(root, insert, size, check)
+                                reader = footage(root, insert, size, check, cue)
                             image = next(reader, None)
                             if image is None:
                                 raise ValueError("Insert ran out of frames")
                             credit = insert["credit"]
+                            composed = (
+                                insert["source"].get("kind") == "image"
+                                and insert.get("inspection", {}).get("issue") == "group"
+                            )
                             if count + 1 == insert["start"] + insert["frames"]:
                                 reader.close()
                                 reader = None
@@ -301,7 +313,7 @@ def render(handle, output, cues, check, *, short, root=None, inserts=()):
                             from app.episode_exhibit import signal_plate
 
                             image = signal_plate(size, cue, t)
-                        else:
+                        elif not composed:
                             image = paint(image, cue, t, previous, credit)
                         finished = av.VideoFrame.from_image(image)
                         finished.pts = count
