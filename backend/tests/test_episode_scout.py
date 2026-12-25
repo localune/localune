@@ -363,7 +363,13 @@ def test_continuous_rewrite_still_needs_evidence_and_never_orphans_a_phrase():
 
     data = dict(format="vertical short", focus="A bridge", pages=[dict(id=1), dict(id=2)])
     packet = dict(
-        subject="Bridge", previous="", reserved=[], chronology=[], issues_to_resolve=[], opening_to_resolve=""
+        subject="Bridge",
+        format=data["format"],
+        previous="",
+        reserved=[],
+        chronology=[],
+        issues_to_resolve=[],
+        opening_to_resolve="",
     )
     result = asyncio.run(redraft(write, draft, packet, data, verify))
     assert checked and result and result[0] == checked[0] and result[1][0] == "checked"
