@@ -55,7 +55,18 @@ class Budget:
     remaining: int = 480 * MIB
     requests: int = 110
 
-    async def get(self, url, *, catalog=False):
+    async def get(self, url, *, catalog=False, span=None, headers_out=None):
+        extra = {}
+        if span is not None:
+            start, end = span
+            if (
+                catalog
+                or not url.endswith(".mp4")
+                or not 0 <= start <= end < 8 * 1024 * MIB
+                or end - start >= 32 * MIB
+            ):
+                return b""
+            extra = {"Range": f"bytes={start}-{end}"}
         if not allowed(url, catalog) or self.requests <= 0 or self.remaining < 1024:
             return b""
         self.requests -= 1
@@ -75,16 +86,32 @@ class Budget:
                             async with client.stream(
                                 "GET",
                                 pinned,
-                                headers={**auth, "User-Agent": AGENT, "Accept-Encoding": "identity"},
+                                headers={**auth, "User-Agent": AGENT, "Accept-Encoding": "identity", **extra},
                                 extensions=ext,
                             ) as response:
                                 size = int(response.headers.get("content-length", "0"))
                                 if (
-                                    response.status_code != 200
+                                    response.status_code != (206 if span else 200)
                                     or not 0 <= size <= limit
                                     or response.headers.get("content-encoding", "identity") != "identity"
                                 ):
                                     return b""
+                                if span:
+                                    match = re.fullmatch(
+                                        r"bytes (\d+)-(\d+)/(\d+)", response.headers.get("content-range", "")
+                                    )
+                                    if not match:
+                                        return b""
+                                    first, last, total = map(int, match.groups())
+                                    if (
+                                        first != start
+                                        or last != min(total - 1, end)
+                                        or not 0 < size == last - first + 1
+                                        or total > 8192 * MIB
+                                    ):
+                                        return b""
+                                    if headers_out is not None:
+                                        headers_out.update(total=total, etag=response.headers.get("etag"))
                                 data = bytearray()
                                 async for chunk in response.aiter_raw(65536):
                                     self.remaining -= len(chunk)
@@ -116,7 +143,7 @@ def plain(text, limit=120):
 
 
 def nasa(data):
-    for item in data["collection"]["items"][:12]:
+    for item in data["collection"]["items"][:90]:
         row = item["data"][0]
         key = row["nasa_id"]
         medium = row["media_type"]
@@ -135,7 +162,9 @@ def nasa(data):
             continue
         video = medium == "video"
         variants = (
-            ("large.mp4", "medium.mp4", "orig.mp4") if video else ("large.jpg", "medium.jpg", "orig.jpg")
+            ("medium.mp4", "orig.mp4", "large.mp4", "small.mp4")
+            if video
+            else ("large.jpg", "medium.jpg", "orig.jpg")
         )
         yield Candidate(
             "NASA",
@@ -182,7 +211,8 @@ def commons(data):
     for row in list(data["query"]["pages"].values())[:12]:
         info = row["imageinfo"][0]
         url = info["url"]
-        if not allowed(url) or not url.lower().endswith(".webm") or not 0 < info["size"] <= 64 * MIB:
+        video = url.lower().endswith(".webm")
+        if not allowed(url) or not 0 < info["size"] <= (64 if video else 10) * MIB:
             continue
         meta = info["extmetadata"]
 
@@ -200,15 +230,15 @@ def commons(data):
             "https://commons.wikimedia.org/wiki/File:" + quote(title.replace(" ", "_"), safe=""),
             field("Artist"),
             rights,
-            True,
+            video,
             (url,),
         )
 
 
 async def lookup(budget, provider, query):
     host, values, parse = {
-        "nasa": ("images-api.nasa.gov", dict(q=query, media_type="video", page_size=12), nasa),
-        "stills": ("images-api.nasa.gov", dict(q=query, media_type="image", page_size=12), nasa),
+        "nasa": ("images-api.nasa.gov", dict(q=query, media_type="video", page_size=90), nasa),
+        "stills": ("images-api.nasa.gov", dict(q=query, media_type="image", page_size=90), nasa),
         "openverse": (
             "api.openverse.org",
             dict(q=query, license="cc0,pdm", page_size=12, mature="false"),
@@ -220,7 +250,7 @@ async def lookup(budget, provider, query):
                 action="query",
                 generator="search",
                 gsrnamespace=6,
-                gsrsearch=query + " filetype:video",
+                gsrsearch=query + (" filetype:video" if provider == "commons" else " filetype:bitmap"),
                 gsrlimit=12,
                 prop="imageinfo",
                 iiprop="url|size|extmetadata",
@@ -229,7 +259,7 @@ async def lookup(budget, provider, query):
             ),
             commons,
         ),
-    }[provider]
+    }["commons" if provider == "photos" else provider]
     blob = await budget.get("https://" + host + API[host] + "?" + urlencode(values), catalog=True)
     found = []
     try:

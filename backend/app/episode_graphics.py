@@ -6,8 +6,8 @@ from PIL import Image, ImageDraw
 
 from app.episode_captions import WHITE, YELLOW, caption, font
 
-INK = "#101319"
-ACCENT = "#ff603e"
+INK = "#081219"
+ACCENT = "#ff693c"
 MUTED = "#97a1ae"
 
 
@@ -69,7 +69,7 @@ def title_card(image, cue, t):
     for i, word in enumerate(words):
         lift = ease((t - start - 2 * i) / 14)
         yy = h * 0.49 + i * size * 1.03 + 36 * (1 - lift)
-        label(draw, (x, yy), word, size, width - 2 * x, YELLOW if i == len(words) - 1 else WHITE)
+        label(draw, (x, yy), word, size, width - 2 * x, "#86e4ee" if i == len(words) - 1 else WHITE)
     draw.rectangle((0, h - 8, int(width * (t - start) / (stop - start)), h), ACCENT)
     # Reposition the subject rather than cover the left side of the shot.
     shift = round(width * visible)
@@ -223,6 +223,10 @@ def paint(image, cue, t, prev, credit=""):
     if not cue.presenter:
         if cue.first and not short:
             title_card(image, cue, t)
+        elif not short and cue.marks and cue.mode in ("contrast", "sequence", "detail", "emphasis"):
+            from app.episode_exhibit import annotate
+
+            annotate(image, cue, t)
         elif cue.mode in ("sequence", "contrast") and not (credit and short):
             diagram(image, cue, t)
         elif cue.mode == "detail":

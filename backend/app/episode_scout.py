@@ -1,0 +1,266 @@
+"""Plan around available primary imagery. Treat catalog labels as leads, never as sources."""
+
+import asyncio
+import hashlib
+import re
+from collections import Counter
+from dataclasses import dataclass
+from functools import partial
+
+import av
+from PIL import Image
+
+from app.episode_catalog import MIB, lookup
+from app.episode_stock import motion, photograph, sample_reel
+from app.providers import ProviderError
+
+
+@dataclass
+class Scout:
+    budget: object
+    terms: list
+    items: list
+    titles: list
+
+
+def terms(text):
+    return {
+        t.removesuffix("s") if len(t) > 4 else t
+        for t in re.findall(r"[^\W_]+", text.casefold())
+        if (len(t) > 3 or t.isdigit()) and t not in STOP
+    }
+
+
+STOP = set(
+    "this that with over from into because have will been when their which about there they were each some would after before under other first through same then than more during back while between where inside these what being could around without instead scene shot light image photo frame view focus video zoom above slow close showing camera shows right foreground background side move pan detail black white looking dark bright angle stand left moving just near high seen still time across like even".split()
+)
+
+
+def inventory(items, anchor):
+    """Favor event-specific records. Do not let alternate scans take over the board."""
+    unique = {}
+    title_counts = Counter()
+    for c in items:
+        if c.page in unique or title_counts[c.title] >= 3:
+            continue
+        if re.search(
+            r"\b(?:logo|emblem|portrait|replica|artist.s concept|commemorative|tribute|anniversary|museum exhibit|press conference|press kit)\b",
+            c.title,
+            re.I,
+        ):
+            continue
+        title_counts[c.title] += 1
+        unique[c.page] = c
+
+    def score(c):
+        title = terms(c.title)
+        desc = terms(c.description)
+        return (anchor <= title, anchor <= title | desc, len(anchor & title), len(anchor & desc), c.video)
+
+    return sorted(unique.values(), key=score, reverse=True)
+
+
+async def scout_story(ask, pages, headline, save):
+    from app.episode_archive import SUBJECTS, guarded, public_subjects
+
+    try:
+        ideas = await ask(SUBJECTS, {"title": headline, "lines": [p["text"][:1500] for p in pages]}, 450)
+    except (ValueError, ProviderError):
+        ideas = {}
+    values = ideas.get("subjects")
+    queries = public_subjects([headline, *(values if isinstance(values, list) else [])], pages)
+    budget = save.scouting
+    items = []
+
+    async def check():
+        await save("research", archive_catalog_size=len(items))
+
+    for i, query in enumerate(queries):
+        if budget.requests < 40:
+            break
+        providers = (
+            ["nasa", "stills", "openverse", "commons", "photos"]
+            if not i
+            else ["stills", "openverse", "commons", "photos"]
+        )
+        groups = await guarded(asyncio.gather(*(lookup(budget, k, query) for k in providers)), check)
+        for group in groups:
+            items.extend(group)
+    ranked = inventory(items, terms(queries[0]) if queries else set())
+    titles = list(dict.fromkeys(c.title for c in ranked))[:24]
+    await save("research", archive_catalog_size=len(ranked), visual_leads=titles)
+    return Scout(budget, queries, ranked, titles)
+
+
+def connections(parts, items, anchor):
+    """Rank possible uses, retaining alternate cuts for the independent vision pass."""
+    scenes = {}
+    for pi, part in enumerate(parts):
+        for i, b in enumerate(part["beats"]):
+            scenes[pi, i] = (terms(b["line"]), terms(b["shot"]), terms(" ".join(b.get("phrases", []))))
+    frequencies = Counter(t for line, shot, _ in scenes.values() for t in line | shot)
+    links = {}
+    for c in items:
+        title = terms(c.title)
+        detail = terms(c.description)
+        specific = bool(anchor and anchor <= title | detail)
+        if (
+            anchor
+            and (anchor - title)
+            and any(t.isdigit() for t in anchor - title)
+            and any(t.isdigit() for t in title)
+            and not specific
+        ):
+            continue
+
+        def weight(group):
+            return sum(1 + 5 / (1 + frequencies[t]) for t in group)
+
+        options = []
+        for key, (line, shot, phrases) in scenes.items():
+            shared = ((line | shot) & (title | detail)) - anchor
+            if not any(t.isalpha() for t in shared) and not (specific and (line | shot) & anchor):
+                continue
+            score = (
+                weight(shared & line) * 2
+                + weight(shared & shot)
+                + weight(shared & title) * 2
+                + weight(shared & phrases) * 2
+                + int(specific) * 10
+                + int(c.video) * 2
+            )
+            options.append((round(score, 2), key))
+        if options:
+            links[c] = sorted(options, reverse=True)[:6]
+    return links
+
+
+async def develop(scout, parts, ask, save, check, store):
+    from app.episode_archive import SELECT, guarded, matches
+
+    budget = scout.budget
+    anchor = terms(scout.terms[0]) if scout.terms else set()
+    links = connections(parts, scout.items, anchor)
+    guard = partial(guarded, check=check)
+    # The language model can raise a relevant record, never approve one.
+    for pi, part in enumerate(parts):
+        for start in range(0, len(part["beats"]), 6):
+            lines = [
+                dict(scene=i, line=b["line"], picture=b["shot"][:125])
+                for i, b in enumerate(part["beats"])
+                if start <= i < start + 6
+            ]
+            scores = {
+                c: max((s for s, (p, i) in opts if p == pi and start <= i < start + 6), default=0)
+                for c, opts in links.items()
+            }
+            catalog = [c for c in sorted(scores, key=scores.get, reverse=True) if scores[c]][:35]
+            if not catalog:
+                continue
+            cards = [
+                dict(
+                    id=k,
+                    title=c.title,
+                    description=c.description[:120],
+                    medium="video" if c.video else "photo",
+                )
+                for k, c in enumerate(catalog)
+            ]
+            try:
+                edits = matches(
+                    part, (await ask(SELECT, {"lines": lines, "catalog": cards}, 1400)).get("edits"), catalog
+                )
+            except (ValueError, ProviderError):
+                continue
+            for i, (_, _, choices) in edits.items():
+                if not start <= i < start + 6:
+                    continue
+                for rank, k in enumerate(choices):
+                    c = catalog[k]
+                    links[c] = [(s + (20 - 6 * rank if key == (pi, i) else 0), key) for s, key in links[c]]
+    await save("archive", archive=[])
+    pool = set(links)
+    used = Counter()
+    seen = []
+    records = []
+    failed = 0
+    reels = 0
+    errors = (
+        ValueError,
+        OverflowError,
+        OSError,
+        EOFError,
+        av.error.FFmpegError,
+        Image.DecompressionBombError,
+        IndexError,
+        ZeroDivisionError,
+    )
+    while pool and budget.requests and budget.remaining > 1024 and len(records) < 120:
+        # Spread first choices across the whole film and the shorts before filling backups.
+        def priority(c):
+            return max(s / (1 + used[key]) for s, key in links[c]) + (
+                28 if c.video and anchor and anchor <= terms(c.title) and reels < 2 else 0
+            ), c.page
+
+        item = max(pool, key=priority)
+        pool.remove(item)
+        options = sorted(links[item], key=lambda r: r[0] / (1 + used[r[1]]), reverse=True)
+        samples = []
+        if item.video and item.provider == "NASA":
+            if reels >= 3 or budget.remaining < 90 * MIB:
+                continue
+            reels += 1
+            for url in item.urls[:3]:
+                try:
+                    samples = await sample_reel(budget, url, guard, count=5 if reels < 3 else 3)
+                except errors:
+                    continue
+                if samples:
+                    break
+        else:
+            for url in item.urls[:2]:
+                data = await guard(budget.get(url))
+                if not data:
+                    continue
+                try:
+                    take = await guard(asyncio.to_thread(motion if item.video else photograph, data))
+                except errors:
+                    continue
+                samples = [(take, hashlib.sha256(data).hexdigest(), None)]
+                break
+        saved = False
+        for take, digest, spans in samples:
+            if len(records) >= 120 or any((take.signature ^ prev).bit_count() <= 5 for prev in seen):
+                continue
+            seen.append(take.signature)
+            pi, index = options[0][1]
+            info = dict(
+                part=pi,
+                scene=index,
+                provider=item.provider,
+                title=item.title,
+                page=item.page,
+                creator=item.creator,
+                rights=item.rights,
+                medium="video" if item.video else "photo",
+                source_sha256=digest,
+                source_url=url,
+                source_ranges=spans,
+                source_start=take.start,
+                center=take.center,
+                frames=take.frames,
+                options=[list(key) for _, key in options],
+            )
+            identity = await store(take, info)
+            records.append({**info, "artifact_id": identity})
+            used[pi, index] += 1
+            saved = True
+            await save("archive", archive=list(records), archive_requests_left=budget.requests)
+        failed += int(not saved)
+    await save(
+        "directed",
+        archive=records,
+        archive_queries=len(scout.terms),
+        archive_rejections=failed,
+        archive_requests_left=budget.requests,
+    )

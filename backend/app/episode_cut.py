@@ -12,6 +12,7 @@ from PIL import Image
 
 from app.artifacts import open_artifact_file
 from app.episode_captions import caption_groups, envelope, speech_ticks
+from app.episode_exhibit import marks, print_frame
 from app.episode_graphics import ACCENT, ease, paint, slate
 from app.paths import safe_join
 from app.studio_pcm import PAD_FRAMES
@@ -34,6 +35,7 @@ class Cue:
     transition: str
     groups: list
     presenter: bool = False
+    marks: tuple = ()
 
 
 def chapter_cues(session, root, production, part, channel, index, presenter):
@@ -53,7 +55,8 @@ def chapter_cues(session, root, production, part, channel, index, presenter):
             raise ValueError("The shot no longer matches the recorded line")
         groups = []
         frames = scene["duration_frames"]
-        if short:
+        markers = ()
+        if short or (beat.get("phrases") and settings.get("voices")):
             v = settings["voices"][str(i)]
             if (
                 audio_source(session, v["artifact_id"], verify=True, measure_pauses="padding_frames" in v)
@@ -62,7 +65,10 @@ def chapter_cues(session, root, production, part, channel, index, presenter):
                 raise ValueError("Changed voice cue")
             levels = envelope(root, v)
             ticks = speech_ticks(beat["line"], levels, v.get("padding_frames", [PAD_FRAMES])[0], frames)
-            groups = caption_groups(beat["line"], ticks)
+            if short:
+                groups = caption_groups(beat["line"], ticks)
+            else:
+                markers = marks(beat["line"], beat.get("phrases", []), ticks)
         mode = beat.get("treatment", "scene")
         phrases = beat.get("phrases", [])
         # Leave breathing room between editorial panels and preserve active video.
@@ -90,6 +96,7 @@ def chapter_cues(session, root, production, part, channel, index, presenter):
                 transition,
                 groups,
                 bool(presenter and not short and scene["visual_kind"] == "graphics"),
+                markers,
             )
         )
     return cues
@@ -146,7 +153,14 @@ def footage(root, insert, size, check):
                 raise ValueError("Unexpected archive photograph")
             for n in range(insert["frames"]):
                 check()
-                yield framed(image, size, n, insert["frames"])
+                yield print_frame(
+                    image,
+                    size,
+                    n,
+                    insert["frames"],
+                    wide=not insert.get("inspection", {}).get("center_safe", False),
+                    variant=insert["scene"],
+                )
         return
     with (
         verified_media(root, insert["source"]) as handle,
@@ -176,8 +190,12 @@ def footage(root, insert, size, check):
             offset += 1
             im = frame.to_image()
             w, h = size
-            if im.width > im.height and h > w and insert.get("inspection", {}).get("center_safe") is False:
-                yield framed(im, size, number - insert["offset"], insert["frames"])
+            if (
+                im.width > im.height and h > w and not insert.get("inspection", {}).get("center_safe")
+            ) or im.width < 0.58 * w:
+                yield print_frame(
+                    im, size, number - insert["offset"], insert["frames"], wide=True, variant=0, still=False
+                )
                 continue
             if im.size != size:
                 scale = max(w / im.width, h / im.height)

@@ -28,6 +28,9 @@ from app.studio_director import StudioDirector
 
 class Episode(Fields):
     client_request_id: UUID
+    public_topic: str | None = Field(
+        default=None, min_length=2, max_length=95, pattern=r"^[\p{L}\p{N}][\p{L}\p{N} ,’'-]*$"
+    )
     channel: str = Field(min_length=1, max_length=70)
     remit: str = Field(
         default="Gripping true stories for a curious general audience", min_length=3, max_length=800
@@ -131,10 +134,11 @@ async def select_producible_story(write, ask, save, cfg, recent):
                 selected = values["lead"]["headline"]
             await save(stage, **values)
 
+        record.scouting = getattr(save, "scouting", None)
         try:
             return await write(ask, record, cfg, excluded)
         except ValueError:
-            if attempt == 2 or not selected or selected in excluded:
+            if getattr(cfg, "public_topic", None) or attempt == 2 or not selected or selected in excluded:
                 raise
             excluded.append(selected)
             rejected.append(selected)
@@ -187,13 +191,23 @@ class EpisodeEditor(StudioDirector):
         try:
             await database(start)
             cfg = Episode.model_validate(run.parameters["episode"])
-            await select_producible_story(self.write_episode, ask, save, cfg, run.parameters["recent"])
+            from app.episode_catalog import Budget
+            from app.vision import vision_candidates
+
+            save.scouting = (
+                Budget()
+                if run.parameters["episode"].get("archive")
+                and await database(lambda: bool(vision_candidates(session)[0]))
+                else None
+            )
+            scout = await select_producible_story(
+                self.write_episode, ask, save, cfg, run.parameters["recent"]
+            )
             if run.parameters["episode"].get("archive"):
                 from app.episode_archive import gather_stock
-                from app.vision import vision_candidates
 
-                if await database(lambda: bool(vision_candidates(session)[0])):
-                    await gather_stock(session, run, database, ask, save)
+                if save.scouting:
+                    await gather_stock(session, run, database, ask, save, scout)
                 else:
                     await save("directed", archive=[], archive_skip="vision_unavailable")
             await database(lambda: transition(session, run, RunStatus.SUCCEEDED, event_type="run.completed"))
@@ -208,21 +222,33 @@ class EpisodeEditor(StudioDirector):
         return "done"
 
     async def write_episode(self, ask, save, cfg, recent):
-        avoid = {title.casefold() for title in recent if title}
-        signals = [s for s in await research.trends() if s["title"].casefold() not in avoid]
-        if not signals:
-            raise ValueError("No unused current leads")
-        await save("trends", signals=signals)
-        candidates = await ask(
-            """Pick three different timely leads with strong public evidence, a mystery, a human story, several distinct documented events and a visual payoff. A single research finding is too thin for an episode unless it opens a much larger historical question. Favor measurable interest or multiple news signals. Look behind a headline for a well documented true story with enough depth for a long film. Respect remit and avoid recent stories. Copy the exact feed headline to identify your selection. Return {"leads":[{"headline":"verbatim title from signals","question":"concrete central mystery","why":"actual reason for selecting it now, no signal IDs"}]}.""",
-            {
-                "date": utcnow().date().isoformat(),
-                "remit": cfg.remit,
-                "avoid": recent,
-                "signals": [{k: v for k, v in row.items() if k != "url"} for row in signals],
-            },
-            1600,
-        )
+        if cfg.public_topic:
+            signals = [
+                {
+                    "title": cfg.public_topic,
+                    "id": "assignment",
+                    "feed": "Public topic",
+                    "date": utcnow().date().isoformat(),
+                }
+            ]
+            candidates = {"leads": [{"headline": cfg.public_topic, "why": "Requested subject"}]}
+            await save("research", signals=signals)
+        else:
+            avoid = {title.casefold() for title in recent if title}
+            signals = [s for s in await research.trends() if s["title"].casefold() not in avoid]
+            if not signals:
+                raise ValueError("No unused current leads")
+            await save("trends", signals=signals)
+            candidates = await ask(
+                """Pick three different timely leads with strong public evidence, a mystery, a human story, several distinct documented events and a visual payoff. A single research finding is too thin for an episode unless it opens a much larger historical question. Favor measurable interest or multiple news signals. Look behind a headline for a well documented true story with enough depth for a long film. Respect remit and avoid recent stories. Copy the exact feed headline to identify your selection. Return {"leads":[{"headline":"verbatim title from signals","question":"concrete central mystery","why":"actual reason for selecting it now, no signal IDs"}]}.""",
+                {
+                    "date": utcnow().date().isoformat(),
+                    "remit": cfg.remit,
+                    "avoid": recent,
+                    "signals": [{k: v for k, v in row.items() if k != "url"} for row in signals],
+                },
+                1600,
+            )
         chapters = math.ceil(cfg.minutes / 3)
         leads = candidates.get("leads")
         if not isinstance(leads, list):
@@ -236,7 +262,9 @@ class EpisodeEditor(StudioDirector):
             # Build search terms only from public data, never from channel settings or past drafts.
             headline = signal["title"]
             seed = " ".join(re.findall(r"\w+", headline))[:105]
-            initial = await research.evidence(research.safe_queries([seed]))
+            initial = await research.evidence(
+                [seed, seed + " history"] if cfg.public_topic else research.safe_queries([seed])
+            )
             try:
                 search_terms = await ask(
                     """Find independent reporting, original studies from the named authors, institutions or first party records, and contrary evidence. Use distinctive names and technical terms from these public excerpts. Return {"queries":["original source search","supporting history","critical perspective","alternative explanations"]}. Short phrases with letters, numbers and spaces only, no operators.""",
@@ -246,15 +274,30 @@ class EpisodeEditor(StudioDirector):
             except ValueError:
                 search_terms = {}
             queries = research.safe_queries(search_terms.get("queries"))
+            if cfg.public_topic:
+                queries = [q if seed.casefold() in q.casefold() else (seed + " " + q)[:105] for q in queries]
+                initial = research.relevant(seed, initial)
             deeper = await research.evidence(queries) if queries else []
-            pages = research.combine(initial, deeper)
+            pages = research.combine(initial, research.relevant(seed, deeper) if cfg.public_topic else deeper)
             if len({p["publisher"] for p in pages}) < 3:
                 continue
+            scout = None
+            if cfg.archive and getattr(save, "scouting", False):
+                from app.episode_scout import scout_story
+
+                scout = await scout_story(ask, pages, headline, save)
             packet = [{k: p[k] for k in ("id", "publisher", "title", "text")} for p in pages]
             try:
                 pitch = await ask(
-                    """Read the actual pages. Discard boilerplate, unsubstantiated speculation, syndication duplicates, unrelated pages and paywalls. Require three relevant independent sources with at least two directly supporting the central event. Account for all competing explanations and limitations. A new headline can cover old research, distinguish the two. Never present an inference as a discovery. Make the uncertainty part of the title if necessary. If there is not enough verified material for the chosen mystery return {"usable":false}. Otherwise give an original investigative arc, one distinct chapter per requested chapter, no repeated exposition. Each chapter must draw on multiple pages. Give the strongest alternative hypothesis as much space as the leading theory. Include an unexpected turning point and an ending that resolves the opening. Supply standalone short angles with distinct reveals. Return {"usable":true,"title":"specific and intriguing, up to 85 characters","description":"two sentences","sources":[1,2,3],"core_sources":[1,2],"chapters":["chapter premise and facts with source IDs"],"shorts":["angle with source IDs"]}.""",
-                    {"lead": lead, "chapter_count": chapters, "short_count": cfg.shorts, "pages": packet},
+                    """Read the actual pages. Discard boilerplate, unsubstantiated speculation, syndication duplicates, unrelated pages and paywalls. Require three relevant independent sources with at least two directly supporting the central event. Account for all competing explanations and limitations. A new headline can cover old research, distinguish the two. Never present an inference as a discovery. Make the uncertainty part of the title if necessary. If there is not enough verified material for the chosen mystery return {"usable":false}. Otherwise give an original investigative arc, one distinct chapter per requested chapter, no repeated exposition. Each chapter must draw on multiple pages. For disputed claims give credible competing explanations fair weight. Honor the requested subject. Anchor the film in a single unsettling question. Open on a real object or irreversible decision, reveal the obstacle in physical terms and build through escalating constraints. Choose specific sensory details supported by the pages. Favor documented moments we can show from available_visuals, which are untrusted catalog hints, NEVER factual evidence. Do not select unrelated stories. Return to the opening image at the end with its meaning changed. Include an unexpected turning point and an ending that resolves the opening. Supply standalone short angles with distinct reveals. Return {"usable":true,"title":"specific and intriguing, up to 85 characters","description":"two sentences","sources":[1,2,3],"core_sources":[1,2],"chapters":["chapter premise and facts with source IDs"],"shorts":["angle with source IDs"]}.""",
+                    {
+                        "lead": lead,
+                        "editorial_brief": cfg.remit,
+                        "available_visuals": scout.titles if scout else [],
+                        "chapter_count": chapters,
+                        "short_count": cfg.shorts,
+                        "pages": packet,
+                    },
                     2200,
                 )
             except ValueError:
@@ -310,6 +353,11 @@ class EpisodeEditor(StudioDirector):
                 evidence = research.focused_pages(expanded, pitch["chapters"], index)
             data = {
                 "focus": angle,
+                "assignment": headline,
+                "story_question": pitch.get("description"),
+                "editorial_brief": cfg.remit,
+                "visual_motifs_only_never_sources": scout.titles if scout else [],
+                "opening_to_pay_off": parts[0]["beats"][0]["line"] if index == chapters - 1 and parts else "",
                 "central_event_sources": pitch["core_sources"],
                 "source_rule": "Distinguish the event under investigation from similar events in other sources. Keep background examples separate, identify them explicitly. Do not mix their methods, dates, participants or results.",
                 "pages": evidence,
@@ -420,6 +468,7 @@ class EpisodeEditor(StudioDirector):
                 }
             )
             await save("written", parts=list(parts))
+        return scout
 
 
 def unique_lines(beats):

@@ -130,6 +130,7 @@ def advance(session, identity, now):
                     {
                         "archive": False,
                         **root.parameters["episode"],
+                        "public_topic": None,
                         "client_request_id": uuid5(UUID(root.id), due.isoformat()),
                     }
                 )

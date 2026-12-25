@@ -37,6 +37,8 @@ PERMS = ["filesystem_read", "workspace_write"]
 
 def start(session, body):
     payload = body.model_dump(mode="json")
+    if payload.get("public_topic") is None:
+        payload.pop("public_topic", None)
     key = "episode:" + str(body.client_request_id)
     prior = session.scalar(select(Run).where(Run.operation_key == key))
     if prior:
@@ -164,7 +166,8 @@ def plan_part(cfg, part, index):
     )
     for i, beat in enumerate(beats):
         label = beat["label"]
-        kind = "graphics" if i in reserved else "image"
+        photo = part.get("archive_photos", {}).get(i)
+        kind = "graphics" if i in reserved else "library" if photo else "image"
         if i in moving and kind != "graphics":
             kind = "video"
         # Measured speech sets final length. A low floor avoids silent holds on fast lines.
@@ -176,6 +179,7 @@ def plan_part(cfg, part, index):
                 duration_frames=frames,
                 narration=beat["line"],
                 visual_kind=kind,
+                source_artifact_id=photo,
                 visual_brief=beat["shot"] if kind != "graphics" else "",
                 layout="statement" if kind == "graphics" else "full_bleed",
                 title=(label or title) if kind == "graphics" else "",
@@ -205,15 +209,21 @@ def commission(session, root, part, index, cast):
         profile = profile_for(session, None)
         if not supports_motion(profile, short):
             cfg = cfg.model_copy(update={"motion": False})
-    from app.episode_review import approved
+    from app.episode_review import approved, destination
 
     stock = approved(session, root, writer(session, root))
-    occupied = [r["scene"] for r in stock if r["part"] == index and r["frames"]]
+    occupied = [destination(r)[1] for r in stock if destination(r)[0] == index]
+    photos = {
+        destination(r)[1]: r["artifact_id"]
+        for r in stock
+        if destination(r)[0] == index and r.get("options") and not r["frames"] and not cfg.portrait
+    }
     plan = plan_part(
         cfg,
         {
             **part,
             "archive_scenes": occupied,
+            "archive_photos": photos,
             "fill_motion_gaps": root.parameters["episode"].get("archive", False) and not occupied,
         },
         index,

@@ -88,9 +88,10 @@ def best_window(samples):
     )
 
 
-def motion(data):
+def motion(data, *, offset=0.0):
     """Bounded local MP4/WebM reader. Decode a preview and export only the chosen window."""
-    if data[4:8] == b"ftyp":
+    remote_window = isinstance(data, Window)
+    if remote_window or data[4:8] == b"ftyp":
         fmt = "mov"
     elif data.startswith(b"\x1aE\xdf\xa3"):
         fmt = "matroska"
@@ -104,14 +105,14 @@ def motion(data):
         "analyzeduration": "3000000",
         "protocol_whitelist": "pipe",
     }
-    with av.open(io.BytesIO(data), format=fmt, options=options) as src:
+    with av.open(data if remote_window else io.BytesIO(data), format=fmt, options=options) as src:
         if len(src.streams.video) != 1 or len(src.streams) > 5:
             raise ValueError("Unexpected streams")
         v = src.streams.video[0]
         if v.name not in ("h264", "vp8", "vp9") or not 8 <= float(v.average_rate or 0) <= 61:
             raise ValueError("Unsupported video")
         w, h = v.width, v.height
-        if min(w, h) < 460 or max(w, h) > 2048 or w * h > 2200000:
+        if min(w, h) < 440 or max(w, h) > 2048 or w * h > 2200000:
             raise ValueError("Unsuitable footage size")
         v.thread_count = 2
         v.codec_context.options = {"max_pixels": "2200000"}
@@ -124,15 +125,17 @@ def motion(data):
                 if time.monotonic() > deadline or frame.pts is None or (frame.width, frame.height) != (w, h):
                     raise ValueError("Unstable footage")
                 stamp = float(frame.pts * frame.time_base)
-                if stamp <= last or stamp < 0 or stamp > 1200:
+                if stamp <= last or stamp < 0 or stamp > (14400 if remote_window else 1200):
                     raise ValueError("Non-monotone video")
                 last = stamp
                 yield stamp, frame
 
         samples = []
-        target = 0
+        target = offset
+        if offset:
+            src.seek(int(offset / v.time_base), stream=v, backward=True)
         for stamp, frame in frames(1250):
-            if stamp > 42:
+            if stamp > offset + (11 if offset else 42):
                 break
             if stamp >= target:
                 gray = frame.reformat(width=128, height=80, format="gray").to_ndarray().astype(np.float32)
@@ -173,3 +176,84 @@ def motion(data):
         ):
             raise ValueError("Incomplete motion")
         return Take(payload.getvalue(), count, fingerprint, round(first, 3), round(center, 3))
+
+
+class Window:
+    """A read-only sparse view of a fast-start movie. No network callbacks, no gap filling."""
+
+    def __init__(self, head, body, start, total):
+        self.segments = ((start, body), (0, head))
+        self.total = total
+        self.pos = 0
+
+    def seek(self, offset, whence=0):
+        pos = (0, self.pos, self.total)[whence] + offset
+        if not 0 <= pos <= self.total:
+            raise OSError("Outside source")
+        self.pos = pos
+        return pos
+
+    def tell(self):
+        return self.pos
+
+    def read(self, n):
+        for start, block in self.segments:
+            i = self.pos - start
+            if 0 <= i < len(block):
+                chunk = block[i : i + max(0, n)]
+                self.pos += len(chunk)
+                return chunk
+        return b""
+
+
+def probe(head, total):
+    with av.open(
+        Window(head, b"", total, total),
+        format="mov",
+        options={
+            "enable_drefs": "0",
+            "use_absolute_path": "0",
+            "protocol_whitelist": "pipe",
+            "probesize": "1048576",
+            "analyzeduration": "1000000",
+        },
+    ) as src:
+        v = src.streams.video[0]
+        if v.name != "h264" or not 440 <= min(v.width, v.height) or max(v.width, v.height) > 2048:
+            raise ValueError("Unsuitable archive reel")
+        duration = float((v.duration or 0) * v.time_base)
+        if not 30 <= duration <= 14400:
+            raise ValueError("Unsuitable archive length")
+        return duration
+
+
+async def sample_reel(budget, url, guard, *, count=4):
+    """Sample several distinct windows from a long reel under the shared transfer cap."""
+    import asyncio
+    import hashlib
+
+    head_info = {}
+    head = await guard(budget.get(url, span=(0, 4 * MIB - 1), headers_out=head_info))
+    if not head or not head_info.get("etag") or head_info["etag"].startswith("W/") or head[4:8] != b"ftyp":
+        return []
+    size = head_info["total"]
+    if size == len(head):
+        return [(await guard(asyncio.to_thread(motion, head)), hashlib.sha256(head).hexdigest(), None)]
+    duration = await guard(asyncio.to_thread(probe, head, size))
+    selected = []
+    width = min(24 * MIB, size)
+    for i in range(count):
+        if budget.remaining < width + 45 * MIB or budget.requests < 15:
+            break
+        offset = round((i + 0.5) / count * duration, 2)
+        start = min(size - width, max(0, int(size * offset / duration) - width // 3))
+        info = {}
+        body = await guard(budget.get(url, span=(start, start + width - 1), headers_out=info))
+        if not body or info != head_info:
+            break
+        try:
+            take = await guard(asyncio.to_thread(motion, Window(head, body, start, size), offset=offset))
+        except (ValueError, OverflowError, OSError, EOFError, av.error.FFmpegError):
+            continue
+        selected.append((take, hashlib.sha256(head + body).hexdigest(), [[0, len(head)], [start, len(body)]]))
+    return selected

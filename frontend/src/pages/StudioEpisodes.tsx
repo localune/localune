@@ -16,6 +16,7 @@ const endpoint = "/studio/episodes";
 const local = "local-openai-compatible";
 const initial = {
   channel: "",
+  public_topic: "",
   remit:
     "Find a surprising true story behind a rising topic. Explain what happened, how we know and what remains uncertain.",
   minutes: 12,
@@ -408,6 +409,7 @@ function EpisodeForm({
     const body = {
       ...cfg,
       model,
+      public_topic: cfg.public_topic?.trim() || undefined,
       art: cfg.art.trim() || undefined,
       music: cfg.music.trim() || undefined,
     };
@@ -427,6 +429,20 @@ function EpisodeForm({
             value={cfg.channel}
             onChange={(e) => change({ ...cfg, channel: e.target.value })}
           />
+        </label>
+        <label>
+          Public topic for this episode (optional)
+          <input
+            value={cfg.public_topic ?? ""}
+            minLength={2}
+            maxLength={95}
+            onChange={(e) => change({ ...cfg, public_topic: e.target.value })}
+            placeholder="Leave blank to discover a trending story"
+          />
+          <small>
+            Shared with search providers. Use a public name or phrase. Scheduled
+            episodes still discover new topics.
+          </small>
         </label>
         <label>
           What makes a story worth telling?

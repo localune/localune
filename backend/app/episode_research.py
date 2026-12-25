@@ -372,3 +372,19 @@ def short_sources(angle, pages):
         else:
             first[row["publisher"]] = row
     return [*first.values(), *rest][:7]
+
+
+def relevant(topic, pages):
+    """Reject same-name search noise before spending the independent-domain quota."""
+    tokens = set(re.findall(r"[^\W_]+", topic.casefold()))
+    numbers = {t for t in tokens if t.isdigit()}
+
+    def matches(page):
+        text = (page["title"] + " " + page["text"]).casefold()
+        for block in (text[i : i + 200] for i in range(0, len(text), 100)):
+            found = set(re.findall(r"[^\W_]+", block))
+            if numbers <= found and len(found & tokens) >= max(1, (len(tokens) * 2 + 2) // 3):
+                return True
+        return False
+
+    return [p for p in pages if matches(p)]

@@ -137,8 +137,8 @@ async def guarded(work, check):
         await asyncio.gather(task, return_exceptions=True)
 
 
-async def select_stock(ask, save, parts, pages, check, store):
-    budget = Budget()
+async def select_stock(ask, save, parts, pages, check, store, budget=None):
+    budget = budget or Budget()
     by_topic = {}
     used = set()
     seen = []
@@ -279,7 +279,7 @@ async def select_stock(ask, save, parts, pages, check, store):
     await save("directed", archive=records, archive_queries=len(by_topic), archive_rejections=len(failed))
 
 
-async def gather_stock(session, run, database, ask, save):
+async def gather_stock(session, run, database, ask, save, scout=None):
     async def check():
         await database(lambda: None)
 
@@ -310,4 +310,16 @@ async def gather_stock(session, run, database, ask, save):
                 )
                 session.rollback()
 
-    await select_stock(ask, save, run.metadata_json["parts"], run.metadata_json["pages"], check, store)
+    if scout and scout.items:
+        from app.episode_scout import develop
+
+        return await develop(scout, run.metadata_json["parts"], ask, save, check, store)
+    await select_stock(
+        ask,
+        save,
+        run.metadata_json["parts"],
+        run.metadata_json["pages"],
+        check,
+        store,
+        getattr(save, "scouting", None),
+    )
