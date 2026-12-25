@@ -259,6 +259,11 @@ it("starts a private pilot only after explicit submission and never opts into a 
       .getByRole("checkbox", { name: /Find archive footage/ })
       .hasAttribute("disabled"),
   ).toBe(false);
+  const groups = screen.getByRole("checkbox", {
+    name: /Include original group scenes/,
+  });
+  expect((groups as HTMLInputElement).checked).toBe(false);
+  fireEvent.click(groups);
   const submit = await screen.findByRole("button", {
     name: "Research and produce",
   });
@@ -272,6 +277,7 @@ it("starts a private pilot only after explicit submission and never opts into a 
     body: {
       channel: "A Second Look",
       public_topic: "Survey 21",
+      archive_groups: true,
       archive: true,
       model: "local-model",
       minutes: 12,

@@ -9,7 +9,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import HTTPException
-from pydantic import Field, StrictInt
+from pydantic import Field, StrictBool, StrictInt
 
 from app import episode_research as research
 from app.creative_sessions import Fields
@@ -42,6 +42,7 @@ class Episode(Fields):
     portrait: UUID | None = None
     motion: bool = True
     archive: bool = True
+    archive_groups: StrictBool = False
     art: str = Field(
         default="Cinematic documentary photography, authentic locations, period-accurate equipment and materials. Rich charcoal shadows, warm ivory highlights, varied natural colors, atmospheric depth, subtle film grain.",
         min_length=5,
@@ -634,7 +635,7 @@ def validate_pitch(pitch, pages, recent, chapters, shorts):
 async def review_outline(ask, pitch, pages, brief=""):
     for _ in range(3):
         review = await ask(
-            """You are an independent fact checker. Check the title and description as strictly as factual claims. Respect chapter_count and short_count exactly. Each entry must be a non-empty STRING. Rewrite the outline, preserving the counts. Correct any drift from the requested angle and timeframe. Respect the exclusions. Focus each chapter on ONE distinct question with a non-overlapping start and end. Give a clear stopping point for each chapter. Separate plans from completed events. Distinguish proposals from events, local results from global conclusions, a date of publication from the date of research, association from causation. Correct overstatements, write a gripping title of at most nine words built around the actual object of discovery or a central unanswered question, never a peripheral detail or the source of a false implication, without a colon or academic terminology. Make the headline a short question about the paradox. Never give the solution or outcome away in the title. Do not equate damage with total destruction or attribute a whole chain of events to a single action. Omit unknowns, speculation and gaps from the directions. Give the writer a unique physical object or mechanism to explore per chapter. Each short also needs facts drawn from two distinct publishers. Discard single-source angles. Return {"title":"new title","description":"two accurate sentences","chapters":["corrected chapter brief with page IDs"],"shorts":["corrected short brief with page IDs"]}.""",
+            """You are an independent fact checker. Check the title and description as strictly as factual claims. Respect chapter_count and short_count exactly. Each entry must be a non-empty STRING. Rewrite the outline, preserving the counts. Correct any drift from the requested angle and timeframe. Respect the exclusions. Focus each chapter on ONE distinct question with a non-overlapping start and end. Give a clear stopping point for each chapter. Separate plans from completed events. Distinguish proposals from events, local results from global conclusions, a date of publication from the date of research, association from causation. Correct overstatements, write a gripping title of at most nine words built around the actual object of discovery or a central unanswered question, never a peripheral detail or the source of a false implication, without a colon or academic terminology. Name a concrete subject, place or device from this story in the headline. Use plain, memorable words. Avoid generic questions that could fit an unrelated story. Never give the solution or outcome away in the title. Do not equate damage with total destruction or attribute a whole chain of events to a single action. Omit unknowns, speculation and gaps from the directions. Give the writer a unique physical object or mechanism to explore per chapter. Each short also needs facts drawn from two distinct publishers. Discard single-source angles. Return {"title":"new title","description":"two accurate sentences","chapters":["corrected chapter brief with page IDs"],"shorts":["corrected short brief with page IDs"]}.""",
             {
                 "chapter_count": len(pitch["chapters"]),
                 "short_count": len(pitch["shorts"]),

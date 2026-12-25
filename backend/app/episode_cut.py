@@ -36,6 +36,7 @@ class Cue:
     groups: list
     presenter: bool = False
     marks: tuple = ()
+    replace: bool = False
 
 
 def chapter_cues(session, root, production, part, channel, index, presenter):
@@ -56,7 +57,8 @@ def chapter_cues(session, root, production, part, channel, index, presenter):
         groups = []
         frames = scene["duration_frames"]
         markers = ()
-        if short or (beat.get("phrases") and settings.get("voices")):
+        replace = beat.get("screening", {}).get("decision") == "conflict" and bool(settings.get("voices"))
+        if short or replace or (beat.get("phrases") and settings.get("voices")):
             v = settings["voices"][str(i)]
             if (
                 audio_source(session, v["artifact_id"], verify=True, measure_pauses="padding_frames" in v)
@@ -65,7 +67,7 @@ def chapter_cues(session, root, production, part, channel, index, presenter):
                 raise ValueError("Changed voice cue")
             levels = envelope(root, v)
             ticks = speech_ticks(beat["line"], levels, v.get("padding_frames", [PAD_FRAMES])[0], frames)
-            if short:
+            if short or replace:
                 groups = caption_groups(beat["line"], ticks)
             else:
                 markers = marks(beat["line"], beat.get("phrases", []), ticks)
@@ -97,6 +99,7 @@ def chapter_cues(session, root, production, part, channel, index, presenter):
                 groups,
                 bool(presenter and not short and scene["visual_kind"] == "graphics"),
                 markers,
+                replace,
             )
         )
     return cues
@@ -160,6 +163,7 @@ def footage(root, insert, size, check):
                     insert["frames"],
                     wide=not insert.get("inspection", {}).get("center_safe", False),
                     variant=insert["scene"],
+                    still=insert.get("inspection", {}).get("issue") != "group",
                 )
         return
     with (
@@ -191,8 +195,10 @@ def footage(root, insert, size, check):
             im = frame.to_image()
             w, h = size
             if (
-                im.width > im.height and h > w and not insert.get("inspection", {}).get("center_safe")
-            ) or im.width < 0.58 * w:
+                (im.width > im.height and h > w and not insert.get("inspection", {}).get("center_safe"))
+                or im.width < 0.58 * w
+                or insert.get("inspection", {}).get("issue") == "group"
+            ):
                 yield print_frame(
                     im, size, number - insert["offset"], insert["frames"], wide=True, variant=0, still=False
                 )
@@ -284,7 +290,12 @@ def render(handle, output, cues, check, *, short, root=None, inserts=()):
                                 insert = next(replacements, None)
                         else:
                             image = frame.to_image()
-                        image = paint(image, cue, t, previous, credit)
+                        if cue.replace and not cue.presenter and not credit:
+                            from app.episode_exhibit import signal_plate
+
+                            image = signal_plate(size, cue, t)
+                        else:
+                            image = paint(image, cue, t, previous, credit)
                         finished = av.VideoFrame.from_image(image)
                         finished.pts = count
                         finished.time_base = CLOCK

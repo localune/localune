@@ -166,6 +166,10 @@ def finish(session, run, episode, editor, clips, run_ids, check):
     packet = editorial_packet(editor, clips)
     # Never mutate the saved writer record, including failed revision attempts.
     packet = json.loads(json.dumps(packet))
+    if not upgrading:
+        from app.episode_screening import apply
+
+        apply(session, episode, packet)
     extra = run.parameters.get("inserts", []) if upgrading else []
     if upgrading:
         sources = [[ref] for ref in run.parameters["originals"]]

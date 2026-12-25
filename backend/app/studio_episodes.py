@@ -37,6 +37,8 @@ PERMS = ["filesystem_read", "workspace_write"]
 
 def start(session, body):
     payload = body.model_dump(mode="json")
+    if not payload.get("archive_groups") or not payload["archive"]:
+        payload.pop("archive_groups", None)
     if payload.get("public_topic") is None:
         payload.pop("public_topic", None)
     key = "episode:" + str(body.client_request_id)
@@ -167,6 +169,9 @@ def plan_part(cfg, part, index):
     for i, beat in enumerate(beats):
         label = beat["label"]
         photo = part.get("archive_photos", {}).get(i)
+        brief = beat["shot"]
+        if cfg.public_topic and cfg.public_topic.casefold() not in brief.casefold():
+            brief = f"Documentary reconstruction of {cfg.public_topic}. {brief}"
         kind = "graphics" if i in reserved else "library" if photo else "image"
         if i in moving and kind != "graphics":
             kind = "video"
@@ -180,7 +185,7 @@ def plan_part(cfg, part, index):
                 narration=beat["line"],
                 visual_kind=kind,
                 source_artifact_id=photo,
-                visual_brief=beat["shot"] if kind != "graphics" else "",
+                visual_brief=brief if kind != "graphics" else "",
                 layout="statement" if kind == "graphics" else "full_bleed",
                 title=(label or title) if kind == "graphics" else "",
                 eyebrow=cfg.channel if kind == "graphics" else "",
@@ -216,7 +221,11 @@ def commission(session, root, part, index, cast):
     photos = {
         destination(r)[1]: r["artifact_id"]
         for r in stock
-        if destination(r)[0] == index and r.get("options") and not r["frames"] and not cfg.portrait
+        if destination(r)[0] == index
+        and r.get("options")
+        and not r["frames"]
+        and not cfg.portrait
+        and r.get("inspection", {}).get("issue") != "group"
     }
     plan = plan_part(
         cfg,
@@ -368,6 +377,11 @@ class EpisodeProducer:
                     if exported(session, primary, runs) != clip:
                         raise ValueError("A recorded export changed")
                     ids.extend(r.id for r in runs if r.status == "succeeded")
+                screening = schedule(session, run, author, screening=True)
+                if screening:
+                    wait_for(session, run, [screening])
+                    session.commit()
+                    return "done"
                 run.metadata_json = {**run.metadata_json, "studio_enqueue_only": False}
                 session.commit()
                 assemble(session, run, author, clips, ids, check)

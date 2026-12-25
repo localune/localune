@@ -25,6 +25,7 @@ const initial = {
   model: "",
   motion: true,
   archive: true,
+  archive_groups: false,
   portrait: null as string | null,
   art: "",
   music: "",
@@ -409,6 +410,7 @@ function EpisodeForm({
     const body = {
       ...cfg,
       model,
+      archive_groups: (cfg.archive && cfg.archive_groups) || undefined,
       public_topic: cfg.public_topic?.trim() || undefined,
       art: cfg.art.trim() || undefined,
       music: cfg.music.trim() || undefined,
@@ -537,6 +539,24 @@ function EpisodeForm({
             checks the selected frames with a local vision model when available.
             Review usage rights before publishing.
           </small>
+          {cfg.archive && (
+            <>
+              <label className="episode-check">
+                <input
+                  type="checkbox"
+                  checked={!!cfg.archive_groups}
+                  onChange={(e) =>
+                    change({ ...cfg, archive_groups: e.target.checked })
+                  }
+                />
+                Include original group scenes in this documentary
+              </label>
+              <small>
+                For editorial use only. Check the rights of people shown before
+                publishing. This choice applies to this episode only.
+              </small>
+            </>
+          )}
           <MediaInput
             kind="image"
             label="Presenter portrait"

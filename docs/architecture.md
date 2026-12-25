@@ -2208,8 +2208,20 @@ precedes comparison to up to four lines in the film and two in the
 vertical cuts. Footage gets the first chance at an open slot. A source may
 appear once in the film and once in a short with independent checks. An inconclusive review
 does not replace a generated scene. Approved photos can supply a Library
-shot directly. Faces and identifiable people are excluded. Anonymous
-background figures in wide views are permitted. The final pass animates the stills, preserves wide compositions
+shot directly. The default excludes identifiable people. A separate per-episode
+choice permits original wide group views for editorial use. Featured
+individuals are still excluded. Group imagery goes directly to the final
+edit with no crop or animation of the subjects and stays out of the
+thumbnail source. The option resets for scheduled episodes.
+
+The director works on up to six locked lines at a time with the preceding
+dialogue and subject. An archive-enabled production with local vision can
+inspect three samples per shot from the bound chapter exports. The model
+describes them before seeing the narration. Explicit visual conflicts
+receive animated typography using the actual spoken words, preserving
+presenters and approved inserts. Missing or inconclusive verdicts leave
+the underlying footage unchanged. This check is a sample, not a guarantee
+of historical accuracy or absence of artifacts. The final pass animates the stills, preserves wide compositions
 and times extracted terms to estimates from the narration waveform.
 Measured voice durations set the actual insert windows. The picture pass reads owned artifacts, preserves the encoded
 audio and publishes the film, vertical cuts and source notes together.

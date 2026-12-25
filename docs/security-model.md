@@ -2414,3 +2414,11 @@ Only a separate local vision Run can approve an insert after a blind frame
 inspection and a second check against the narration. The final
 picture pass verifies owner, source Run, media identity and timing. A search
 result or model verdict cannot authorize publication or establish rights.
+
+Editorial group scenes require explicit selection per pilot. The local
+reviewer receives the original frame samples and must exclude portraits,
+featured individuals, children and ceremonial appearances. Human review
+of permissions and actual contents is still required. The optional screen
+of assembled shots runs as a second local review bound to the episode,
+owner and chapter hashes. Only a fixed classification can replace pixels
+with text already present in the narration. No model output is executed.

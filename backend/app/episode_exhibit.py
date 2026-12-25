@@ -157,3 +157,60 @@ def annotate(image, cue, t):
             )
     k = min(ease((t - cue.marks[0][0] + 6) / 12), ease((end - t) / 12))
     image.paste(layer, (left, round(h - (height + 0.057 * h) * k)))
+
+
+def signal_plate(size, cue, t):
+    """Kinetic type over an abstract ribbon. No inferred measurements or invented labels."""
+    w, h = size
+    short = h > w
+    out = paper(w, h).copy()
+    draw = ImageDraw.Draw(out)
+    center = round(h * (0.38 if short else 0.63))
+    k = t / max(1, cue.frames - 1)
+    # Phase changes independently on each contour, with a bright moving crest.
+    for j in range(35):
+        q = j / 34
+        color = ACCENT if j == 17 else (int(12 + 35 * q), int(53 + 83 * q), int(68 + 93 * q))
+        path = []
+        for x in range(-10, w + 16, 10):
+            a = x / w
+            scale = math.sin(math.pi * a) ** 2
+            y = (
+                center
+                + (q - 0.5) * h * 0.16
+                + scale
+                * h
+                * (0.07 * math.sin(9 * a + 4 * q + 5 * k) + 0.039 * math.cos(19 * a - 3 * q - 7 * k))
+            )
+            path.append((x, round(y)))
+        draw.line(path, fill=color, width=3 if j == 17 else 2)
+    left = round(0.085 * w)
+    right = w - left
+    y = round(0.14 * h)
+    draw.line((left, y, right, y), fill=RULE, width=3)
+    draw.line((left, y, left + (right - left) * k, y), fill=ACCENT, width=4)
+    label(draw, (left, y - 38), cue.channel, 31, w * 0.42, CYAN)
+    label(draw, (right, y - 38), cue.title, 29, w * 0.38, WHITE, False, "rm")
+    if short:
+        from app.episode_captions import caption
+
+        caption(out, cue.groups, t)
+    else:
+        selected = next((group for group in reversed(cue.groups) if group[0] <= t), None)
+        if selected:
+            at, _, rows, ticks = selected
+            current = sum(x <= t for x in ticks) - 1
+            words = [word.upper() for row in rows for word in row]
+            face = label_face(words, w)
+            x = left
+            y = round(h * 0.34 + 24 * (1 - ease((t - at + 1) / 6)))
+            for i, word in enumerate(words):
+                draw.text((x, y), word, font=face, fill=ACCENT if i == current else WHITE, anchor="lm")
+                x += face.getlength(word + " ")
+    return out
+
+
+def label_face(words, w):
+    from app.episode_graphics import fitted
+
+    return fitted(" ".join(words), round(w * 0.093), w * 0.81)

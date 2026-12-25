@@ -6,7 +6,7 @@ from functools import lru_cache
 from app import episode_research as research
 from app.episode_direction import CAMERA, treatment
 
-WRITER = """Write for a cinematic English documentary, scene by scene. A person encounters a problem, acts on it, and creates the next problem. Show the audience a tangible clue before naming what it means. Let them solve part of it. Vary sentence length. Prefer verbs over adjectives. Avoid trailer clichés, canned transitions, rhetorical lists, and textbook summaries. End with a simple concrete line that pays off the opening. Use visual motifs only to choose which substantiated facts to tell. Only the assigned focus. Imagine a curious friend who asks excellent questions. Start inside the most striking contradiction, then let one observation lead to a question, and that question to the next discovery. Use contractions, confident conversational rhythm, short punch lines and carefully explained physical detail. Address the listener occasionally. Strive for a real insight someone could retell at dinner.
+WRITER = """Write for a cinematic English documentary, scene by scene. A person encounters a problem, acts on it, and creates the next problem. Show the audience a tangible clue before naming what it means. Let them solve part of it. Vary sentence length. Prefer verbs over adjectives. Avoid trailer clichés, canned transitions, rhetorical lists, and textbook summaries. End with a simple concrete line that pays off the opening. Use visual motifs only to choose which substantiated facts to tell. Only the assigned focus. Imagine a curious friend who asks excellent questions. Start inside the most striking contradiction, then let one observation lead to a question, and that question to the next discovery. Use contractions, confident conversational rhythm, short punch lines and carefully explained physical detail. Let the audience discover a clue through a tangible action. Strive for a real insight someone could retell at dinner.
 Every paragraph is an object containing keys text (string) and sources (array of integers). Every paragraph must answer a different question. Do not compute complements or derived quantities. Do not preview an event reserved for a later chapter. Name the subject of the story within the first two sentences in the opening chapter. Never say the same thing twice, even paraphrased. No poetic filler or rhetorical hype. No film direction or description of imagined footage. Slow down to explain how something actually works. A lack of detail in a report is NEVER evidence of what happened or why. Never fill gaps with invented explanations. Omit unknowns silently. Never mention sources or listeners in the narration. Do not construct artificial analogies or time comparisons. Keep the distinction between historical plans and actions, theory and measurement, a local result and a global claim. Include no invented anecdotes, quotes, intentions, statistics or dates. Spell numbers naturally for the ear. Source IDs must be relevant. Use facts from at least two DIFFERENT publishers, even in a short. The focus is a question, not a source restriction. If a detail has only one source, explain its context using a different publisher. Never add unsupported citations.
 For long chapters, start where previous_end left off without a recap. Stop at the boundary of the assigned focus. Stay inside the supplied time period and end at the stated stopping point. Only the final chapter resolves the film question. A short is a self-contained puzzle with an unrelated opening line and a clear payoff. If another short exists, use a different physical object or mechanism, a different central question, and a different payoff. Do not retell it with new words. Respect the paragraph budgets supplied. Return {"title":"short heading","paragraphs":[{"text":"complete spoken paragraph with several sentences","sources":[1,2]}]}."""
 
@@ -156,21 +156,30 @@ async def direct(ask, beats, data, *, passages=None):
 
     for previous in data.get("prior_shots", []):
         seen.add(signature(previous))
-    for _ in range(3):
+    for _ in range(3 + (len(beats) - 1) // 6):
         missing = [{"index": i, "line": b.line} for i, b in enumerate(beats) if i not in pictures]
         if not missing:
             break
+        # Narrow the assignment so the model cannot drift several sentences
+        # ahead of the sound track. A single still generator sees no other cuts.
+        missing = missing[:6]
         packet = await ask(
             CAMERA,
             {
                 "format": data["format"],
+                "subject": data.get("assignment", ""),
                 "focus": data["focus"],
                 "editorial_brief": data.get("editorial_brief", ""),
-                "avoid_compositions": [*data.get("prior_shots", []), *pictures.values()][-24:],
-                "available_subjects": data.get("visual_motifs_only_never_sources", []),
-                "locked": missing,
+                "avoid_compositions": [*data.get("prior_shots", []), *pictures.values()][-12:],
+                "locked": [
+                    {
+                        **m,
+                        "context_only": " ".join(b.line for b in beats[max(0, m["index"] - 2) : m["index"]]),
+                    }
+                    for m in missing
+                ],
             },
-            3500,
+            2400,
         )
         if not isinstance(packet.get("shots"), list):
             continue
@@ -178,6 +187,8 @@ async def direct(ask, beats, data, *, passages=None):
             if not isinstance(row, dict) or type(row.get("index")) is not int:
                 continue
             index, picture = row["index"], row.get("picture")
+            if index not in {m["index"] for m in missing}:
+                continue
             if not isinstance(picture, str) or not 8 <= len(picture.strip()) <= 650:
                 continue
             words = signature(picture)
@@ -207,7 +218,7 @@ async def direct(ask, beats, data, *, passages=None):
 async def radio_edit(ask, paragraphs, data, outline, index, previous):
     """Edit the whole passage in context before checking individual claims."""
     prompt = """You are the final script editor for an original audio documentary. Your task is to make the viewer lean forward. Deliver only the CURRENT chapter, in continuous spoken English. Cut hard. A person should be able to follow it while driving. Every sentence must be complete and short enough for one breath, under 25 words. Introduce the real subject early in the film. Each sentence either reveals a new piece of evidence, raises the next question or makes a difficult idea click. Use direct verbs, everyday speech, a wry human detail grounded in a source, and occasional questions. Shift between short lines and longer, conversational ones. No passive summary of research findings. No declarations of significance. Do not speak about the script or chapter.
-The previous chapter runs directly into this one. Pick up its last idea without introducing the subject again. If this is the opening chapter, start with an intriguing concrete question of at most twelve words. Delete every recap and any material whose reveal belongs in later chapters. Answer the question only when the outline calls for it. Keep a possible explanation conditional throughout. Never turn an inference into a fact. Keep numbers in spoken English. Replace generic claims, jargon and filler with specific details from the supplied pages. Never invent quotes, intentions or history.
+The previous chapter runs directly into this one. Pick up its last idea without introducing the subject again. If this is the opening chapter, start with a surprisingly specific action, instruction or physical object. Never open with a broad hypothetical question. Delete any dramatic statement that could be pasted into another documentary unchanged. Delete every recap and any material whose reveal belongs in later chapters. Answer the question only when the outline calls for it. Keep a possible explanation conditional throughout. Never turn an inference into a fact. Keep numbers in spoken English. Replace generic claims, jargon and filler with specific details from the supplied pages. Never invent quotes, intentions or history.
 Use the requested paragraph count and spoken words per paragraph. Write in two to five sentences per paragraph. Keep the requested total word count if evidence allows. Cite only supplied page IDs, drawing on two or more publishers overall. Return {"paragraphs":[{"text":"complete spoken paragraph","sources":[1]}]}."""
     packet = {
         "current": index + 1,
