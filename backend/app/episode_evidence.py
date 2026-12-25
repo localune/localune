@@ -80,7 +80,7 @@ async def verify_script(ask, beats, pages, core, headline):
                 ],
             }
             for entry in packet["lines"]:
-                unsupported = ungrounded(entry["voice"], entry["excerpts"])
+                unsupported = ungrounded(entry["voice"], pending[entry["index"]])
                 if unsupported:
                     entry["unsupported_percentages"] = sorted(str(x) for x in unsupported)
             rows = checked_rows(await ask(REVIEW, packet, 1600), pending)
