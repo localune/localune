@@ -263,13 +263,15 @@ class EpisodeEditor(StudioDirector):
             headline = signal["title"]
             seed = " ".join(re.findall(r"\w+", headline))[:105]
             initial = await research.evidence(
-                [seed, seed + " history"] if cfg.public_topic else research.safe_queries([seed])
+                [seed, seed + " timeline", seed + " facts", seed + " history"]
+                if cfg.public_topic
+                else research.safe_queries([seed])
             )
             if cfg.public_topic:
                 initial = research.relevant(seed, initial)
             try:
                 search_terms = await ask(
-                    """Find independent reporting, original studies from the named authors, institutions or first party records, and contrary evidence. Use distinctive names and technical terms from these public excerpts. Return {"queries":["original source search","supporting history","critical perspective","alternative explanations"]}. Short phrases with letters, numbers and spaces only, no operators.""",
+                    """Find independent reporting, original studies from the named authors, institutions or first party records, and contrary evidence. Return the principal public institution associated with the subject as a short proper name or acronym from the text in the institution field. Use distinctive names and technical terms from these public excerpts. Return {"institution":"short public name","queries":["original source search","supporting history","critical perspective","alternative explanations"]}. Short phrases with letters, numbers and spaces only, no operators.""",
                     {"public_headline": headline, "excerpts": [p["text"][:1500] for p in initial[:3]]},
                     500,
                 )
@@ -278,11 +280,23 @@ class EpisodeEditor(StudioDirector):
             queries = research.safe_queries(search_terms.get("queries"))
             if cfg.public_topic:
                 queries = [q if seed.casefold() in q.casefold() else (seed + " " + q)[:105] for q in queries]
+                name = search_terms.get("institution")
+                if (
+                    isinstance(name, str)
+                    and re.fullmatch(r"[a-zA-Z ]{2,32}", name)
+                    and any(name.casefold() in p["text"].casefold() for p in initial)
+                ):
+                    queries = [(seed + " " + name)[:105], *queries[:3]]
             deeper = await research.evidence(queries) if queries else []
-            pages = research.combine(initial, research.relevant(seed, deeper) if cfg.public_topic else deeper)
+            pages = (
+                await research.shortlist(ask, headline, initial, research.relevant(seed, deeper))
+                if cfg.public_topic
+                else research.combine(initial, deeper)
+            )
             if len({p["publisher"] for p in pages}) < 3:
                 continue
-            pages = await research.follow_records(headline, pages)
+            if not cfg.public_topic:
+                pages = await research.follow_records(headline, pages)
             scout = None
             if cfg.archive and budget:
                 from app.episode_scout import scout_story
@@ -340,6 +354,8 @@ class EpisodeEditor(StudioDirector):
             evidence = packet if short else research.focused_pages(packet, pitch["chapters"], index)
             try:
                 extra = await research.chapter_sources(ask, angle, evidence, pages)
+                if cfg.public_topic:
+                    extra = research.relevant(headline, extra)
             except ValueError:
                 extra = []
             if extra:
@@ -355,6 +371,7 @@ class EpisodeEditor(StudioDirector):
                 evidence = research.focused_pages(expanded, pitch["chapters"], index)
             data = {
                 "focus": angle,
+                "brief_is_not_evidence": "The focus is only a writing assignment. Ignore any suggested mechanism, named component or person that does not occur in the supplied text. Never cite a title, table of contents or speculation as evidence.",
                 "assignment": headline,
                 "story_question": pitch.get("description"),
                 "editorial_brief": cfg.remit,

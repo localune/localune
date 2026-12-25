@@ -176,3 +176,25 @@ def test_primary_material_beyond_navigation_keeps_one_vote(monkeypatch):
     assert len(new) == 1 and new[0]["id"] == 4 and new[0]["url"] == link
     (point,) = counterpoints([SimpleNamespace(line="Bridge closed on Friday", sources=[3])], new, [4])
     assert "Sunday" in point["excerpt"]
+
+
+def test_ranked_sources_reject_unknown_ids_and_preserve_distinct_publishers():
+    from app.episode_research import shortlist
+
+    pages = [
+        dict(
+            title=f"Survey 21 report {i}",
+            text=str(i) * 800,
+            url=f"https://source{i}.example/",
+            publisher=f"source{i // 2}.example",
+        )
+        for i in range(6)
+    ]
+
+    async def rank(prompt, packet, limit):
+        assert len(packet["documents"]) == 6
+        return {"ranked": [True, 0, 9, 4, 3, 6, 2]}
+
+    actual = asyncio.run(shortlist(rank, "Survey 21", pages[:4], pages[4:]))
+    assert [page["title"] for page in actual] == [pages[i]["title"] for i in [3, 5, 1]]
+    assert [p["id"] for p in actual] == [1, 2, 3]

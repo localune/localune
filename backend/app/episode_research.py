@@ -402,7 +402,10 @@ async def follow_records(topic, pages):
     terms = {w for w in terms if len(w) >= 4 or w.isdigit()}
     plan = {}
     for i, p in enumerate(pages):
-        for link in p.pop("article_links", []):
+        links = p.pop("article_links", [])
+        if len(p["text"]) >= 5000:
+            continue
+        for link in links:
             url = urlsplit(link)
             if (
                 not terms
@@ -413,7 +416,7 @@ async def follow_records(topic, pages):
             ):
                 continue
             slug = set(re.findall(r"[^\W_]+", url.path.lower()))
-            if not terms <= slug or len(slug - terms) < 1:
+            if not terms <= slug or len(slug - terms) < 1 or any(w.isdigit() for w in slug - terms):
                 continue
             plan.setdefault(i, []).append(link)
     choices = [(i, links[j]) for j in range(2) for i, links in plan.items() if j < len(links)][:6]
@@ -456,3 +459,34 @@ def counterpoints(beats, pages, core):
             used.add(key)
             break
     return results
+
+
+async def shortlist(ask, topic, initial, deeper):
+    """Select for documentary value before committing to one excerpt per publisher."""
+    rows = []
+    for p in [*initial, *deeper]:
+        if any(old["url"] == p["url"] or old["text"][:300] == p["text"][:300] for old in rows):
+            continue
+        rows.append(dict(p, id=len(rows) + 1))
+    if len({p["publisher"] for p in rows}) < 3:
+        return []
+    rows = await follow_records(topic, rows)
+    cards = []
+    for page in rows:
+        text = page["text"]
+        cards.append(
+            {
+                **{k: page[k] for k in ("id", "publisher", "title")},
+                "passages": [text[:540], text[len(text) // 2 :][:610], text[-420:]],
+            }
+        )
+    choice = await ask(
+        """Screen research for a nonfiction documentary about public_subject. Rank the documents that actually contain reporting or first-hand evidence of this specific real subject. Prefer institutional first-hand accounts with detailed prose, chronological records, named expert reporting and documented analysis. Read the excerpts. Ignore navigation, adaptations, allegations, other events with similar names, fiction, merchandising, scraped content and documents containing only headings, metadata or a table of contents. A prestigious publisher alone is not sufficient. Return {"ranked":[3,1,7]} with ALL useful document IDs, strongest first. Use numeric IDs from the packet. No new facts.""",
+        {"public_subject": topic, "documents": cards},
+        550,
+    )
+    ids = choice.get("ranked")
+    if not isinstance(ids, list):
+        return []
+    ordered = [rows[i - 1] for i in ids[:40] if type(i) is int and 1 <= i <= len(rows)]
+    return combine(ordered, [])
