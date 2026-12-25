@@ -21,9 +21,9 @@ FEEDS = {
 }
 
 
-async def read(url):
+async def read(url, *, article=False):
     try:
-        page = await fetch_public(url)
+        page = await fetch_public(url, article=True) if article else await fetch_public(url)
         if page.get("status") == 200 and page.get("text"):
             return page
     except (ValueError, ProviderError, OSError):
@@ -122,7 +122,7 @@ async def evidence(queries):
     pages, seen = [], set()
     for start in range(0, min(16, len(candidates)), 4):
         urls = list(candidates)[start : start + 4]
-        batch = await asyncio.gather(*(read(url) for url in urls))
+        batch = await asyncio.gather(*(read(url, article=True) for url in urls))
         for url, page in zip(urls, batch, strict=True):
             text = " ".join(page.get("text", "").split())
             if len(text) < 700 or not english_prose(text) or text[:320] in seen or "\x00" in text:
@@ -138,6 +138,7 @@ async def evidence(queries):
                     "publisher": host,
                     "url": page["url"],
                     "text": text[:7800],
+                    "article_links": page.get("links", []),
                 }
             )
         if len(pages) >= 6 and len({p["publisher"] for p in pages}) >= 3:
@@ -344,6 +345,7 @@ async def chapter_sources(ask, angle, selected, pages):
             continue
         if any(p["text"][:300] == r["text"][:300] for r in pages):
             continue
+        p.pop("article_links", None)
         results.append({**p, "id": max(row["id"] for row in pages) + len(results) + 1})
         if len(results) == 3:
             break
@@ -388,3 +390,69 @@ def relevant(topic, pages):
         return False
 
     return [p for p in pages if matches(p)]
+
+
+async def follow_records(topic, pages):
+    """Prefer a publisher's detailed article to a short navigation/overview page.
+
+    One hop. Never count another link from the same publication as independent.
+    Use article URLs from the existing same-host parser, not model suggestions.
+    """
+    terms = set(re.findall(r"[^\W_]+", topic.casefold()))
+    terms = {w for w in terms if len(w) >= 4 or w.isdigit()}
+    plan = {}
+    for i, p in enumerate(pages):
+        for link in p.pop("article_links", []):
+            url = urlsplit(link)
+            if (
+                not terms
+                or url.query
+                or url.fragment
+                or link == p["url"]
+                or url.hostname != urlsplit(p["url"]).hostname
+            ):
+                continue
+            slug = set(re.findall(r"[^\W_]+", url.path.lower()))
+            if not terms <= slug or len(slug - terms) < 1:
+                continue
+            plan.setdefault(i, []).append(link)
+    choices = [(i, links[j]) for j in range(2) for i, links in plan.items() if j < len(links)][:6]
+    found = await asyncio.gather(*(read(url, article=True) for i, url in choices))
+
+    def score(text):
+        # Prefer dense prose with attributable detail over biographies and lists of links.
+        words = re.findall(r"[^\W_]+", text.casefold())
+        sentences = sum(1 for s in re.split(r"(?<=[.!?])\s+", text) if 9 <= len(s.split()) <= 55)
+        return min(50, sentences) + sum(min(8, words.count(t)) for t in terms)
+
+    for (i, _), page in zip(choices, found, strict=True):
+        text = " ".join(page.get("text", "").split())[:7800]
+        if len(text) < 900 or not english_prose(text) or "\x00" in text:
+            continue
+        parent = pages[i]
+        if domain(page["url"]) != parent["publisher"] or score(text) <= score(parent["text"]):
+            continue
+        candidate = {**parent, "title": text[:100], "text": text, "url": page["url"]}
+        if relevant(topic, [candidate]) and not any(text[:300] == p["text"][:300] for p in pages):
+            pages[i] = candidate
+    return pages
+
+
+def counterpoints(beats, pages, core):
+    """Bring context from outside each line's chosen citations into the accuracy pass."""
+    results = []
+    used = set()
+    for i, b in enumerate(beats):
+        other = [p for p in pages if p["id"] not in b.sources]
+        matches = anchors(b.line, other)
+        for hit in sorted(matches, key=lambda h: h["page"] not in core):
+            key = (hit["page"], hit["start"])
+            if key in used:
+                continue
+            text = next(p["text"] for p in other if p["id"] == hit["page"])
+            results.append(
+                dict(index=i, page=hit["page"], excerpt=text[max(0, hit["start"] - 90) : hit["end"] + 120])
+            )
+            used.add(key)
+            break
+    return results

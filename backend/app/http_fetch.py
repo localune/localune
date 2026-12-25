@@ -154,7 +154,7 @@ def pinned_request(url, address):
     )
 
 
-async def fetch_public(url, *, extra_headers=None):
+async def fetch_public(url, *, extra_headers=None, article=False):
     current = public_url(url)
     if not current:
         raise ValueError("http_fetch requires a public http(s) URL")
@@ -203,7 +203,12 @@ async def fetch_public(url, *, extra_headers=None):
                                         truncated = True
                                         break
                                 return _excerpt(
-                                    current, response.status_code, content_type, bytes(body), truncated
+                                    current,
+                                    response.status_code,
+                                    content_type,
+                                    bytes(body),
+                                    truncated,
+                                    article=article,
                                 )
                     except (httpx.ConnectError, httpx.ConnectTimeout):
                         if index == len(addresses) - 1:
@@ -283,7 +288,7 @@ async def execute_fetch(session, run, urls, *, deadline=None):
         session.commit()
 
 
-def _excerpt(url, status, content_type, body, truncated):
+def _excerpt(url, status, content_type, body, truncated, *, article=False):
     ctype = (content_type or "").split(";")[0].strip().lower()
     result = {
         "url": url,
@@ -303,6 +308,8 @@ def _excerpt(url, status, content_type, body, truncated):
         return result
     text = body.decode("utf-8", errors="replace")
     if "html" in ctype or _looks_like_html(text):
+        if article:
+            text = _article_body(text)
         result["text"], result["links"] = _html_excerpt(text, url)
     else:
         result["text"] = text[:MAX_TEXT]
@@ -336,3 +343,14 @@ def _html_excerpt(text, url):
 def _plain(value, limit):
     text = unescape(re.sub(r"<[^>]*>", " ", value if isinstance(value, str) else ""))
     return re.sub(r"\s+", " ", text).strip()[:limit]
+
+
+def _article_body(text):
+    """Use the same fetch/response bounds but spend the excerpt on the main article."""
+    text = re.sub(r"(?is)<(script|style|noscript|nav|footer|head)\b[^>]*>.*?</\1>", " ", text)
+    start = re.search(r"(?is)<main\b[^>]*>", text)
+    if start:
+        text = re.split(r"(?is)</main>", text[start.end() :], maxsplit=1)[0]
+    else:
+        text = re.sub(r"(?is)<header\b[^>]*>.*?</header>", " ", text)
+    return text

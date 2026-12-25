@@ -138,3 +138,41 @@ def test_undersized_rewrite_cannot_displace_a_complete_draft():
 
     data = {"target_spoken_words": 300, "focus": "Cause", "pages": [{"id": 1}]}
     assert asyncio.run(radio_edit(compress, original, data, ["A", "B"], 0, "")) == original
+
+
+def test_primary_material_beyond_navigation_keeps_one_vote(monkeypatch):
+    from app.episode_research import counterpoints, follow_records
+    from app.http_fetch import _excerpt
+
+    origin = "https://example.org"
+    link = origin + "/survey-21-record"
+    body = (
+        "<html><head><title>Start</title></head><nav>"
+        + "x" * 9000
+        + "</nav><main>Survey 21 <a href='/survey-21-record'>Record</a></main>"
+    ).encode()
+    assert "Record" not in _excerpt(origin, 200, "text/html", body, False)["text"]
+    result = _excerpt(origin, 200, "text/html", body, False, article=True)
+    assert result["links"] == [link]
+
+    async def read(url, *, article):
+        assert url == link and article
+        return dict(
+            text="Survey 21. The fracture began on Friday and the bridge closed for an inspection on Sunday. "
+            * 24,
+            url=url,
+        )
+
+    monkeypatch.setattr("app.episode_research.read", read)
+    page = dict(
+        id=4,
+        publisher="example.org",
+        url=origin,
+        title="Survey 21",
+        text=result["text"],
+        article_links=[link, origin + "/survey-21-test?q=1", "https://else.test/survey-21-test"],
+    )
+    new = asyncio.run(follow_records("Survey 21", [page]))
+    assert len(new) == 1 and new[0]["id"] == 4 and new[0]["url"] == link
+    (point,) = counterpoints([SimpleNamespace(line="Bridge closed on Friday", sources=[3])], new, [4])
+    assert "Sunday" in point["excerpt"]
