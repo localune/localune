@@ -134,7 +134,6 @@ async def select_producible_story(write, ask, save, cfg, recent):
                 selected = values["lead"]["headline"]
             await save(stage, **values)
 
-        record.scouting = getattr(save, "scouting", None)
         try:
             return await write(ask, record, cfg, excluded)
         except ValueError:
@@ -194,20 +193,20 @@ class EpisodeEditor(StudioDirector):
             from app.episode_catalog import Budget
             from app.vision import vision_candidates
 
-            save.scouting = (
+            budget = (
                 Budget()
                 if run.parameters["episode"].get("archive")
                 and await database(lambda: bool(vision_candidates(session)[0]))
                 else None
             )
             scout = await select_producible_story(
-                self.write_episode, ask, save, cfg, run.parameters["recent"]
+                partial(self.write_episode, budget=budget), ask, save, cfg, run.parameters["recent"]
             )
             if run.parameters["episode"].get("archive"):
                 from app.episode_archive import gather_stock
 
-                if save.scouting:
-                    await gather_stock(session, run, database, ask, save, scout)
+                if budget:
+                    await gather_stock(session, run, database, ask, save, scout, budget=budget)
                 else:
                     await save("directed", archive=[], archive_skip="vision_unavailable")
             await database(lambda: transition(session, run, RunStatus.SUCCEEDED, event_type="run.completed"))
@@ -221,7 +220,7 @@ class EpisodeEditor(StudioDirector):
                 pass
         return "done"
 
-    async def write_episode(self, ask, save, cfg, recent):
+    async def write_episode(self, ask, save, cfg, recent, *, budget=None):
         if cfg.public_topic:
             signals = [
                 {
@@ -249,7 +248,8 @@ class EpisodeEditor(StudioDirector):
                 },
                 1600,
             )
-        chapters = math.ceil(cfg.minutes / 3)
+        # The audio editor and claim audit work best on passages of about 300 words.
+        chapters = min(12, math.ceil(cfg.minutes / 2))
         leads = candidates.get("leads")
         if not isinstance(leads, list):
             raise ValueError("No current documentary leads")
@@ -282,10 +282,10 @@ class EpisodeEditor(StudioDirector):
             if len({p["publisher"] for p in pages}) < 3:
                 continue
             scout = None
-            if cfg.archive and getattr(save, "scouting", False):
+            if cfg.archive and budget:
                 from app.episode_scout import scout_story
 
-                scout = await scout_story(ask, pages, headline, save)
+                scout = await scout_story(ask, pages, headline, save, budget)
             packet = [{k: p[k] for k in ("id", "publisher", "title", "text")} for p in pages]
             try:
                 pitch = await ask(
@@ -321,7 +321,7 @@ class EpisodeEditor(StudioDirector):
                 break
         else:
             raise ValueError(
-                "No current lead passed the three-publisher evidence check. No footage requested."
+                "The story did not pass the three-publisher evidence check. No footage requested."
             )
         pitch["shorts"] = pitch["shorts"][: cfg.shorts]
         pitch = await review_outline(ask, pitch, pages)
@@ -331,7 +331,7 @@ class EpisodeEditor(StudioDirector):
         packet = [{k: p[k] for k in ("id", "publisher", "title", "text")} for p in pages]
         for index, angle in enumerate([*pitch["chapters"], *pitch["shorts"][: cfg.shorts]]):
             short = index >= chapters
-            target = 85 if short else round(cfg.minutes * 162 / chapters)
+            target = 85 if short else round(cfg.minutes * 150 / chapters)
             previous = " ".join(b["line"] for part in parts for b in part["beats"])
             # The writer must not narrate the entire film in every chapter.
             # Only the editor gets the complete outline for boundary checks.
@@ -391,11 +391,11 @@ class EpisodeEditor(StudioDirector):
                     beats = unique_lines(
                         [Beat(**row, shot="Pending direction") for row in segment(paragraphs, short)]
                     )
-                    budget = (
+                    word_budget = (
                         target if short else max(round(target * 0.90), min(narration_size(beats), target))
                     )
-                    beats = await edit_lines(ask, beats, pages, previous, budget)
-                    line_check(beats, pages, previous, budget)
+                    beats = await edit_lines(ask, beats, pages, previous, word_budget)
+                    line_check(beats, pages, previous, word_budget)
                     audit = await ask(
                         FACT_CHECK,
                         {
@@ -429,15 +429,15 @@ class EpisodeEditor(StudioDirector):
                             continue
                         beats[i] = proposed_correction(beats[i], fix)
                     beats = unique_lines([b for i, b in enumerate(beats) if i not in remove])
-                    budget = (
+                    word_budget = (
                         target if short else max(round(target * 0.90), min(narration_size(beats), target))
                     )
-                    beats = await edit_lines(ask, beats, pages, previous, budget)
-                    line_check(beats, pages, previous, budget)
+                    beats = await edit_lines(ask, beats, pages, previous, word_budget)
+                    line_check(beats, pages, previous, word_budget)
                     proposed = beats
                     beats, passages = await check_claims(ask, beats, pages, pitch["core_sources"], headline)
                     if echoed_openings(beats):
-                        beats = await edit_lines(ask, beats, pages, previous, budget)
+                        beats = await edit_lines(ask, beats, pages, previous, word_budget)
                         beats, passages = await check_claims(
                             ask, beats, pages, pitch["core_sources"], headline
                         )
@@ -446,8 +446,8 @@ class EpisodeEditor(StudioDirector):
                     confirmed = {b.line for b in beats}
                     changes = sum(b.line not in confirmed for b in proposed)
                     if len(beats) < len(proposed) and not short:
-                        budget = max(round(target * 0.90), min(narration_size(beats), target))
-                    line_check(beats, pages, previous, budget)
+                        word_budget = max(round(target * 0.90), min(narration_size(beats), target))
+                    line_check(beats, pages, previous, word_budget)
                     data["prior_shots"] = [beat["shot"][:125] for part in parts for beat in part["beats"]][
                         -24:
                     ]
@@ -559,7 +559,7 @@ async def edit_lines(ask, beats, pages, previous, target):
 async def review_outline(ask, pitch, pages):
     for _ in range(3):
         review = await ask(
-            """You are an independent fact checker. Check the title and description as strictly as factual claims. Respect chapter_count and short_count exactly. Each entry must be a non-empty STRING. Rewrite the outline, preserving the counts and narrative arc. Focus each chapter on ONE distinct question with a non-overlapping start and end. Give a clear stopping point for each chapter. Separate plans from completed events. Distinguish proposals from events, local results from global conclusions, a date of publication from the date of research, association from causation. Correct overstatements, write a gripping title of at most nine words built around the actual object of discovery or a central unanswered question, never a peripheral detail or the source of a false implication, without a colon or academic terminology, and do not spoil the answer early. Omit unknowns, speculation and gaps from the directions. Give the writer a unique physical object or mechanism to explore per chapter. Each short also needs facts drawn from two distinct publishers. Discard single-source angles. Return {"title":"new title","description":"two accurate sentences","chapters":["corrected chapter brief with page IDs"],"shorts":["corrected short brief with page IDs"]}.""",
+            """You are an independent fact checker. Check the title and description as strictly as factual claims. Respect chapter_count and short_count exactly. Each entry must be a non-empty STRING. Rewrite the outline, preserving the counts and narrative arc. Focus each chapter on ONE distinct question with a non-overlapping start and end. Give a clear stopping point for each chapter. Separate plans from completed events. Distinguish proposals from events, local results from global conclusions, a date of publication from the date of research, association from causation. Correct overstatements, write a gripping title of at most nine words built around the actual object of discovery or a central unanswered question, never a peripheral detail or the source of a false implication, without a colon or academic terminology. Make the headline a short question about the paradox. Never give the solution or outcome away in the title. Do not equate damage with total destruction or attribute a whole chain of events to a single action. Omit unknowns, speculation and gaps from the directions. Give the writer a unique physical object or mechanism to explore per chapter. Each short also needs facts drawn from two distinct publishers. Discard single-source angles. Return {"title":"new title","description":"two accurate sentences","chapters":["corrected chapter brief with page IDs"],"shorts":["corrected short brief with page IDs"]}.""",
             {
                 "chapter_count": len(pitch["chapters"]),
                 "short_count": len(pitch["shorts"]),

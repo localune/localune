@@ -60,7 +60,7 @@ def inventory(items, anchor):
     return sorted(unique.values(), key=score, reverse=True)
 
 
-async def scout_story(ask, pages, headline, save):
+async def scout_story(ask, pages, headline, save, budget):
     from app.episode_archive import SUBJECTS, guarded, public_subjects
 
     try:
@@ -69,7 +69,6 @@ async def scout_story(ask, pages, headline, save):
         ideas = {}
     values = ideas.get("subjects")
     queries = public_subjects([headline, *(values if isinstance(values, list) else [])], pages)
-    budget = save.scouting
     items = []
 
     async def check():

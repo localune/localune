@@ -279,7 +279,7 @@ async def select_stock(ask, save, parts, pages, check, store, budget=None):
     await save("directed", archive=records, archive_queries=len(by_topic), archive_rejections=len(failed))
 
 
-async def gather_stock(session, run, database, ask, save, scout=None):
+async def gather_stock(session, run, database, ask, save, scout=None, *, budget=None):
     async def check():
         await database(lambda: None)
 
@@ -321,5 +321,5 @@ async def gather_stock(session, run, database, ask, save, scout=None):
         run.metadata_json["pages"],
         check,
         store,
-        getattr(save, "scouting", None),
+        budget,
     )

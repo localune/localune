@@ -126,3 +126,15 @@ def test_annotation_tracks_the_spoken_word_and_respects_wide_frames():
     cue = SimpleNamespace(marks=pair, mode="sequence", frames=120)
     annotate(out, cue, 20)
     assert out.size == (1920, 1080) and out.getpixel((960, 540)) == im.getpixel((0, 0))
+
+
+def test_undersized_rewrite_cannot_displace_a_complete_draft():
+    from app.episode_script import radio_edit
+
+    original = [{"text": "Opening. " * 300, "sources": [1]}]
+
+    async def compress(*args):
+        return {"paragraphs": [{"text": "Details. " * 190, "sources": [1]}]}
+
+    data = {"target_spoken_words": 300, "focus": "Cause", "pages": [{"id": 1}]}
+    assert asyncio.run(radio_edit(compress, original, data, ["A", "B"], 0, "")) == original

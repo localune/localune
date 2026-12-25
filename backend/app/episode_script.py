@@ -194,7 +194,7 @@ async def radio_edit(ask, paragraphs, data, outline, index, previous):
     """Edit the whole passage in context before checking individual claims."""
     prompt = """You are the final script editor for an original audio documentary. Your task is to make the viewer lean forward. Deliver only the CURRENT chapter, in continuous spoken English. Cut hard. A person should be able to follow it while driving. Each sentence either reveals a new piece of evidence, raises the next question or makes a difficult idea click. Use direct verbs, everyday speech, a wry human detail grounded in a source, and occasional questions. Shift between short lines and longer, conversational ones. No passive summary of research findings. No declarations of significance. Do not speak about the script or chapter.
 The previous chapter runs directly into this one. Pick up its last idea without introducing the subject again. If this is the opening chapter, start with an intriguing concrete question of at most twelve words. Delete every recap and any material whose reveal belongs in later chapters. Answer the question only when the outline calls for it. Keep a possible explanation conditional throughout. Never turn an inference into a fact. Keep numbers in spoken English. Replace generic claims, jargon and filler with specific details from the supplied pages. Never invent quotes, intentions or history.
-Write approximately six paragraphs with two to five sentences per paragraph. Keep the requested total word count if evidence allows. Cite only supplied page IDs, drawing on two or more publishers overall. Return {"paragraphs":[{"text":"complete spoken paragraph","sources":[1]}]}."""
+Use the requested paragraph count and spoken words per paragraph. Write in two to five sentences per paragraph. Keep the requested total word count if evidence allows. Cite only supplied page IDs, drawing on two or more publishers overall. Return {"paragraphs":[{"text":"complete spoken paragraph","sources":[1]}]}."""
     packet = {
         "current": index + 1,
         "chapter_count": len(outline),
@@ -204,6 +204,9 @@ Write approximately six paragraphs with two to five sentences per paragraph. Kee
         "pages": data["pages"],
         "draft": paragraphs,
         "words": data["target_spoken_words"],
+        "paragraphs": max(1, round(data["target_spoken_words"] / 40)),
+        "words_per_paragraph": 40,
+        "pay_off_this_opening": data.get("opening_to_pay_off", ""),
     }
     for _ in range(2):
         edit = await ask(prompt, packet, 2800)
@@ -212,7 +215,9 @@ Write approximately six paragraphs with two to five sentences per paragraph. Kee
         except ValueError:
             continue
         length = sum(len(p["text"].split()) for p in revised)
-        if packet["words"] * 0.62 <= length <= packet["words"] * 1.14:
+        if packet["words"] * 0.84 <= length <= packet["words"] * 1.14:
             return revised
-        packet["revision"] = f"That was {length} words. Aim for {packet['words']}."
+        packet["revision"] = (
+            f"That was {length} words. Aim for {packet['words']}. Keep the draft's concrete details and their implications. Do not compress adjacent events into a summary."
+        )
     return paragraphs
