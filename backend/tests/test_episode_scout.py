@@ -226,3 +226,13 @@ def test_no_stranded_number_after_a_cut_and_recheck_continuity_fixes():
     data = dict(assignment="Station", format="chapter 1", previous_end="")
     result, proof = asyncio.run(finish_read(edit, rows[1:], [[], []], data, verify))
     assert attempts == [result] and proof == ["reviewed"]
+
+
+def test_percentages_need_direct_support_including_numbers_spoken_aloud():
+    from app.episode_quantities import ungrounded
+
+    source = [{"excerpt": "The lake dropped to 37 percent capacity. Temperature was 63 degrees."}]
+    assert not ungrounded("Thirty-seven percent remained.", source)
+    assert ungrounded("The remaining sixty three per cent.", source) == {63}
+    assert ungrounded("A 3.75% change.", source) == {3.75}
+    assert not ungrounded("At full capacity.", source)
