@@ -111,6 +111,20 @@ async def discover(query):
         return []
 
 
+def timed_program(text):
+    """Keep other shows' scripts out of the evidence pool. Clocks alone also occur in primary records."""
+    header = text[:650]
+    if not re.search(
+        r"(?i)\b(?:episode\s*[#:]?\s*\d+|podcast|runtime|running time|video transcript)\b", header
+    ):
+        return False
+    markers = re.findall(r"(?<![\d:])(\d{1,2}):([0-5]\d)(?![\d:])", text[:7800])
+    seconds = [int(m) * 60 + int(s) for m, s in markers]
+    return any(
+        s <= 10 and s < t < u < v for s, t, u, v in zip(seconds, seconds[1:], seconds[2:], seconds[3:])
+    )
+
+
 async def evidence(queries):
     results = await asyncio.gather(*(discover(query) for query in queries))
     candidates = {}
@@ -125,7 +139,13 @@ async def evidence(queries):
         batch = await asyncio.gather(*(read(url, article=True) for url in urls))
         for url, page in zip(urls, batch, strict=True):
             text = " ".join(page.get("text", "").split())
-            if len(text) < 700 or not english_prose(text) or text[:320] in seen or "\x00" in text:
+            if (
+                len(text) < 700
+                or not english_prose(text)
+                or timed_program(text)
+                or text[:320] in seen
+                or "\x00" in text
+            ):
                 continue
             host = domain(page["url"])
             if not host or sum(p["publisher"] == host for p in pages) >= 2:
@@ -430,7 +450,7 @@ async def follow_records(topic, pages):
 
     for (i, _), page in zip(choices, found, strict=True):
         text = " ".join(page.get("text", "").split())[:7800]
-        if len(text) < 900 or not english_prose(text) or "\x00" in text:
+        if len(text) < 900 or not english_prose(text) or timed_program(text) or "\x00" in text:
             continue
         parent = pages[i]
         if domain(page["url"]) != parent["publisher"] or score(text) <= score(parent["text"]):

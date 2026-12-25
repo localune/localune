@@ -395,3 +395,12 @@ def test_outline_retry_does_not_count_duplicates_or_lose_the_full_record():
         validate_pitch(pitch, pages, [], 2, 0)
     assert validate_pitch(pitch, pages, [], 1, 0) == pages
     assert pitch["core_sources"] == [2, 4]
+
+
+def test_published_transcripts_do_not_supply_ready_made_scripts():
+    from app.episode_research import timed_program
+
+    marks = "0:00 Start 0:27 Testing 1:15 Trouble 3:54 End"
+    assert timed_program("Episode 7 Runtime 4:12 " + marks)
+    assert not timed_program("Record of crew communications " + marks)
+    assert not timed_program("Estimated running time 12:30. Gate opens 12:00.")
