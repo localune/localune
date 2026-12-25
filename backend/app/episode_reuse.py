@@ -80,3 +80,53 @@ def check_origin(session, artifact, editor, record):
         and isinstance(source, dict)
         and identity(record) == identity(source)
     )
+
+
+def previous_reporting(session, editor, topic):
+    """Reuse only public article fields from a recent completed episode with the same explicit topic."""
+    from datetime import timedelta
+
+    from app.db import utcnow
+    from app.episode_research import domain, english_prose, timed_program
+
+    if not topic:
+        return []
+    previous = (
+        select(Run)
+        .where(
+            Run.owner_id == editor.owner_id,
+            Run.executor_type == "episode_editor",
+            Run.status == "succeeded",
+            Run.created_at >= utcnow() - timedelta(days=1),
+            Run.parameters["episode"]["public_topic"].as_string() == topic,
+        )
+        .order_by(Run.created_at.desc())
+        .limit(5)
+    )
+    for old in session.scalars(previous):
+        parent = session.get(Run, old.parent_run_id) if old.parent_run_id else None
+        if not (
+            parent
+            and parent.owner_id == editor.owner_id
+            and parent.status == "succeeded"
+            and parent.task_id == old.task_id
+            and parent.metadata_json.get("editor") == old.id
+            and parent.executor_type == "studio_episode"
+            and parent.parameters["episode"].get("public_topic") == topic
+        ):
+            continue
+        result = []
+        for page in old.metadata_json.get("pages", [])[:12]:
+            if (
+                page.get("previously_retrieved")
+                or domain(page["url"]) != page["publisher"]
+                or not english_prose(page["text"])
+                or timed_program(page["text"])
+            ):
+                continue
+            result.append(
+                {k: page[k] for k in ("title", "publisher", "text", "url")}
+                | {"previously_retrieved": old.created_at.isoformat()}
+            )
+        return result
+    return []

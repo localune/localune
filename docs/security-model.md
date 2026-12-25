@@ -2415,6 +2415,12 @@ inspection and a second check against the narration. The final
 picture pass verifies owner, source Run, media identity and timing. A search
 result or model verdict cannot authorize publication or establish rights.
 
+For an identical explicitly assigned public topic, the editor may consider
+public article excerpts from a completed episode by the same owner within
+the preceding day. Reused excerpts keep the original retrieval time and
+cannot be recirculated beyond that window. Neither the old script nor
+private project settings enter the new research packet.
+
 Archive reuse is limited to complete, non-trashed media from successful
 episode editors belonging to the current owner. The catalog must still
 list the same URL, title, provider, creator, media type and rights. Only

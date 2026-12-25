@@ -206,8 +206,19 @@ class EpisodeEditor(StudioDirector):
                 and await database(lambda: bool(vision_candidates(session)[0]))
                 else None
             )
+            from app.episode_reuse import previous_reporting
+
+            prior = (
+                await database(lambda: previous_reporting(session, run, cfg.public_topic))
+                if cfg.public_topic
+                else []
+            )
             scout = await select_producible_story(
-                partial(self.write_episode, budget=budget), ask, save, cfg, run.parameters["recent"]
+                partial(self.write_episode, budget=budget, prior=prior),
+                ask,
+                save,
+                cfg,
+                run.parameters["recent"],
             )
             if run.parameters["episode"].get("archive"):
                 from app.episode_archive import gather_stock
@@ -227,7 +238,7 @@ class EpisodeEditor(StudioDirector):
                 pass
         return "done"
 
-    async def write_episode(self, ask, save, cfg, recent, *, budget=None):
+    async def write_episode(self, ask, save, cfg, recent, *, budget=None, prior=()):
         if cfg.public_topic:
             signals = [
                 {
@@ -293,7 +304,7 @@ class EpisodeEditor(StudioDirector):
                 initial = [*research.relevant(seed, institutional_pages), *initial]
             deeper = await research.evidence(queries) if queries else []
             pages = (
-                await research.shortlist(ask, headline, initial, research.relevant(seed, deeper))
+                await research.shortlist(ask, headline, initial, research.relevant(seed, [*prior, *deeper]))
                 if cfg.public_topic
                 else research.combine(initial, deeper)
             )
@@ -361,16 +372,32 @@ class EpisodeEditor(StudioDirector):
                     extra = await research.screen_supplements(ask, headline, angle, extra)
             except ValueError:
                 extra = []
+            if prior and not short:
+                # The outline's five-domain shortlist may omit a publication
+                # that reports the exact chapter. Screen it independently.
+                known = {p["publisher"] for p in [*pages, *extra]}
+                others = [
+                    p
+                    for p in prior
+                    if p["publisher"] not in known and research.anchors(angle, [{**p, "id": 1}])
+                ]
+                start = max(p["id"] for p in [*pages, *extra]) + 1
+                alternatives = [{**p, "id": i + start} for i, p in enumerate(others[:4])]
+                if alternatives:
+                    try:
+                        extra = [
+                            *extra,
+                            *await research.screen_supplements(ask, headline, angle, alternatives),
+                        ]
+                    except ValueError:
+                        pass
             if extra:
                 pages = [*pages, *extra]
                 await save("research", pages=pages)
             if short:
                 evidence = research.short_sources(angle, pages)
-            elif extra:
-                expanded = [
-                    *packet,
-                    *[{k: p[k] for k in ("id", "publisher", "title", "text")} for p in extra],
-                ]
+            elif extra or len(pages) > len(packet):
+                expanded = [{k: p[k] for k in ("id", "publisher", "title", "text")} for p in pages]
                 evidence = research.focused_pages(expanded, pitch["chapters"], index)
             evidence = research.contextualize(evidence, pages, pitch["core_sources"], record)
             data = {

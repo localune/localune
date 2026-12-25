@@ -212,7 +212,11 @@ def english_prose(text):
     # or letting navigation in English mask the language of the article.
     words = re.findall("[a-z]+", text.lower())
     common = set("the of and to in was on which their that this for from with are were".split())
-    return bool(words) and sum(w in common for w in words) / len(words) > 0.075
+    return (
+        bool(words)
+        and sum(w in common for w in words) / len(words) > 0.075
+        and (len(words) < 120 or sum(w in common for w in words[:120]) >= 6)
+    )
 
 
 def anchors(line, pages):

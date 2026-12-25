@@ -123,3 +123,39 @@ def test_frame_placement_is_just_a_proposal_until_reviewed():
     row = {**prior(), "options": [[0, i] for i in range(5)]}
     result = review_options(b"", row, [part], assess, set(), groups=True)
     assert "number 4" in seen[0] and not result["suitable"]
+
+
+def test_recent_articles_keep_dates_and_exclude_prior_work_and_other_accounts():
+    from app.db import utcnow
+    from app.episode_reuse import previous_reporting
+
+    public = dict(
+        publisher="example.org",
+        url="https://example.org/article",
+        title="Weather",
+        text="The station is on the coast of the island. " * 40,
+        private_note="no",
+    )
+    parent = Record(
+        task_id=4,
+        owner_id=2,
+        status="succeeded",
+        executor_type="studio_episode",
+        parameters={"episode": {"public_topic": "Weather"}},
+        metadata_json={"editor": "a"},
+    )
+    old = Record(
+        task_id=4,
+        id="a",
+        parent_run_id="p",
+        created_at=utcnow(),
+        metadata_json={"pages": [public, {**public, "previously_retrieved": "old"}]},
+    )
+    current = Record(owner_id=2)
+    session = Record(scalars=lambda statement: [old], get=lambda *_: parent)
+    result = previous_reporting(session, current, "Weather")
+    assert len(result) == 1 and "private_note" not in result[0]
+    assert result[0]["previously_retrieved"] == old.created_at.isoformat()
+    assert not previous_reporting(session, current, "Unrelated")
+    parent.owner_id = 3
+    assert not previous_reporting(session, current, "Weather")

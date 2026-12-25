@@ -131,7 +131,10 @@ def editorial_packet(editor, clips):
         "signal": signal,
         "why_now": lead.get("why"),
         "retrieved": editor.created_at.isoformat(),
-        "sources": [{k: p[k] for k in ("id", "url", "title", "publisher")} for p in meta["pages"]],
+        "sources": [
+            {k: p[k] for k in ("id", "url", "title", "publisher", "previously_retrieved") if k in p}
+            for p in meta["pages"]
+        ],
         "review": "AI narration, generated music and illustrative reconstructions. Check sources, rights and platform disclosures before publishing.",
         "parts": cues,
     }
