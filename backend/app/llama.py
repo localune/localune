@@ -33,6 +33,8 @@ DB = Annotated[Session, Depends(session_scope, scope="function")]
 
 
 CODING_CONTEXT_CEILING = 131072
+# Source packets, the working script, independent comparisons and the JSON reply.
+EDITOR_CONTEXT = 32768
 CODING_CONTEXT_FLOOR = 4096
 CODING_CONTEXT_FALLBACK = 16384
 _VRAM_USABLE_FRACTION = 0.85
@@ -1303,19 +1305,35 @@ def prepare_consumer(session, run):
         raise ProviderError(str(exc)) from exc
     instance = next((i for i in matching if i.status in {"ready", "queued", "loading"}), None)
     coding = run.executor_type in {"local_proposal", "agent_data_generate"}
+    editor = run.executor_type == "episode_editor"
+    ceiling = CODING_CONTEXT_CEILING if coding else EDITOR_CONTEXT
     target = 0
-    if coding:
+    if coding or editor:
         row = session.get(ModelFile, file_id)
         if not loadable_model(row):
             raise ProviderError("Choose a present language-model GGUF; mmproj files are vision companions")
         source = instance or (matching[0] if matching else None)
         preset = source.metadata_json if source else initial_preset(session, file_id, definition_id)
-        target = coding_context_target(session, row, preset["gpus"], definition_id=definition_id)
+        if editor and (
+            not preset.get("gpus")
+            or preset.get("runtime_profile")
+            or preset.get("managed_inference")
+            or preset.get("projector_file_id")
+        ):
+            editor = False
+        if coding or editor:
+            target = coding_context_target(
+                session, row, preset["gpus"], ceiling=ceiling, definition_id=definition_id
+            )
+        if editor and preset.get("context_size", 4096) >= target:
+            # Never downsize an existing or saved larger context for a documentary.
+            editor = False
+            target = 0
     needs_upgrade = bool(
         instance is not None
         and target
         # An adequate live allocation need not be replaced to reach the next ideal preset.
-        and instance.metadata_json.get("context_size", 4096) < MINIMUM_CONTEXT
+        and instance.metadata_json.get("context_size", 4096) < (EDITOR_CONTEXT if editor else MINIMUM_CONTEXT)
         and (
             instance.metadata_json.get("cache_type", "f16") != "q8_0"
             or instance.metadata_json.get("context_size", 4096) < target
@@ -1325,10 +1343,10 @@ def prepare_consumer(session, run):
         from app.runtime_coordination import foreign_runtime_work
 
         if foreign_runtime_work(session, instance):
-            raise ProviderError("Wait for the model's active work before preparing its larger Coding context")
+            raise ProviderError("Wait for the model's active work before preparing its larger context")
         consumers = session.scalars(select(Run).where(Run.status.not_in(TERMINAL), Run.id != run.id))
         if any(r.parameters.get("endpoint") == instance.endpoint for r in consumers):
-            raise ProviderError("Wait for the model's active work before preparing its larger Coding context")
+            raise ProviderError("Wait for the model's active work before preparing its larger context")
         previous_load = session.get(Run, instance.metadata_json["load_run_id"])
         stop_run = enqueue_stop(session, instance, task=session.get(Task, run.task_id))
         if previous_load is not None and previous_load.status not in TERMINAL:
@@ -1341,7 +1359,7 @@ def prepare_consumer(session, run):
                 "previous_context": instance.metadata_json.get("context_size", 4096),
                 "context_size": target,
                 "cache_type": "q8_0",
-                "context_ceiling": CODING_CONTEXT_CEILING,
+                "context_ceiling": ceiling,
             },
         )
         instance = None
@@ -1363,10 +1381,10 @@ def prepare_consumer(session, run):
                     gpu_identities=preset.get("gpu_identities") if not coding else None,
                     projector_file_id=preset.get("projector_file_id") if not coding else None,
                     managed_inference=preset.get("managed_inference", False) and not coding,
-                    context_size=CODING_CONTEXT_CEILING
-                    if coding and not preset.get("runtime_profile")
+                    context_size=ceiling
+                    if (coding or editor) and not preset.get("runtime_profile")
                     else preset["context_size"],
-                    cache_type="q8_0" if coding else preset.get("cache_type", "f16"),
+                    cache_type="q8_0" if coding or editor else preset.get("cache_type", "f16"),
                 ),
                 session,
                 task=session.get(Task, run.task_id),

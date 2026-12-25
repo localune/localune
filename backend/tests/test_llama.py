@@ -702,7 +702,8 @@ def test_invalid_cache_type_and_context_rejected(managed):
         )
 
 
-def test_idle_smaller_runtime_upgrades_to_fitted_q8(coding_fit):
+@pytest.mark.parametrize("role", ["local_proposal", "episode_editor"])
+def test_idle_smaller_runtime_upgrades_to_fitted_q8(coding_fit, role):
     from app.llama import prepare_consumer
     from app.models import RunDependency, RuntimeInstance
 
@@ -713,12 +714,15 @@ def test_idle_smaller_runtime_upgrades_to_fitted_q8(coding_fit):
         with session_factory()() as session:
             previous = instances(session)[0]
             run = proposal(session, model_id)
+            run.executor_type = role
             prepare_consumer(session, run)
             session.commit()
             loads = list(session.scalars(select(Run).where(Run.executor_type == "llama_load")))
             assert len(loads) == 2
             fresh = next(item for item in loads if item.parameters["instance_id"] != previous.id)
-            assert fresh.parameters["context_size"] == two_12gb()
+            assert fresh.parameters["context_size"] == (
+                two_12gb() if role == "local_proposal" else min(32768, two_12gb())
+            )
             assert fresh.parameters["cache_type"] == "q8_0"
             assert session.get(RuntimeInstance, previous.id).status == "stopping"
             assert session.scalar(
