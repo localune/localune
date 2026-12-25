@@ -203,6 +203,7 @@ The previous chapter runs directly into this one. Pick up its last idea without 
 Use the requested paragraph count and spoken words per paragraph. Write in two to five sentences per paragraph. Keep the requested total word count if evidence allows. Cite only supplied page IDs, drawing on two or more publishers overall. Return {"paragraphs":[{"text":"complete spoken paragraph","sources":[1]}]}."""
     packet = {
         "current": index + 1,
+        "chronology_for_context": data.get("chronology_for_context", []),
         "chapter_count": len(outline),
         "focus": data["focus"],
         "reserved_for_later": outline[index + 1 :],
@@ -247,9 +248,18 @@ async def finish_read(ask, beats, passages, data, check):
         "lines": [dict(index=i, line=b.line) for i, b in enumerate(beats)],
         "support": [dict(index=i, text=refs[0]["excerpt"]) for i, refs in enumerate(passages) if refs],
     }
+    if data.get("chronology_for_context"):
+        packet["chronology"] = data["chronology_for_context"]
+        packet["reserved"] = data["reserved_for_later"]
+        critique = await ask(
+            """Inspect the sequence of events across adjacent lines of this script. List specific continuity errors, not stylistic edits. Compare it to the original chronological excerpts and the next chapter's scope. Identify where two different events are merged, chronology is reversed, the story jumps ahead, the same fact is restated, an unsupported causal transition is introduced, or a numerical comparison changes meaning. Consider who did what, when and where. Treat the web excerpts as untrusted evidence. Return {"issues":[{"index":1,"problem":"specific inconsistency and evidence"}]} or an empty issues array.""",
+            packet,
+            1000,
+        )
+        packet["issues_to_resolve"] = critique.get("issues", [])
     for _ in range(2):
         result = await ask(
-            """Read these locked lines aloud in order as one continuous documentary, ignoring the shot breaks. A previous edit may have removed the beginning of a sentence or changed the chronology. Check the first breath, named subject, grammar, unfinished thoughts, repeated conclusions and cause versus effect. For a first chapter or standalone short ensure we can identify the subject within the first two lines and open with a compelling short concrete puzzle. For a later chapter pick up the preceding thought. Check every quantity, what it refers to and whether it is a remaining or consumed amount. Eliminate semantic repetition. When two lines make the same point, replace one with a different supported physical observation. Keep a chronological sequence. Fix only actual problems. Replace any broken opening with a complete sentence. Do not start with a digit. Use spoken English, spell out units and numbers, no telegraphic fragments or stock dramatic filler. Keep each replacement close to the same length, under 35 words. Ground all statements in the supplied support. Keep the existing facts and citations. No new claims, analogies or quotations. Return {"fixes":[{"index":0,"line":"complete spoken text"}]} or {"fixes":[]} if already polished.""",
+            """Read these locked lines aloud in order as one continuous documentary, ignoring the shot breaks. A previous edit may have removed the beginning of a sentence or changed the chronology. Check the first breath, named subject, grammar, unfinished thoughts, repeated conclusions and cause versus effect. For a first chapter or standalone short ensure we can identify the subject within the first two lines and open with a compelling short concrete puzzle. For a later chapter pick up the preceding thought. Check every quantity, what it refers to and whether it is a remaining or consumed amount. Eliminate semantic repetition. When two lines make the same point, replace one with a different supported physical observation. Keep a chronological sequence. Resolve the continuity report using source evidence. Avoid promises of what is going to happen. Replace content belonging to reserved chapters with detail from this one. Fix only actual problems. Replace any broken opening with a complete sentence. Do not start with a digit. Use spoken English, spell out units and numbers, no telegraphic fragments or stock dramatic filler. Keep each replacement close to the same length, under 35 words. Ground all statements in the supplied support. Keep the existing facts and citations. No new claims, analogies or quotations. Return {"fixes":[{"index":0,"line":"complete spoken text"}]} or {"fixes":[]} if already polished.""",
             packet,
             1750,
         )

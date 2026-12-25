@@ -490,3 +490,22 @@ async def shortlist(ask, topic, initial, deeper):
         return []
     ordered = [rows[i - 1] for i in ids[:40] if type(i) is int and 1 <= i <= len(rows)]
     return combine(ordered, [])
+
+
+async def screen_supplements(ask, headline, angle, pages):
+    data = {
+        "subject": headline,
+        "chapter": angle,
+        "reports": [
+            {k: p[k] for k in ("id", "publisher", "title")} | {"excerpt": p["text"][:1450]} for p in pages
+        ],
+    }
+    response = await ask(
+        """Screen this additional material strictly. Select only credible direct evidence on the exact event of this chapter. Reject unrelated pages, forums, commercial promotions, adaptations, unsupported reconstructions, speculation and scraped or generic automated summaries. Choose none if uncertain. Return {"use":[3,4]} with only the IDs provided.""",
+        data,
+        220,
+    )
+    selected = response.get("use")
+    if not isinstance(selected, list):
+        return []
+    return [p for p in pages if p["id"] in {i for i in selected if type(i) is int}]

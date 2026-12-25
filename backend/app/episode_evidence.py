@@ -198,3 +198,44 @@ def complete_sentences(lines, omit):
                 keep.extend(sentence)
             start = i + 1
     return keep
+
+
+async def event_record(ask, pages, pitch):
+    """Extract narrative landmarks with surrounding context, not model-authored facts."""
+    import re
+
+    packet = {
+        "outline": pitch["chapters"],
+        "sources": [{k: p[k] for k in ("id", "publisher", "text")} for p in pages],
+    }
+    result = await ask(
+        """Build the chronological evidence track for a nonfiction documentary. Extract up to fourteen distinct events, in order of occurrence, from the primary material. Separate different places, dates, devices, tests and participants even when one event contributes to the next. Include the turning points, the physical evidence and the outcome. Prefer contemporaneous accounts. Each element must be an EXACT quote of six to twelve consecutive words near that event, with the original page ID. These quotations will only be used as internal lookup keys. Return {"events":[{"page":1,"anchor":"exact words from the page"}]}.""",
+        packet,
+        1500,
+    )
+    events = result.get("events")
+    if not isinstance(events, list):
+        return []
+    texts = {p["id"]: p["text"] for p in pages}
+    found = []
+    for row in events[:14]:
+        if (
+            not isinstance(row, dict)
+            or type(row.get("page")) is not int
+            or not isinstance(row.get("anchor"), str)
+        ):
+            continue
+        page = row["page"]
+        text = texts.get(page, "")
+        phrase = row["anchor"].strip()
+        if not 5 <= len(phrase.split()) <= 18 or len(phrase) > 250:
+            continue
+        match = re.search(re.escape(phrase), text, re.I)
+        if not match or any(p["page"] == page and abs(p["offset"] - match.start()) < 100 for p in found):
+            continue
+        found.append(
+            dict(
+                page=page, offset=match.start(), excerpt=text[max(0, match.start() - 118) : match.end() + 192]
+            )
+        )
+    return found

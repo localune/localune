@@ -14,7 +14,7 @@ from pydantic import Field, StrictInt
 from app import episode_research as research
 from app.creative_sessions import Fields
 from app.db import utcnow
-from app.episode_evidence import check_claims, complete_sentences
+from app.episode_evidence import check_claims, complete_sentences, event_record
 from app.episode_script import direct, finish_read, radio_edit, segment, write_script
 from app.events import append_event
 from app.local_provider import CompletionLimitReached
@@ -342,7 +342,8 @@ class EpisodeEditor(StudioDirector):
         pitch["shorts"] = pitch["shorts"][: cfg.shorts]
         pitch = await review_outline(ask, pitch, pages)
         pitch["title"] = pitch["title"][:90]
-        await save("outline", pitch=pitch, pages=pages)
+        record = await event_record(ask, pages, pitch)
+        await save("outline", pitch=pitch, pages=pages, event_record=record)
         parts = []
         packet = [{k: p[k] for k in ("id", "publisher", "title", "text")} for p in pages]
         for index, angle in enumerate([*pitch["chapters"], *pitch["shorts"][: cfg.shorts]]):
@@ -356,6 +357,8 @@ class EpisodeEditor(StudioDirector):
                 extra = await research.chapter_sources(ask, angle, evidence, pages)
                 if cfg.public_topic:
                     extra = research.relevant(headline, extra)
+                if extra:
+                    extra = await research.screen_supplements(ask, headline, angle, extra)
             except ValueError:
                 extra = []
             if extra:
@@ -373,6 +376,9 @@ class EpisodeEditor(StudioDirector):
                 "focus": angle,
                 "brief_is_not_evidence": "The focus is only a writing assignment. Ignore any suggested mechanism, named component or person that does not occur in the supplied text. Never cite a title, table of contents or speculation as evidence.",
                 "assignment": headline,
+                "chronology_for_context": record,
+                "reserved_for_later": [] if short else pitch["chapters"][index + 1 :],
+                "chronology_rule": "Do not move a detail between events. If the location, date or participant in a step is uncertain, omit it. Stop before the next chapter starts. Do not jump ahead to its payoff.",
                 "story_question": pitch.get("description"),
                 "editorial_brief": cfg.remit,
                 "visual_motifs_only_never_sources": scout.titles if scout else [],
@@ -482,7 +488,7 @@ class EpisodeEditor(StudioDirector):
                     shots = await direct(ask, beats, data, passages=passages)
                     break
                 except ValueError as exc:
-                    await save("revision", feedback=str(exc)[:320])
+                    await save("revision", feedback=str(exc)[:320], revision_attempt=attempt + 1)
                     data["revision"] = str(exc)[:320]
             else:
                 raise ValueError("The episode draft failed editorial checks. " + data["revision"])

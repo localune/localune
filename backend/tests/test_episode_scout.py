@@ -236,3 +236,23 @@ def test_percentages_need_direct_support_including_numbers_spoken_aloud():
     assert ungrounded("The remaining sixty three per cent.", source) == {63}
     assert ungrounded("A 3.75% change.", source) == {3.75}
     assert not ungrounded("At full capacity.", source)
+
+
+def test_chronological_evidence_uses_only_original_text():
+    from app.episode_evidence import event_record
+
+    entry = "The crew arrived two days before the first rehearsal."
+
+    async def lookup(*args):
+        return {
+            "events": [
+                {"page": 2, "anchor": entry},
+                {"page": 3, "anchor": "The crew arrived two days AFTER the first rehearsal."},
+                {"page": 3, "anchor": "arrived two days before the first rehearsal"},
+            ]
+        }
+
+    page = {"id": 3, "publisher": "town.example", "text": entry}
+    assert asyncio.run(event_record(lookup, [page], {"chapters": ["Rehearsal"]})) == [
+        dict(page=3, offset=9, excerpt=entry)
+    ]
