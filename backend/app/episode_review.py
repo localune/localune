@@ -45,7 +45,7 @@ ANSWER = """ Return only JSON {"observation":"one concrete reason in under 20 wo
 
 class Placement(Fields):
     observation: str = Field(min_length=3, max_length=320)
-    classification: str = Field(pattern=r"^(?:[0-9]|1[0-3]|none)$")
+    classification: str = Field(pattern=r"^(?:[0-9]|[12][0-9]|3[0-5]|none)$")
     framing: Literal["center", "wide"]
 
 
@@ -54,7 +54,7 @@ def suggested(content, screen, row, options, parts, evaluate):
     if len(options) < 3:
         return None
     choices = [
-        dict(slot=str(j), spoken=parts[p]["beats"][i]["line"][:220]) for j, (p, i) in enumerate(options[:14])
+        dict(slot=str(j), spoken=parts[p]["beats"][i]["line"][:220]) for j, (p, i) in enumerate(options[:36])
     ]
     match = evaluate(
         content,
@@ -128,7 +128,16 @@ def inspect(content, record, line, evaluate, shot="", *, screen=None, groups=Fal
             "catalog_caption": record.get("caption", "")[:540],
         }
     )
-    match = evaluate(content, (GROUP_MATCH if group else MATCH) + context + ANSWER, Match)
+    prompt = GROUP_MATCH if group else MATCH
+    if record.get("frames"):
+        prompt = (
+            "This is a moving excerpt. The title and description refer to an ENTIRE reel, not this shot. "
+            "Judge what is seen. Use illustration for the actual surroundings, participants at work, "
+            "machinery in use or the observer's view during this precise part of the story. "
+            "It need not show an invisible failure, calculation or decision. Never imply an earlier "
+            "recording shows a later emergency. Reject reenactments, interviews and different phases. "
+        ) + prompt
+    match = evaluate(content, prompt + context + ANSWER, Match)
     if match:
         result.update(match.model_dump(exclude={"framing"}))
         anchors = visible_anchor(screen.visible, line, shot, record["title"])
@@ -218,7 +227,7 @@ def review_options(content, row, parts, evaluate, occupied, *, groups=False):
             not parts[p]["vertical"],
             tuple(key) not in occupied,
             (-p, -i) if posed else (0, 0),
-            -row["options"].index(key) if row.get("caption") else 0,
+            -row["options"].index(key) if row.get("caption") and not row["frames"] else 0,
             len(visible_anchor(screen.visible, b["line"], "", "")),
             len(visible_anchor(screen.visible, b["line"], b["shot"], row["title"])),
         )
@@ -235,6 +244,15 @@ def review_options(content, row, parts, evaluate, occupied, *, groups=False):
             target = None if posed else suggested(content, screen, row, open_slots, parts, evaluate)
             if target:
                 subset = [target] + [k for k in subset if k != target]
+            if row["frames"] and len(subset) > 3:
+                # The reel caption is not a shot list. Do not iterate over arbitrary
+                # narration in the hope that the reviewer eventually says yes.
+                subset = [
+                    k
+                    for k in subset
+                    if k == target
+                    or visible_anchor(screen.visible, parts[k[0]]["beats"][k[1]]["line"], "", "")
+                ]
             for p, i in subset[: (5 if row["frames"] else 4) if not vertical else 2]:
                 choice = judge(p, i)
                 if choice["suitable"]:
@@ -331,8 +349,17 @@ def approved(session, root, editor):
             if record.get("options") and list(key) not in record["options"]:
                 raise ValueError("Unexpected archive destination")
             rank = (
-                decision.get("verdict") == "direct",
+                bool(
+                    decision.get("issue") == "group"
+                    and not record["frames"]
+                    and re.search(r"\bportrait\b", record["title"], re.I)
+                ),
+                decision.get("verdict") == "direct"
+                or bool(
+                    record["frames"] and (decision.get("comparison") or {}).get("classification") == "same"
+                ),
                 bool(record["frames"]),
+                min(record["frames"], 240),
                 bool(decision.get("center_safe")),
             )
             if key not in chosen or chosen[key][0] < rank:
@@ -368,7 +395,7 @@ def preview(ref, frames):
                 return encode(ImageOps.contain(image, (720, 540)))
         with av.open(stream, format="mov", options=FORMAT) as source:
             track = source.streams.video[0]
-            if track.name != "h264" or track.frames != frames or not 60 <= frames <= 200:
+            if track.name != "h264" or track.frames != frames or not 60 <= frames <= 340:
                 raise ValueError("Invalid excerpt")
             sheet = Image.new("RGB", (1200, 300))
             pick = [3, frames // 2, frames - 4]
@@ -465,6 +492,7 @@ class ArchiveReview:
                 return (
                     not bool(PORTRAIT.search(row["title"])),
                     not row["frames"],
+                    -row["frames"],
                     len(row.get("options", [])),
                 )
 
@@ -522,23 +550,31 @@ def place(cuts, records):
             if row and getattr(cue, "library", False) and cue.replace:
                 row = None
             if row and not cue.presenter and cue.frames >= 48:
-                duration = min(row["frames"] or (75 if cut else 125), round(cue.frames * 0.82))
-                at = round(row["position"] * cue.frames) - 6
-                at = min(max(at, 0), cue.frames - duration)
-                if at < 15:
+                if row.get("options"):
+                    # Run vetted footage continuously to the edit when it fits.
+                    # Never loop, freeze or slow the shot to fill a voice cue.
                     at = 0
-                if 0 < cue.frames - at - duration < 18:
-                    if duration + at >= cue.frames - 4 and not row["frames"]:
-                        duration = cue.frames - at
-                    elif at:
+                    duration = min(cue.frames, row["frames"] or cue.frames)
+                    tail = cue.frames - duration
+                    if 0 < tail < 24:
+                        duration = max(30, cue.frames - 24)
+                    if cue.frames - duration >= 24 and row["position"] > 0.55:
                         at = cue.frames - duration
-                    elif row["frames"] >= cue.frames:
-                        duration = cue.frames
-                    else:
-                        duration = cue.frames - 18
-                if not row["frames"] and row.get("options"):
-                    at = 0
-                    duration = cue.frames
+                else:
+                    duration = min(row["frames"] or (75 if cut else 125), round(cue.frames * 0.82))
+                    at = round(row["position"] * cue.frames) - 6
+                    at = min(max(at, 0), cue.frames - duration)
+                    if at < 15:
+                        at = 0
+                    if 0 < cue.frames - at - duration < 18:
+                        if duration + at >= cue.frames - 4 and not row["frames"]:
+                            duration = cue.frames - at
+                        elif at:
+                            at = cue.frames - duration
+                        elif row["frames"] >= cue.frames:
+                            duration = cue.frames
+                        else:
+                            duration = cue.frames - 18
                 credit = row["provider"] + " · " + ("footage" if row["frames"] else "photo")
                 sequence.append(
                     {

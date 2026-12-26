@@ -538,6 +538,9 @@ class EpisodeEditor(StudioDirector):
             from app.episode_continuity import assemble_read
 
             await assemble_read(ask, parts, pages, pitch, cfg, headline, save)
+        from app.episode_hooks import package
+
+        await package(ask, parts, pages, pitch, cfg, headline, save, recent)
         return scout
 
 

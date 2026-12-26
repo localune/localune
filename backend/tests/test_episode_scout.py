@@ -413,7 +413,7 @@ def test_reel_reader_uses_packet_index_for_variable_bitrate():
         time_base=1, index_entries=[SimpleNamespace(timestamp=i, pos=(i + 1) * MIB) for i in range(50)]
     )
     # The second half of this 100 s reel is much larger. Linear interpolation misses the clip.
-    assert reel_window(stream, 500 * MIB, 20, 100) == (15 * MIB, 19 * MIB)
+    assert reel_window(stream, 500 * MIB, 20, 100) == (15 * MIB, 25 * MIB)
     stream.index_entries = []
     start, width = reel_window(stream, 500 * MIB, 20, 100)
     assert width == 24 * MIB and 0 <= start <= 500 * MIB - width

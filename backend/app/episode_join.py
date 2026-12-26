@@ -128,6 +128,7 @@ def editorial_packet(editor, clips):
     return {
         "title": pitch["title"],
         "description": pitch.get("description"),
+        "thumbnail_headline": pitch.get("cover"),
         "signal": signal,
         "why_now": lead.get("why"),
         "retrieved": editor.created_at.isoformat(),

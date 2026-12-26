@@ -298,6 +298,12 @@ def finish(session, run, episode, editor, clips, run_ids, check):
                 **run.metadata_json,
                 "outputs": outputs,
                 "archive_used": len(extra),
+                "archive_video_frames": [
+                    sum(
+                        item["frames"] for item in extra if item["cut"] == i and item.get("medium") == "video"
+                    )
+                    for i in range(len(cuts))
+                ],
                 "archive_seconds": round(sum(item["frames"] for item in extra) / 30, 1),
             }
             transition(session, run, RunStatus.SUCCEEDED, event_type="run.completed")

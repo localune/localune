@@ -184,7 +184,12 @@ class Cover:
         if not start(session, run):
             return
         episode, clip = binding(session, run)
-        title = writer(session, episode).metadata_json["parts"][0]["title"] or episode.metadata_json["title"]
+        script = writer(session, episode).metadata_json
+        title = (
+            script.get("pitch", {}).get("cover")
+            or script["parts"][0]["title"]
+            or episode.metadata_json["title"]
+        )
         channel = episode.parameters["episode"]["channel"]
         claim = run.worker_id, run.claimed_at
         deadline = datetime.fromisoformat(run.parameters["execution_deadline_at"])

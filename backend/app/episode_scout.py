@@ -81,6 +81,11 @@ async def scout_story(ask, pages, headline, save, budget):
     async def check():
         await save("research", archive_catalog_size=len(items))
 
+    if queries:
+        from app.episode_reels import find_reels
+
+        items.extend(await guarded(find_reels(budget, queries[0]), check))
+
     for i, query in enumerate(queries):
         if budget.requests < 40:
             break
@@ -208,6 +213,40 @@ async def fill_catalog(scout, parts, pages, ask, check):
     scout.items = inventory(catalog, base)
 
 
+def motion_board(parts, items, anchor):
+    """Match the event here. Only a later frame inspection can place an individual shot."""
+    if not anchor:
+        return {}
+    slots = [(p, i) for p, part in enumerate(parts) for i in range(len(part["beats"]))]
+    if not slots:
+        return {}
+    records = {}
+    for item in items:
+        if not item.video or not anchor <= terms(item.title):
+            continue
+        # A compilation naming several numbered events needs a more specific caption.
+        numbered = re.findall(r"([a-z]+)[ -]+([0-9]+)\b", item.title.casefold())
+        if any(t.isdigit() for t in anchor) and any(
+            word in anchor and number not in anchor for word, number in numbered
+        ):
+            continue
+        records[item] = [(1, key) for key in slots]
+    return records
+
+
+def film_priority(item):
+    """Prefer broad coverage and raw rushes over clips of a single event."""
+    text = terms(item.title)
+    raw = bool(text & {"onboard", "footage", "reel", "rushes", "film", "broll"})
+    return (
+        raw,
+        len(item.description) > 240,
+        item.page.startswith("https://archive.org/"),
+        len(item.description),
+        item.page,
+    )
+
+
 async def develop(scout, parts, ask, save, check, store, *, cache=None, pages=(), groups=False):
     from app.episode_archive import guarded
     from app.episode_paper_edit import arrange
@@ -215,9 +254,12 @@ async def develop(scout, parts, ask, save, check, store, *, cache=None, pages=()
     budget = scout.budget
     anchor = terms(scout.terms[0]) if scout.terms else set()
     links = connections(parts, scout.items, anchor)
+    reels_by_scene = motion_board(parts, scout.items, anchor)
+    links = {c: pairs for c, pairs in links.items() if c not in reels_by_scene}
     guard = partial(guarded, check=check)
     if pages and scout.terms and links:
         links = await arrange(ask, scout.terms[0], pages, parts, links, groups=groups)
+    links.update(reels_by_scene)
     await save(
         "archive",
         archive=[],
@@ -242,15 +284,16 @@ async def develop(scout, parts, ask, save, check, store, *, cache=None, pages=()
     )
     # Cached items never consume the HTTP budget. Refresh all placements
     # and run a new blind inspection against the new script.
-    for item in sorted(links, key=lambda c: max(links[c]), reverse=True):
+    for item in sorted(links, key=lambda c: (c.video, max(links[c])), reverse=True):
         prior = (cache or {}).get(item.page, [])
         if not prior:
             continue
-        pool.discard(item)
+        if item not in reels_by_scene or len(prior) >= 12:
+            pool.discard(item)
         options = [list(key) for _, key in sorted(links[item], reverse=True)]
         pi, index = options[0]
-        for record in prior[:12]:
-            if len(records) >= 80:
+        for record in prior[:24]:
+            if len(records) >= 65:
                 break
             records.append({**record, "part": pi, "scene": index, "options": options})
             used[pi, index] += 1
@@ -259,23 +302,28 @@ async def develop(scout, parts, ask, save, check, store, *, cache=None, pages=()
     while pool and budget.requests and budget.remaining > 1024 and len(records) < 120:
         # Spread first choices across the whole film and the shorts before filling backups.
         def priority(c):
-            return max(s / (1 + used[key]) for s, key in links[c]) + (
-                28 if c.video and anchor and anchor <= terms(c.title) and reels < 2 else 0
-            ), c.page
+            priority_reel = c in reels_by_scene and reels < 6 and budget.requests > 15
+            return (
+                priority_reel,
+                not bool((cache or {}).get(c.page)) if priority_reel else False,
+                film_priority(c) if priority_reel else (),
+                max(s / (1 + used[key]) for s, key in links[c]),
+                c.page,
+            )
 
         item = max(pool, key=priority)
         pool.remove(item)
         options = sorted(links[item], key=lambda r: r[0] / (1 + used[r[1]]), reverse=True)
         samples = []
-        if item.video and item.provider == "NASA":
-            if reels >= 3 or budget.remaining < 90 * MIB:
+        if item.video and item.provider in {"NASA", "NARA"}:
+            if reels >= 6 or budget.remaining < 60 * MIB or budget.requests <= 15:
                 continue
+            avoid = [r["source_start"] for r in (cache or {}).get(item.page, [])]
+            count = (17, 24, 7, 5, 4, 3)[reels]
             reels += 1
             for url in item.urls[:3]:
                 try:
-                    samples = await sample_reel(
-                        budget, url, guard, count=9 if reels == 1 else 6 if reels == 2 else 3
-                    )
+                    samples = await sample_reel(budget, url, guard, count=count, avoid=avoid)
                 except errors:
                     continue
                 if samples:
@@ -292,7 +340,7 @@ async def develop(scout, parts, ask, save, check, store, *, cache=None, pages=()
                 samples = [(take, hashlib.sha256(data).hexdigest(), None)]
                 break
         saved = False
-        for take, digest, spans in samples:
+        for take, digest, spans in sorted(samples, key=lambda row: -row[0].frames):
             if len(records) >= 120 or any((take.signature ^ prev).bit_count() <= 5 for prev in seen):
                 continue
             seen.append(take.signature)

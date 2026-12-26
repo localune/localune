@@ -2193,6 +2193,12 @@ chapters can contribute spare narration time to shorter later chapters.
 The assembled film and standalone shorts can receive a joint review for
 missing outcomes and inconsistent claims. Changes are checked again
 against excerpts and receive new camera directions before adoption.
+The editor commissions a cold opening and payoff together for each cut.
+It checks each proposed change separately and applies the pair only when
+both can be substantiated and directed. It pitches titles and short
+thumbnail headlines from the resulting script. A separate read selects
+a pair and individual short titles by index. The original titles remain
+available as fallbacks. The chosen cover text travels with the source notes.
 
 For eligible local GPU models the editor requests up to 32,768 tokens
 within the hardware budget for the evidence and writing passes. Existing
@@ -2226,7 +2232,14 @@ When a large fast-start reel supports byte ranges, the
 editor uses the packet index when available to sample different positions
 with a bounded sparse reader. Each
 sample records the URL, ranges as offset and length, digest of concatenated
-bytes in listed order and source start time. The episode producer can enqueue a
+bytes in listed order and source start time. The editor also searches
+selected institutional film collections on Internet Archive. An exact
+event match lets the editor sample the reel before deciding where any
+one shot belongs. It can take two disjoint shots from one range, and
+reuse prior shots while exploring other sections of the same reel.
+Reviewed footage may run to the end of the voice cue, up to 340 frames
+at 30 fps. The episode records moving archive frames per cut separately
+from total archive time including photographs. The episode producer can enqueue a
 local vision review before commissioning the chapters. A blind inspection
 precedes comparison to up to four lines for photos or five for video
 in the film and two in the vertical cuts. Approved team introductions and

@@ -58,7 +58,7 @@ def best_window(samples):
     best = None
     for start in range(len(samples) - 10):
         score = 0.0
-        for end in range(start + 1, min(len(samples), start + 33)):
+        for end in range(start + 1, min(len(samples), start + 57)):
             now = samples[end][1]
             prev = samples[end - 1][1]
             if not (0.08 < samples[end][0] - samples[end - 1][0] < 0.32):
@@ -88,7 +88,7 @@ def best_window(samples):
     )
 
 
-def motion(data, *, offset=0.0):
+def motion(data, *, offset=0.0, span=17):
     """Bounded local MP4/WebM reader. Decode a preview and export only the chosen window."""
     remote_window = isinstance(data, Window)
     if remote_window or data[4:8] == b"ftyp":
@@ -112,7 +112,7 @@ def motion(data, *, offset=0.0):
         if v.name not in ("h264", "vp8", "vp9") or not 8 <= float(v.average_rate or 0) <= 61:
             raise ValueError("Unsupported video")
         w, h = v.width, v.height
-        if min(w, h) < 440 or max(w, h) > 2048 or w * h > 2200000:
+        if min(w, h) < 360 or max(w, h) < 600 or max(w, h) > 2048 or w * h > 2200000:
             raise ValueError("Unsuitable footage size")
         v.thread_count = 2
         v.codec_context.options = {"max_pixels": "2200000"}
@@ -135,7 +135,7 @@ def motion(data, *, offset=0.0):
         if offset:
             src.seek(int(offset / v.time_base), stream=v, backward=True)
         for stamp, frame in frames(1250):
-            if stamp > offset + (11 if offset else 42):
+            if stamp > offset + (span if offset else 42):
                 break
             if stamp >= target:
                 gray = frame.reformat(width=128, height=80, format="gray").to_ndarray().astype(np.float32)
@@ -170,7 +170,7 @@ def motion(data, *, offset=0.0):
                 output.mux(packet)
         if (
             count < 60
-            or count > 200
+            or count > 340
             or not math.isclose(count / 30, last - first, abs_tol=0.07)
             or payload.tell() > 32 * MIB
         ):
@@ -218,7 +218,7 @@ def reel_window(stream, total, offset, duration):
             return index[at].pos if at < len(index) else total
 
         first = max(0, position(max(0, offset - 5)) - MIB)
-        last = min(total, position(offset + 12) + MIB)
+        last = min(total, position(offset + 18) + MIB)
         if 0 <= first < last <= total and last - first <= 31 * MIB:
             return first, last - first
     width = min(total, 24 * MIB)
@@ -238,7 +238,12 @@ def probe(head, total, count):
         },
     ) as src:
         v = src.streams.video[0]
-        if v.name != "h264" or not 440 <= min(v.width, v.height) or max(v.width, v.height) > 2048:
+        if (
+            v.name != "h264"
+            or not 360 <= min(v.width, v.height)
+            or max(v.width, v.height) < 600
+            or max(v.width, v.height) > 2048
+        ):
             raise ValueError("Unsuitable archive reel")
         duration = float((v.duration or 0) * v.time_base)
         if not 30 <= duration <= 14400:
@@ -247,7 +252,7 @@ def probe(head, total, count):
         return [(t, *reel_window(v, total, t, duration)) for t in offsets]
 
 
-async def sample_reel(budget, url, guard, *, count=4):
+async def sample_reel(budget, url, guard, *, count=4, avoid=()):
     """Sample several distinct windows from a long reel under the shared transfer cap."""
     import asyncio
     import hashlib
@@ -261,16 +266,45 @@ async def sample_reel(budget, url, guard, *, count=4):
         return [(await guard(asyncio.to_thread(motion, head)), hashlib.sha256(head).hexdigest(), None)]
     windows = await guard(asyncio.to_thread(probe, head, size, count))
     selected = []
+    used = list(avoid)
+    gaps = 0
     for offset, start, width in windows:
+        if any(offset - 12 < prior < offset + 17 for prior in used):
+            continue
         if budget.remaining < width + 45 * MIB or budget.requests < 15:
             break
         info = {}
         body = await guard(budget.get(url, span=(start, start + width - 1), headers_out=info))
+        if not body and not info and gaps < 2:
+            gaps += 1
+            continue
         if not body or info != head_info:
             break
         try:
             take = await guard(asyncio.to_thread(motion, Window(head, body, start, size), offset=offset))
         except (ValueError, OverflowError, OSError, EOFError, av.error.FFmpegError):
             continue
-        selected.append((take, hashlib.sha256(head + body).hexdigest(), [[0, len(head)], [start, len(body)]]))
+        digest = hashlib.sha256(head + body).hexdigest()
+        spans = [[0, len(head)], [start, len(body)]]
+        selected.append((take, digest, spans))
+        used.append(take.start)
+        # A montage may contain multiple scenes inside the same fetched packet window.
+        # Inspect the larger unused side once, with a separation margin and no network call.
+        after = take.start + take.frames / 30 + 0.6
+        before = take.start - offset - 0.6
+        if before > offset + 17 - after:
+            at, span = offset, before
+        else:
+            at, span = after, offset + 17 - after
+        if span < 4 or take.frames >= 255 or len(selected) >= count + 6:
+            continue
+        try:
+            extra = await guard(
+                asyncio.to_thread(motion, Window(head, body, start, size), offset=at, span=span)
+            )
+        except (ValueError, OverflowError, OSError, EOFError, av.error.FFmpegError):
+            continue
+        if (extra.signature ^ take.signature).bit_count() > 10:
+            selected.append((extra, digest, spans))
+            used.append(extra.start)
     return selected

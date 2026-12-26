@@ -2396,8 +2396,14 @@ optional public topic (a short name or phrase entered explicitly for web
 research) replaces the public trend headline for one pilot. The discovery
 brief, private channel identity and past work stay out of public queries.
 Catalog lookups still require contiguous phrases in retrieved public evidence.
-They do not accept URLs or paths from the client. Catalog requests use three fixed HTTPS hosts and API paths. Media
-requests allow selected NASA, Wikimedia and Flickr asset paths. Requests carry
+They do not accept URLs or paths from the client. Catalog requests use four fixed HTTPS hosts and bounded API paths. Media
+requests allow selected NASA, Wikimedia and Flickr asset paths. Internet
+Archive discovery is limited to exact public subject searches in selected
+institutional collections. The editor checks the collection and creator,
+rejects license overrides and restricted items, and binds an MP4 derivative
+to the requested item ID on a numbered US Archive mirror. Generic uploads,
+redirects and arbitrary mirror names are excluded. Metadata does not prove
+licensing or clear third-party material in a historical compilation. Requests carry
 no credentials, ignore environment proxies, reject redirects and compression
 and reuse the checked public DNS and pinned TLS transport. The editor limits
 the total transfer to 480 MiB and 110 requests, with smaller per-file limits.

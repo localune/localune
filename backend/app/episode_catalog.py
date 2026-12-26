@@ -40,7 +40,18 @@ def allowed(url, catalog=False):
     if p.scheme != "https" or not p.netloc or p.netloc != p.hostname:
         return False
     if catalog:
+        if p.netloc == "archive.org":
+            return (p.path == "/advancedsearch.php" and bool(p.query)) or (
+                not p.query and bool(re.fullmatch(r"/metadata/[a-zA-Z0-9][a-zA-Z0-9_.-]{1,149}", p.path))
+            )
         return API.get(p.netloc) == p.path and bool(p.query)
+    if re.fullmatch(r"(?:dn|ia)[0-9]{5,8}\.us\.archive\.org", p.netloc):
+        return not p.query and bool(
+            re.fullmatch(
+                r"/[0-9]{1,3}/items/[a-zA-Z0-9][a-zA-Z0-9_.-]{1,149}/[a-zA-Z0-9][a-zA-Z0-9_.-]{1,149}\.mp4",
+                p.path,
+            )
+        )
     return (
         not p.query
         and p.netloc in MEDIA
