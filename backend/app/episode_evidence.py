@@ -14,7 +14,7 @@ def candidates(line, cited, pages, core):
     for page in sorted(pages, key=lambda p: (p["id"] not in core, p["id"] not in cited)):
         if page["id"] not in cited and page["id"] not in core and len(choices) >= 5:
             continue
-        hits = anchors(line, [page])
+        hits = anchors(line, [page], quantities=True)
         if hits:
             choices.append(hits[:2])
     return [hits[i] for i in range(2) for hits in choices if len(hits) > i][:10]

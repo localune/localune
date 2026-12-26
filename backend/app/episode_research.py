@@ -219,15 +219,22 @@ def english_prose(text):
     )
 
 
-def anchors(line, pages):
+def anchors(line, pages, *, quantities=False):
     """Retrieve actual character ranges, never a quote or a URL supplied by the writer."""
     from collections import Counter
     from math import log
 
+    from app.episode_quantities import NAMES
+
     def terms(s):
-        return {word for word in re.findall("[a-z]+", s.lower()) if len(word) >= 4}
+        words = re.findall("[a-z]+|[0-9]+", s.lower())
+        found = {word for word in words if len(word) >= 4 and not word.isdigit()}
+        if quantities:
+            found.update("#" + str(NAMES.get(w, w)) for w in words if w in NAMES or w.isdigit())
+        return found
 
     query = terms(line)
+    amounts = {t for t in query if t.startswith("#")}
     fragments = []
     for page in pages:
         text = page["text"]
@@ -242,7 +249,10 @@ def anchors(line, pages):
     frequency = Counter(word for words, *_ in fragments for word in words)
 
     def score(fragment):
-        return sum(log((len(fragments) + 1) / frequency[w]) for w in sorted(fragment[0] & query))
+        # A contrast may turn on two small counts, even when one is spelled
+        # differently. This is a retrieval hint only, never arithmetic proof.
+        paired = len(amounts) >= 2 and amounts <= fragment[0]
+        return paired, sum(log((len(fragments) + 1) / frequency[w]) for w in sorted(fragment[0] & query))
 
     ordered = sorted(fragments, key=score, reverse=True)
     return [

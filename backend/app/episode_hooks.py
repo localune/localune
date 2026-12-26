@@ -6,7 +6,7 @@ from app.episode_evidence import check_claims
 from app.episode_script import complete_read, direct, sentence_end
 from app.providers import ProviderError
 
-ENDS = """You're the cold-open editor for a YouTube documentary. This cut must work for someone scrolling past who knows nothing about it. Replace ONLY the first and last complete sentences (opening and ending fields). The middle is locked. Start in the middle of the most counterintuitive, verifiable problem. Make the first breath count. Include the proper name of the subject in the opening line. Use a question as the opening. If the following line is already a question, use a short statement instead. A sharp question that sounds impossible or two facts in collision, not a general introduction. Leave a real reason to watch. Do not spend the solution. Make the next sentence feel inevitable; don't repeat it. Finish with one physical payoff that answers the opening and makes the first image mean something different. Preserve the actual outcome and any named participants being introduced. No recap, moral, abstractions, praise, stock drama or call to action. Each end should be 7–17 words. In a short keep both together within the original word count if possible. No direct quotes or exact times. Keep it natural to say. Use only facts established in this cut. Cite numbered source IDs from the script. Different cuts need different questions. Return {"opening":{"line":"spoken line","sources":[1]},"ending":{"line":"spoken line","sources":[1]}}."""
+ENDS = """You're the cold-open editor for a YouTube documentary. This cut must work for someone scrolling past who knows nothing about it. Write a first and last sentence for the locked middle provided (opening and ending fields). The discarded opening and ending have already been removed. Start in the middle of the most counterintuitive, verifiable problem. Make the first breath count. The best question is often in the brief. If supported by the reports, prefer it. Express a contradiction with real numbers or concrete physical objects. No metaphors, no figurative language, nothing more dramatic than the actual facts. Include the proper name of the subject in a short. Use a question as the opening. If the following line is already a question, use a short statement instead. A sharp question that sounds impossible or two facts in collision, not a general introduction. Leave a real reason to watch. Do not spend the solution. Make the next sentence feel inevitable; don't repeat it. Finish with one physical payoff that answers the opening and makes the first image mean something different. Preserve the actual outcome and any named participants being introduced. No recap, moral, abstractions, praise, stock drama or call to action. Each end should be 7–17 words. In a short keep both together within the original word count if possible. No direct quotes, exact times, elapsed times, percentages, superlatives, or comparisons with unrelated events. Keep it natural to say. The ending of a documentary MUST reach the documented outcome requested in the brief, even if the rough cut has not reached it yet. Resolve the specific question of a short with no reference to the larger story. In a short avoid every question on the avoid_openings list. Use only facts established in the numbered reports. Cite actual page IDs. Different cuts need different questions. Return {"opening":{"line":"spoken line","sources":[1]},"ending":{"line":"spoken line","sources":[1]}}."""
 
 SELL = """Pitch this finished documentary to a skeptical viewer who has never heard the story. Give three genuinely different YouTube title and thumbnail pairs. Be bold enough to stop a scroll. Find the defensible contradiction, the ludicrously ordinary object with enormous stakes, or the choice people might argue about. One angle per pair. Promise a specific discovery the viewer actually gets. Hide the solution. Prefer plain spoken language and strong verbs, no chapter labels, template mysteries, vague drama, fabricated quotes, accusations, invented numbers or hype. Every main title names the actual subject. Make at least two options questions. Titles under 68 characters. The cover has ONLY 2–4 short words. Use a short provocative spoken question or a stark physical contradiction. No abstracts or adjectives. It adds a second thought to the title. Give each chapter a different concise heading. For each standalone short pitch three titles specific to its own twist as a flat array of strings for that short, one row per short in shorts. Do not reuse the working heading. Use only what's said, not the brief. Return {"pairs":[{"title":"headline","cover":"two words"}],"chapters":["heading"],"shorts":[["first title","second title","third title"]]} in script order."""
 
@@ -29,6 +29,10 @@ async def bookends(ask, pages, pitch, parts, indexes, cfg, subject, retry=0):
     first, last = indexes[0], indexes[-1]
     vertical = parts[first]["vertical"]
     left, _ = edges(parts[first]["beats"])
+    # An edit can expose a second cold opening. Replace both questions
+    # together, leaving an already checked introduction immediately after.
+    if left < len(parts[first]["beats"]) and "?" in parts[first]["beats"][left]["line"]:
+        left += edges(parts[first]["beats"][left:])[0]
     _, right = edges(parts[last]["beats"])
     if left == len(parts[first]["beats"]) or (first == last and left >= right):
         return False
@@ -41,14 +45,17 @@ async def bookends(ask, pages, pitch, parts, indexes, cfg, subject, retry=0):
     sample = indexes if len(indexes) <= 4 else [first, last]
     packet = dict(
         subject=subject,
-        editorial_brief=cfg.remit,
+        editorial_brief=pitch.get("short_brief", "") if vertical else cfg.remit,
+        reports=[dict(id=p["id"], text=p["text"]) for p in pages[:6]],
         format="standalone short" if vertical else "documentary",
-        opening=lines(opening),
+        assignment=parts[first].get("title", subject) if vertical else subject,
+        ending_to_reach="" if vertical else pitch.get("resolution", ""),
         feedback="Use a simpler, directly documented question and payoff. Previous pair could not be substantiated. Choose different wording."
         if retry
         else "",
-        ending=lines(ending),
-        script=[lines(parts[p]["beats"]) for p in sample],
+        script=[
+            lines(parts[p]["beats"][left if p == first else 0 : right if p == last else None]) for p in sample
+        ],
         avoid_openings=[
             p["beats"][0]["line"]
             for j, p in enumerate(parts)
@@ -57,7 +64,9 @@ async def bookends(ask, pages, pitch, parts, indexes, cfg, subject, retry=0):
     )
     reply = await ask(ENDS, packet, 650)
     candidates = []
-    valid = {s for p in indexes for b in parts[p]["beats"] for s in b["sources"]}
+    valid = {s["id"] for s in packet["reports"]} or {
+        s for p in indexes for b in parts[p]["beats"] for s in b["sources"]
+    }
     for key in ("opening", "ending"):
         row = reply.get(key)
         if not isinstance(row, dict) or not isinstance(row.get("line"), str):
@@ -72,10 +81,10 @@ async def bookends(ask, pages, pitch, parts, indexes, cfg, subject, retry=0):
         verified, proof = await check_claims(ask, [b], pages, pitch["core_sources"], subject)
         if len(verified) != 1 or not sentence_end(verified[0].line):
             return False
-        if (
-            b is candidates[0]
-            and "?" not in verified[0].line
-            and "?" not in parts[first]["beats"][left]["line"]
+        if b is candidates[0] and (
+            verified[0].line.count("?") != 1
+            or not verified[0].line.endswith("?")
+            or len(verified[0].line.split()) > 20
         ):
             return False
         if b is candidates[1] and "?" in verified[0].line:
@@ -93,7 +102,7 @@ async def bookends(ask, pages, pitch, parts, indexes, cfg, subject, retry=0):
             body[:left] = [revised[0][0]]
         previous = " ".join(b["line"] for j, part in enumerate(parts) if j != p for b in part["beats"])
         size = narration_size(body)
-        if vertical and not 60 <= size <= 108:
+        if vertical and not 52 <= size <= 125:
             return False
         line_check(body, pages, previous, size)
         if not complete_read(body) or echoed_openings(body):
@@ -183,6 +192,9 @@ async def package(ask, parts, pages, pitch, cfg, subject, save, recent):
     from app.episode_performance import rehearse
 
     performed = await rehearse(ask, parts, pages, pitch, cfg, subject, save)
+    from app.episode_continuity import reconcile
+
+    edits = await reconcile(ask, parts, pages, pitch, cfg, subject, long)
     changes = []
     for indexes in [long, *[[p] for p in short]]:
         if indexes[0] in performed and indexes[-1] in performed:
@@ -230,4 +242,4 @@ async def package(ask, parts, pages, pitch, cfg, subject, save, recent):
                 parts[i]["title"] = name
         except (ValueError, ProviderError):
             continue
-    await save("written", parts=list(parts), pitch=dict(pitch), bookends=changes)
+    await save("written", parts=list(parts), pitch=dict(pitch), bookends=changes, timeline_repairs=edits)

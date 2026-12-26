@@ -2194,6 +2194,8 @@ chapters can contribute spare narration time to shorter later chapters.
 The assembled film and standalone shorts can receive a joint review for
 missing outcomes and inconsistent claims. Changes are checked again
 against excerpts and receive new camera directions before adoption.
+The outline records the destination of the last chapter and can carry
+a verbatim request for shorts separately from the long-film brief.
 The editor can rehearse a new continuous reading of each chapter and
 short from the evidence behind the draft. Each short also gets a fresh
 search of the retrieved reports for its assigned mystery. The writer and
@@ -2204,8 +2206,13 @@ If verification leaves a short read, the editor can insert separately
 checked details between complete sentences, preserving the original
 evidence offsets, opening and payoff. It verifies the new lines,
 checks the opening, reviews the whole passage and directs new shots
-before adopting it. If either end did not pass, the editor
-commissions a cold opening and payoff together for that cut.
+before adopting it. A later location check can narrow a reported position
+or phase that could not be found in the cited passages. Replacements
+still require a fresh claim check. If either end did not pass, the editor
+commissions a cold opening and payoff together for that cut. The editor
+sees retrieved reports even when previous trims removed the only
+reference to an outcome. It sees the retained body without a discarded
+opening or a second opening question.
 It checks each proposed change separately and applies the pair only when
 both can be substantiated and directed. It pitches titles and short
 thumbnail headlines from the resulting script. A separate read selects

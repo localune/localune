@@ -456,3 +456,102 @@ def test_duplicate_short_review_checks_solution_and_previous_index():
 
     assert asyncio.run(same_story(ask, ["pump"], "pump"))
     assert [asyncio.run(same_story(ask, ["pump"], "water")) for _ in range(4)] == [False, False, False, True]
+
+
+def test_cold_open_discards_both_questions_and_recovers_unused_reports():
+    parts = [
+        dict(
+            vertical=False,
+            beats=[
+                dict(line=line, sources=[1])
+                for line in [
+                    "What went wrong?",
+                    "What really went wrong?",
+                    "They stood on the jetty.",
+                    "The ship was in trouble.",
+                ]
+            ],
+        )
+    ]
+
+    async def ask(prompt, packet, limit):
+        assert packet["script"] == [[dict(line="They stood on the jetty.", sources=[1])]]
+        assert packet["reports"][1]["text"] == "The vessel reached shore."
+        return {}
+
+    pages = [dict(id=1, text="They waited."), dict(id=2, text="The vessel reached shore.")]
+    assert not asyncio.run(
+        bookends(ask, pages, dict(core_sources=[1]), parts, [0], SimpleNamespace(remit="story"), "River")
+    )
+    assert len(parts[0]["beats"]) == 4
+
+
+def test_timeline_repair_needs_fresh_verification_and_cannot_change_a_question(monkeypatch):
+    from app import episode_continuity as continuity
+
+    lines = [
+        "Did they make it home?",
+        "They were at the port.",
+        "It was raining inland.",
+        "The ship left the harbor.",
+    ]
+    parts = [
+        dict(
+            title="Return",
+            vertical=False,
+            beats=[
+                dict(
+                    line=line,
+                    shot="The harbor",
+                    sources=[1, 2],
+                    passages=[dict(excerpt="The ship left the harbor.")],
+                )
+                for line in lines
+            ],
+        )
+    ]
+    pages = [dict(id=i, publisher=str(i), text="Source " + str(i)) for i in (1, 2)]
+
+    async def ask(prompt, packet, limit):
+        if "remove" in packet:
+            return dict(line="The crew was still at sea.")
+        return dict(
+            checks=[
+                dict(index=i, place=p, proof="invented text")
+                for i, p in enumerate(["it home", "at the port", "inland", "the harbor"])
+            ]
+        )
+
+    calls = []
+
+    async def verify(_, beats, *args):
+        calls.append(beats[0].line)
+        if len(calls) == 3:
+            raise ValueError("unconfirmed")
+        return beats, [[dict(page=2, start=3)]]
+
+    async def direct(_, beats, options, passages):
+        return [dict(**beats[0].model_dump(), passages=passages[0])]
+
+    monkeypatch.setattr(continuity, "check_claims", verify)
+    monkeypatch.setattr(continuity, "direct", direct)
+    count = asyncio.run(
+        continuity.reconcile(
+            ask, parts, pages, dict(core_sources=[1]), SimpleNamespace(remit="return"), "River", [0]
+        )
+    )
+    assert count == 1 and len(calls) == 3
+    assert parts[0]["beats"][1]["passages"] == [dict(page=2, start=3)]
+    assert [b["line"] for b in parts[0]["beats"]] == [lines[0], calls[1], *lines[2:]]
+
+
+def test_retrieve_both_sides_of_a_spoken_contrast_without_transferring_units():
+    from app.episode_research import anchors
+
+    page = dict(
+        id=1,
+        text="The larger bridge is the subject of many different reports. A single lane at this crossing carries two buses and 3 bicycles.",
+    )
+    hits = anchors("How does the larger bridge handle 2 buses and three bicycles?", [page], quantities=True)
+    assert hits[0]["excerpt"].startswith("A single lane")
+    assert page["text"][hits[0]["start"] : hits[0]["end"]].strip() == hits[0]["excerpt"]

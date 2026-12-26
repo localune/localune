@@ -353,6 +353,8 @@ class EpisodeEditor(StudioDirector):
         pitch["shorts"] = pitch["shorts"][: cfg.shorts]
         pitch = await review_outline(ask, pitch, pages, cfg.remit)
         pitch["title"] = pitch["title"][:90]
+        if pitch.get("resolution"):
+            pitch["chapters"][-1] += " End on the documented outcome if verified: " + pitch["resolution"]
         record = await event_record(ask, pages, pitch)
         await save("outline", pitch=pitch, pages=pages, event_record=record)
         parts = []
@@ -408,7 +410,7 @@ class EpisodeEditor(StudioDirector):
                 "reserved_for_later": [] if short else pitch["chapters"][index + 1 :],
                 "chronology_rule": "Do not move a detail between events. If the location, date or participant in a step is uncertain, omit it. Stop before the next chapter starts. Do not jump ahead to its payoff.",
                 "story_question": pitch.get("description"),
-                "editorial_brief": cfg.remit,
+                "editorial_brief": pitch.get("short_brief", "") if short else cfg.remit,
                 "visual_motifs_only_never_sources": scout.titles if scout else [],
                 "opening_to_pay_off": parts[0]["beats"][0]["line"] if index == chapters - 1 and parts else "",
                 "central_event_sources": pitch["core_sources"],
@@ -693,7 +695,7 @@ def validate_pitch(pitch, pages, recent, chapters, shorts):
 async def review_outline(ask, pitch, pages, brief=""):
     for _ in range(3):
         review = await ask(
-            """You are an independent fact checker. Check the title and description as strictly as factual claims. Respect chapter_count and short_count exactly. Each entry must be a non-empty STRING. Rewrite the outline, preserving the counts. Correct any drift from the requested angle and timeframe. Respect the exclusions. Focus each chapter on ONE distinct question with a non-overlapping start and end. Give a clear stopping point for each chapter. Separate plans from completed events. Distinguish proposals from events, local results from global conclusions, a date of publication from the date of research, association from causation. Correct overstatements, write a gripping title of at most nine words built around the actual object of discovery or a central unanswered question, never a peripheral detail or the source of a false implication, without a colon or academic terminology. Name a concrete subject, place or device from this story in the headline. Use plain, memorable words. Avoid generic questions that could fit an unrelated story. Never give the solution or outcome away in the title. Do not equate damage with total destruction or attribute a whole chain of events to a single action. Omit unknowns, speculation and gaps from the directions. Give the writer a unique physical object or mechanism to explore per chapter. Each short also needs facts drawn from two distinct publishers. Discard single-source angles. Return {"title":"new title","description":"two accurate sentences","chapters":["corrected chapter brief with page IDs"],"shorts":["corrected short brief with page IDs"]}.""",
+            """You are an independent fact checker. Check the title and description as strictly as factual claims. Respect chapter_count and short_count exactly. Each entry must be a non-empty STRING. Rewrite the outline, preserving the counts. Correct any drift from the requested angle and timeframe. Respect the exclusions. Focus each chapter on ONE distinct question with a non-overlapping start and end. Each entry is a detailed writing assignment, never just a heading. Give a clear stopping point for each chapter. If the story follows an event, investigation or journey, the last chapter must take us through its actual documented resolution. State the final outcome in resolution even if the rough outline left it out. Keep the distinction between plans and what actually happened. Extract just the exact wording of any request for the shorts in short_brief, or leave empty. Separate plans from completed events. Distinguish proposals from events, local results from global conclusions, a date of publication from the date of research, association from causation. Correct overstatements, write a gripping title of at most nine words built around the actual object of discovery or a central unanswered question, never a peripheral detail or the source of a false implication, without a colon or academic terminology. Name a concrete subject, place or device from this story in the headline. Use plain, memorable words. Avoid generic questions that could fit an unrelated story. Never give the solution or outcome away in the title. Do not equate damage with total destruction or attribute a whole chain of events to a single action. Omit unknowns, speculation and gaps from the directions. Give the writer a unique physical object or mechanism to explore per chapter. Each short also needs facts drawn from two distinct publishers. Discard single-source angles. Return {"resolution":"specific final event","short_brief":"","title":"new title","description":"two accurate sentences","chapters":["corrected chapter brief with page IDs"],"shorts":["corrected short brief with page IDs"]}.""",
             {
                 "chapter_count": len(pitch["chapters"]),
                 "short_count": len(pitch["shorts"]),
@@ -713,6 +715,10 @@ async def review_outline(ask, pitch, pages, brief=""):
         if all(isinstance(review.get(key), str) and review[key].strip() for key in ("title", "description")):
             return {
                 **pitch,
+                "resolution": review["resolution"][:260] if isinstance(review.get("resolution"), str) else "",
+                "short_brief": review["short_brief"]
+                if isinstance(review.get("short_brief"), str) and review["short_brief"] in brief
+                else "",
                 **{key: review[key] for key in ("chapters", "shorts")},
                 "title": review["title"].strip(),
                 "description": review["description"].strip(),
