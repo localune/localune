@@ -452,3 +452,18 @@ def test_archive_reuse_requires_independent_vertical_verdict():
     second["alternate"]["placement"] = [1, 0]
     with pytest.raises(ValueError, match="secondary"):
         approved(session, root, editor)
+
+
+def test_long_chapter_can_pay_for_a_shorter_ending_without_lowering_overall_floor():
+    from app.episode_editor import chapter_budget
+
+    assert chapter_budget(250, 170, 0, 0) == 225
+    assert chapter_budget(250, 170, 1, 190) == 225
+    assert chapter_budget(250, 170, 1, 260) == 188
+    assert chapter_budget(250, 280, 1, 260) == 250
+    for target in [150, 225, 300, 450]:
+        for count in range(1, 10):
+            for spoken in range(0, count * target + 20, 7):
+                budget = chapter_budget(target, 1, count, spoken)
+                if spoken >= count * round(target * 0.9) * 0.82:
+                    assert spoken + budget * 0.82 + 1e-6 >= (count + 1) * round(target * 0.9) * 0.82

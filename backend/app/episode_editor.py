@@ -423,6 +423,12 @@ class EpisodeEditor(StudioDirector):
                 "format": "vertical short" if short else f"chapter {index + 1} of {chapters}",
                 "target_spoken_words": target,
             }
+
+            def budget_for(lines):
+                if short:
+                    return target
+                return chapter_budget(target, narration_size(lines), index, len(previous.split()))
+
             for attempt in range(4):
                 if short and attempt == 2:
                     # Do not keep rewriting a premise that the evidence cannot sustain.
@@ -448,9 +454,7 @@ class EpisodeEditor(StudioDirector):
                     beats = unique_lines(
                         [Beat(**row, shot="Pending direction") for row in segment(paragraphs, short)]
                     )
-                    word_budget = (
-                        target if short else max(round(target * 0.90), min(narration_size(beats), target))
-                    )
+                    word_budget = budget_for(beats)
                     beats = await edit_lines(ask, beats, pages, previous, word_budget)
                     line_check(beats, pages, previous, word_budget)
                     counterpoints = research.counterpoints(beats, pages, pitch["core_sources"])
@@ -488,9 +492,7 @@ class EpisodeEditor(StudioDirector):
                             continue
                         beats[i] = proposed_correction(beats[i], fix)
                     beats = unique_lines([beats[i] for i in complete_sentences(beats, remove)])
-                    word_budget = (
-                        target if short else max(round(target * 0.90), min(narration_size(beats), target))
-                    )
+                    word_budget = budget_for(beats)
                     beats = await edit_lines(ask, beats, pages, previous, word_budget)
                     line_check(beats, pages, previous, word_budget)
                     proposed = beats
@@ -511,9 +513,7 @@ class EpisodeEditor(StudioDirector):
                         raise ValueError("The final read introduced a repeated opening")
                     confirmed = {b.line for b in beats}
                     changes = sum(b.line not in confirmed for b in proposed)
-                    if len(beats) < len(proposed) and not short:
-                        word_budget = max(round(target * 0.90), min(narration_size(beats), target))
-                    line_check(beats, pages, previous, word_budget)
+                    line_check(beats, pages, previous, budget_for(beats))
                     data["prior_shots"] = [beat["shot"][:125] for part in parts for beat in part["beats"]][
                         -24:
                     ]
@@ -546,6 +546,18 @@ def unique_lines(beats):
             result.append(beat)
             seen.add(words)
     return result
+
+
+def chapter_budget(target, count, completed, spoken):
+    """Spend surplus from earlier chapters without lowering the film-wide minimum.
+
+    line_check allows a 0.82 ratio. Only credit speech above the nominal
+    82% pace and preserve at least three quarters of a chapter's budget.
+    """
+    base = round(target * 0.90)
+    surplus = max(0, spoken - math.ceil(completed * target * 0.82))
+    floor = max(math.ceil(target * 0.75), base - surplus)
+    return max(floor, min(target, count))
 
 
 def narration_size(beats):
