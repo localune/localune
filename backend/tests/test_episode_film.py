@@ -351,3 +351,15 @@ def test_reveal_veto_operates_on_shot_ids_and_resets_for_shorts():
         return dict(block=[dict(id=row["id"]) for row in packet["shots"] if row["line"] == 0])
 
     assert asyncio.run(timeline(check, "Race", parts, items, keys)) == [["b", 0, 1], ["a", 1, 1]]
+
+
+def test_rehearsal_budget_is_bounded_and_only_applied_to_later_drafts():
+    from app.episode_editor import draft_budget
+
+    assert draft_budget(225, 182, 0) == 225
+    assert draft_budget(225, 182, 1) == 225
+    assert draft_budget(225, 182, 2) * 0.82 <= 182
+    assert draft_budget(225, 110, 3) * 0.82 > 110
+    assert draft_budget(85, 106, 2) * 1.16 < 106
+    assert draft_budget(85, 102, 3) * 1.16 >= 102
+    assert draft_budget(85, 85, 3) == 85

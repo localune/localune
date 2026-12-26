@@ -425,9 +425,9 @@ class EpisodeEditor(StudioDirector):
             }
 
             def budget_for(lines):
-                if short:
-                    return target
-                return chapter_budget(target, narration_size(lines), index, len(previous.split()))
+                size = narration_size(lines)
+                goal = target if short else chapter_budget(target, size, index, len(previous.split()))
+                return draft_budget(goal, size, attempt)
 
             for attempt in range(4):
                 if short and attempt == 2:
@@ -565,6 +565,18 @@ def chapter_budget(target, count, completed, spoken):
     surplus = max(0, spoken - math.ceil(completed * target * 0.82))
     floor = max(math.ceil(target * 0.75), base - surplus)
     return max(floor, min(target, count))
+
+
+def draft_budget(goal, count, attempt):
+    """The chapter is still going to rehearsal. Do not pad or abandon a near miss.
+
+    Keep the usual word target for the first two drafts. For the last two,
+    allow up to another eight percent in either direction. line_check still
+    enforces its normal ratio against the adjusted target and every evidence rule.
+    """
+    if attempt < 2:
+        return goal
+    return max(math.ceil(goal * 0.92), min(count, math.floor(goal * 1.08)))
 
 
 def narration_size(beats):
