@@ -214,7 +214,7 @@ async def highlight(ask, chapters, packet, pages):
     ]
     existing = packet["already_commissioned_shorts"]
     result = await ask(
-        """Choose FOUR alternative standalone excerpts of the verified narration for a vertical clip. Give each a NEW short question naming the subject. Focus on the solution. Ask HOW something was done, not why a problem occurred. The audience has not seen the film. The answer must be in the LAST selected line. Select 3 to 5 complete lines in increasing order for each. Each option tells a different story. No other changes permitted. No story already told in earlier_shorts. Never combine unrelated actions. Return {"options":[{"question":"...?", "lines":[1,2,3]}]} with exactly the supplied IDs.""",
+        """Choose FOUR alternative standalone excerpts of the verified narration for a vertical clip. Give each a NEW short question including the exact subject name. State the proper name in full. Never open with an unexplained pronoun. Focus on the solution. Ask HOW something was done, not why a problem occurred. The audience has not seen the film. The answer must be in the LAST selected line. Select 3 to 5 complete lines in increasing order for each. Each option tells a different story. No other changes permitted. No story already told in earlier_shorts. Never combine unrelated actions. Return {"options":[{"question":"...?", "lines":[1,2,3]}]} with exactly the supplied IDs.""",
         dict(
             subject=packet["subject"],
             earlier_shorts=existing,
@@ -242,6 +242,11 @@ async def highlight(ask, chapters, packet, pages):
             proposal = Beat(
                 line=offer.get("question"), shot="Pending direction", sources=selected[0]["sources"]
             )
+            if (
+                len(packet["subject"].split()) <= 3
+                and packet["subject"].casefold() not in proposal.line.casefold()
+            ):
+                continue
             if len(proposal.line.split()) > 20 or not proposal.line.endswith("?"):
                 continue
             body = [Beat(**{k: b[k] for k in ("shot", "line", "sources")}) for b in selected]

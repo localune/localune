@@ -711,3 +711,35 @@ def test_supplement_cannot_override_a_primary_record_or_add_unverified_end(monke
     assert len(parts[0]["beats"]) == 4
     assert asyncio.run(hooks.resolution(*args))
     assert parts[0]["beats"][-1]["line"] == "The ferry docked the next day."
+
+
+def test_non_question_cast_introduction_survives_and_ending_is_not_repeated():
+    from app.episode_hooks import repeats_outcome
+
+    parts = [
+        dict(
+            vertical=False,
+            beats=[
+                dict(line=line, sources=[1])
+                for line in [
+                    "Emma and Maya board the ferry.",
+                    "The engines stop.",
+                    "The boat begins to drift.",
+                    "The tide turns.",
+                ]
+            ],
+        )
+    ]
+
+    async def ask(prompt, packet, limit):
+        assert packet["script"][0][0]["line"] == "Emma and Maya board the ferry."
+        return {}
+
+    assert not asyncio.run(
+        bookends(ask, [], dict(core_sources=[1]), parts, [0], SimpleNamespace(remit="story"), "River")
+    )
+    assert repeats_outcome(
+        "Then the cable snapped. The ferry drifted down the river.",
+        "The ferry drifted down the river that night.",
+    )
+    assert not repeats_outcome("The ferry drifted down the river.", "The ferry returned to its home port.")

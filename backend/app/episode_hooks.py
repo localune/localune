@@ -23,12 +23,27 @@ def outline(parts):
     return [dict(heading=p["title"], lines=[b["line"] for b in p["beats"]]) for p in parts]
 
 
+def repeats_outcome(a, b):
+    # Also catch a repeated sentence embedded in a longer cue. Avoid
+    # classifying a shared subject or a repeated date alone as a retelling.
+    def terms(line):
+        return {w for w in re.findall(r"[a-z]+", line.lower()) if len(w) >= 4}
+
+    first, second = terms(a), terms(b)
+    common = first & second
+    return len(common) >= 4 and len(common) >= 0.65 * min(len(first), len(second))
+
+
 async def bookends(ask, pages, pitch, parts, indexes, cfg, subject, retry=0):
     from app.episode_editor import Beat, echoed_openings, line_check, narration_size
 
     first, last = indexes[0], indexes[-1]
     vertical = parts[first]["vertical"]
     left, _ = edges(parts[first]["beats"])
+    if not vertical and not any("?" in b["line"] for b in parts[first]["beats"][:left]):
+        # A first statement often carries the cast or a crucial setup. Add
+        # the question in front of it instead of deleting the introduction.
+        left = 0
     # An edit can expose a second cold opening. Replace both questions
     # together, leaving an already checked introduction immediately after.
     if left < len(parts[first]["beats"]) and "?" in parts[first]["beats"][left]["line"]:
@@ -91,13 +106,22 @@ async def bookends(ask, pages, pitch, parts, indexes, cfg, subject, retry=0):
             return False
         revised.append((verified[0], proof[0]))
 
+    if right and repeats_outcome(parts[last]["beats"][right - 1]["line"], revised[1][0].line):
+        # The retained sentence has already delivered the proposed payoff.
+        # Do not keep both. Leave the original middle, provided the removed
+        # ending wasn't the only line on which this chapter depended.
+        if right >= 4 and (last != first or right - left >= 3):
+            revised = revised[:1]
+        else:
+            return False
+
     def as_beat(b):
         return Beat(**{k: b[k] for k in ("shot", "line", "sources")})
 
     for p in sorted({first, last}):
         body = [as_beat(b) for b in parts[p]["beats"]]
         if p == last:
-            body[right:] = [revised[1][0]]
+            body[right:] = [b for b, _ in revised[1:]]
         if p == first:
             body[:left] = [revised[0][0]]
         previous = " ".join(b["line"] for j, part in enumerate(parts) if j != p for b in part["beats"])
@@ -109,12 +133,12 @@ async def bookends(ask, pages, pitch, parts, indexes, cfg, subject, retry=0):
             return False
     new_count = sum(len(b.line.split()) for b, _ in revised)
     old_count = sum(len(b["line"].split()) for b in opening + ending)
-    if not vertical and new_count < old_count:
+    if not vertical and len(revised) > 1 and new_count < old_count:
         total = sum(len(b["line"].split()) for p in indexes for b in parts[p]["beats"])
         if total + new_count - old_count < min(total * 0.95, cfg.minutes * 150 * 0.9 * 0.82):
             return False
     shots = []
-    for p, (b, refs) in zip((first, last), revised, strict=True):
+    for p, (b, refs) in zip((first, last)[: len(revised)], revised, strict=True):
         shot = await direct(
             ask,
             [b],
@@ -198,7 +222,11 @@ async def package(ask, parts, pages, pitch, cfg, subject, save, recent):
     cuts = await challenge(ask, parts, pages, pitch["core_sources"])
     changes = []
     for indexes in [long, *[[p] for p in short]]:
-        if indexes[0] in performed and indexes[-1] in performed:
+        if (
+            indexes[0] in performed
+            and indexes[-1] in performed
+            and "?" in parts[indexes[0]]["beats"][0]["line"]
+        ):
             continue
         for attempt in range(3):
             try:
@@ -283,7 +311,7 @@ async def resolution(ask, parts, pages, pitch, cfg, subject, indexes):
         reports=[dict(id=p["id"], text=p["text"]) for p in pages[:6]],
     )
     verdict = await ask(
-        """Has the viewer actually heard the concrete outcome? Reaching a milestone, describing a danger, or saying they eventually returned in general terms is insufficient. A film should end on the specific witnessed result requested in the brief, a short on the actual answer to its own opening or final uncertainty. If we have already heard that ending return {"resolved":true}. Otherwise propose one missing spoken sentence: show the final physical outcome and resolve the uncertainty using only confirmed facts from the numbered reports. No times, durations, superlatives, recap or metaphor. Use at most 18 words. Return {"resolved":false,"line":"new final sentence","sources":[1]}.""",
+        """Has the viewer actually heard the concrete outcome? Reaching a milestone, describing a danger, or saying they eventually returned in general terms is insufficient. A film should end on the specific witnessed result requested in the brief, a short on the actual answer to its own opening. Never extend a short to cover a broader ending or the end of the main film. If we have already heard that ending return {"resolved":true}. Otherwise propose one missing spoken sentence: show the final physical outcome and resolve the uncertainty using only confirmed facts from the numbered reports. No times, durations, superlatives, recap or metaphor. Use at most 18 words. Return {"resolved":false,"line":"new final sentence","sources":[1]}.""",
         request,
         600,
     )
@@ -307,7 +335,7 @@ async def resolution(ask, parts, pages, pitch, cfg, subject, indexes):
         packet,
         150,
     )
-    if confirmed.get("accept") is not True:
+    if confirmed.get("accept") is not True or repeats_outcome(end[-1]["line"], checked[0].line):
         return False
     voice = [Beat(**{k: b[k] for k in ("shot", "line", "sources")}) for b in end] + checked
     count = narration_size(voice)
