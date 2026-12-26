@@ -282,3 +282,72 @@ def test_pillarboxed_film_leader_cannot_count_as_motion():
         samples.append((i / 5, gray))
     with pytest.raises(ValueError, match="motion"):
         best_window(samples)
+
+
+def test_performance_pass_rechecks_claims_and_requires_an_independent_read(monkeypatch):
+    import copy
+
+    from app import episode_performance as performance
+
+    lines = [
+        "Why was the River Gate opened so late that night?",
+        "Farmers near the estuary had already moved their cattle up the hill in anticipation of a significant flood.",
+        "The engineers watched the water reach the red mark on the western wall of the old lock.",
+        "The team had to wait for the tide to turn before they could open up the sluice gates.",
+        "By midnight the current was finally running out to sea, carrying the flood water away from town.",
+    ]
+    source = [dict(text=t, sources=[1, 2]) for t in lines]
+    pages = [dict(id=n, text="Report " + str(n), publisher=str(n)) for n in (1, 2)]
+    parts = [dict(title="Crossing", beats=[dict(line="Old copy.")], vertical=True)]
+    original = copy.deepcopy(parts)
+    pitch = dict(chapters=[], shorts=["Gate"], core_sources=[1, 2])
+    decisions = iter([False, False, False, True])
+    checks = []
+
+    async def verify(ask, beats, *args):
+        checks.append(len(beats))
+        return beats, [[dict(excerpt="proof")] for _ in beats]
+
+    async def ask(prompt, packet, limit):
+        if prompt == performance.TAKE:
+            return dict(paragraphs=source)
+        if prompt == performance.REVIEW:
+            return dict(keep=next(decisions))
+        return dict(
+            shots=[dict(index=s["index"], picture=f"Sea wall {s['index']}") for s in packet["locked"]]
+        )
+
+    async def save(stage, **values):
+        pass
+
+    monkeypatch.setattr(performance, "check_claims", verify)
+    for expected in [[], [0]]:
+        assert (
+            asyncio.run(
+                performance.rehearse(
+                    ask, parts, pages, pitch, SimpleNamespace(minutes=4, remit="film"), "River Gate", save
+                )
+            )
+            == expected
+        )
+        if not expected:
+            assert parts == original
+    assert len(checks) == 4
+    assert all(b["passages"] == [dict(excerpt="proof")] for b in parts[0]["beats"])
+
+
+def test_reveal_veto_operates_on_shot_ids_and_resets_for_shorts():
+    from app.episode_film_check import timeline
+
+    parts = [
+        dict(vertical=v, beats=[dict(line="The race begins."), dict(line="The team wins.")])
+        for v in (False, True)
+    ]
+    keys = [("b", 0, 1), ("a", 0, 0), ("a", 1, 1)]
+    items = [(k, {"reel": "The win", "observation": "Team on podium"}) for k in keys]
+
+    async def check(prompt, packet, limit):
+        assert len(packet["narration"]) == 2
+        return dict(block=[dict(id=row["id"]) for row in packet["shots"] if row["line"] == 0])
+
+    assert asyncio.run(timeline(check, "Race", parts, items, keys)) == [["b", 0, 1], ["a", 1, 1]]

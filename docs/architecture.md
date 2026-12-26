@@ -2194,7 +2194,11 @@ chapters can contribute spare narration time to shorter later chapters.
 The assembled film and standalone shorts can receive a joint review for
 missing outcomes and inconsistent claims. Changes are checked again
 against excerpts and receive new camera directions before adoption.
-The editor commissions a cold opening and payoff together for each cut.
+The editor can rehearse a new continuous reading of each chapter and
+short from the evidence behind the draft. It verifies the new lines,
+checks the opening, reviews the whole passage and directs new shots
+before adopting it. If the opening pass did not succeed, the editor
+commissions a cold opening and payoff together for that cut.
 It checks each proposed change separately and applies the pair only when
 both can be substantiated and directed. It pitches titles and short
 thumbnail headlines from the resulting script. A separate read selects
@@ -2242,7 +2246,8 @@ Reviewed footage may run to the end of the voice cue, up to 340 frames
 at 30 fps. The episode records moving archive frames per cut separately
 from total archive time including photographs. When a local vision review
 proposes movie excerpts, a separate local text review compares the blind
-observations with the narrated setting and phase. It can veto an excerpt
+observations with the narrated setting and phase. A second comparison
+with the script in order checks for premature reveals. It can veto an excerpt
 independently for each cut, but cannot add a new placement. Missing or
 failed decisions exclude that footage. The episode producer can enqueue a
 local vision review before commissioning the chapters. A blind inspection

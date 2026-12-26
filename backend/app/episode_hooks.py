@@ -6,9 +6,9 @@ from app.episode_evidence import check_claims
 from app.episode_script import complete_read, direct, sentence_end
 from app.providers import ProviderError
 
-ENDS = """You're the cold-open editor for a YouTube documentary. This cut must work for someone scrolling past who knows nothing about it. Replace ONLY the first and last complete sentences (opening and ending fields). The middle is locked. Start in the middle of the most counterintuitive, verifiable problem. Make the first breath count. Include the proper name of the subject in the opening line. If the following line is already a question, use a short statement instead. A sharp question that sounds impossible or two facts in collision, not a general introduction. Leave a real reason to watch. Do not spend the solution. Make the next sentence feel inevitable; don't repeat it. Finish with one physical payoff that answers the opening and makes the first image mean something different. Preserve the actual outcome and any named participants being introduced. No recap, moral, abstractions, praise, stock drama or call to action. Each end should be 7–17 words. In a short keep both together within the original word count if possible. No direct quotes or exact times. Keep it natural to say. Use only facts established in this cut. Cite numbered source IDs from the script. Different cuts need different questions. Return {"opening":{"line":"spoken line","sources":[1]},"ending":{"line":"spoken line","sources":[1]}}."""
+ENDS = """You're the cold-open editor for a YouTube documentary. This cut must work for someone scrolling past who knows nothing about it. Replace ONLY the first and last complete sentences (opening and ending fields). The middle is locked. Start in the middle of the most counterintuitive, verifiable problem. Make the first breath count. Include the proper name of the subject in the opening line. Use a question as the opening. If the following line is already a question, use a short statement instead. A sharp question that sounds impossible or two facts in collision, not a general introduction. Leave a real reason to watch. Do not spend the solution. Make the next sentence feel inevitable; don't repeat it. Finish with one physical payoff that answers the opening and makes the first image mean something different. Preserve the actual outcome and any named participants being introduced. No recap, moral, abstractions, praise, stock drama or call to action. Each end should be 7–17 words. In a short keep both together within the original word count if possible. No direct quotes or exact times. Keep it natural to say. Use only facts established in this cut. Cite numbered source IDs from the script. Different cuts need different questions. Return {"opening":{"line":"spoken line","sources":[1]},"ending":{"line":"spoken line","sources":[1]}}."""
 
-SELL = """Pitch this finished documentary to a skeptical viewer who has never heard the story. Give three genuinely different YouTube title and thumbnail pairs. Be bold enough to stop a scroll. Find the defensible contradiction, the ludicrously ordinary object with enormous stakes, or the choice people might argue about. One angle per pair. Promise a specific discovery the viewer actually gets. Hide the solution. Prefer plain spoken language and strong verbs, no chapter labels, template mysteries, vague drama, fabricated quotes, accusations, invented numbers or hype. Titles under 68 characters. The cover has ONLY 2–4 short words and should add a second thought rather than repeat the title. Give each chapter a different concise heading. For each standalone short pitch three titles specific to its own twist. Use only what's said, not the brief. Return {"pairs":[{"title":"headline","cover":"two words"}],"chapters":["heading"],"shorts":[["first title","second title","third title"]]} in script order."""
+SELL = """Pitch this finished documentary to a skeptical viewer who has never heard the story. Give three genuinely different YouTube title and thumbnail pairs. Be bold enough to stop a scroll. Find the defensible contradiction, the ludicrously ordinary object with enormous stakes, or the choice people might argue about. One angle per pair. Promise a specific discovery the viewer actually gets. Hide the solution. Prefer plain spoken language and strong verbs, no chapter labels, template mysteries, vague drama, fabricated quotes, accusations, invented numbers or hype. Every main title names the actual subject. Make at least two options questions. Titles under 68 characters. The cover has ONLY 2–4 short words. Use a short provocative spoken question or a stark physical contradiction. No abstracts or adjectives. It adds a second thought to the title. Give each chapter a different concise heading. For each standalone short pitch three titles specific to its own twist as a flat array of strings for that short, one row per short in shorts. Do not reuse the working heading. Use only what's said, not the brief. Return {"pairs":[{"title":"headline","cover":"two words"}],"chapters":["heading"],"shorts":[["first title","second title","third title"]]} in script order."""
 
 SELECT = """Choose the strongest honest promise for each video after reading its opening AND its payoff. Check every claim and implication against the actual cut. Reject misleading numbers, manufactured controversies, quotations, mismatched solutions and titles or covers that could fit any story. Prefer a surprising specific contradiction over a description. Would an unfamiliar viewer immediately understand what is at stake? Does the thumbnail provoke curiosity without repeating the title? Choose by ZERO-BASED index in each candidate list. Use -1 for no truthful option. Return {"main":0,"shorts":[0],"chapters_accurate":true}."""
 
@@ -155,6 +155,8 @@ def adopt(parts, pitch, choices, decision, recent):
     short = [v for v in parts if v["vertical"]]
     picked = decision.get("shorts")
     offered = choices.get("shorts")
+    if isinstance(offered, list) and len(offered) == len(short):
+        offered = [row.get("titles") if isinstance(row, dict) else row for row in offered]
     if isinstance(picked, list) and isinstance(offered, list) and len(picked) == len(offered) == len(short):
         labels = [clean(choice(rows, index), 75) for rows, index in zip(offered, picked, strict=True)]
         if all(labels) and len({pitch["title"].casefold(), *(t.casefold() for t in labels)}) == 1 + len(
@@ -167,8 +169,13 @@ def adopt(parts, pitch, choices, decision, recent):
 async def package(ask, parts, pages, pitch, cfg, subject, save, recent):
     long = [p for p, v in enumerate(parts) if not v["vertical"]]
     short = [p for p, v in enumerate(parts) if v["vertical"]]
+    from app.episode_performance import rehearse
+
+    performed = await rehearse(ask, parts, pages, pitch, cfg, subject, save)
     changes = []
     for indexes in [long, *[[p] for p in short]]:
+        if indexes[0] in performed:
+            continue
         try:
             if await bookends(ask, pages, pitch, parts, indexes, cfg, subject):
                 changes.append(indexes[0])
@@ -183,4 +190,31 @@ async def package(ask, parts, pages, pitch, cfg, subject, save, recent):
         adopt(parts, pitch, options, verdict, recent)
     except (ValueError, ProviderError):
         pass
+    for i in short:
+        try:
+            brief = dict(subject=subject, script=outline([parts[i]])[0]["lines"])
+            proposed = await ask(
+                """Write three scroll-stopping English titles for this standalone video. Be specific. Lead with the surprising object, an impossible choice or a counterintuitive question. Promise the actual reveal in this very short script without spoiling it. No fake urgency or generic chapter headings. Each title is a full question under 65 characters. Return {"titles":["question one?","question two?","question three?"]}.""",
+                brief,
+                380,
+            )
+            values = proposed.get("titles")
+            if not isinstance(values, list):
+                continue
+            titles = [clean(t, 73) for t in values[:3]]
+            selected = await ask(
+                """Which numbered title is most intriguing and fully supported by this script? Reject exaggerations. Check the implication of the question. Use a ZERO based integer or -1 if none. Return {"winner":0}.""",
+                dict(**brief, choices=[dict(id=j, title=t) for j, t in enumerate(titles)]),
+                160,
+            )
+            name = choice(titles, selected.get("winner"))
+            if (
+                name
+                and name.endswith("?")
+                and name.casefold()
+                not in {pitch["title"].casefold(), *(part["title"].casefold() for part in parts)}
+            ):
+                parts[i]["title"] = name
+        except (ValueError, ProviderError):
+            continue
     await save("written", parts=list(parts), pitch=dict(pitch), bookends=changes)
