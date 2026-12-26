@@ -534,6 +534,10 @@ class EpisodeEditor(StudioDirector):
                 }
             )
             await save("written", parts=list(parts))
+        if scout and scout.items:
+            from app.episode_continuity import assemble_read
+
+            await assemble_read(ask, parts, pages, pitch, cfg, headline, save)
         return scout
 
 

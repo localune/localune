@@ -289,3 +289,81 @@ def test_group_print_keeps_all_edges_clear_of_titles_and_captions():
             render = team_print(im, (w, h), cue, t, "Archive")
             region = render.crop((px, py, px + ref.width, py + ref.height))
             assert not ImageChops.difference(region, ref).getbbox()
+
+
+def test_group_introduction_compares_members_and_never_uses_unverified_labels():
+    from dataclasses import replace
+
+    from app.episode_paper_edit import introduce
+
+    a = replace(candidate(), description="Crew of Harris and Shaw.")
+    b = replace(candidate(), description="Crew of Harris and Wells.")
+    parts = [dict(vertical=False, beats=[dict(line="Harris and Shaw left on a long journey.")])]
+
+    async def choose(prompt, packet, limit):
+        assert len(packet["portraits"]) == 2 and packet["opening"][0]["id"] == 0
+        return dict(portrait=0, names=["Harris", "Shaw"], lines=[0, 5])
+
+    def choose_from(items):
+        return asyncio.run(introduce(choose, "Survey", items, ["Harris and Shaw."], parts))
+
+    assert choose_from([a, b]) == (a, [(300, (0, 0))])
+    assert not choose_from([b, a])
+
+
+def test_read_through_rejects_out_of_scope_or_invalid_rewrites():
+    from app.episode_continuity import parse_changes
+
+    parts = {1: dict(beats=[{}])}
+    good = dict(part=1, index=0, sources=[4], line="They crossed the ice.")
+    for invalid in [
+        dict(part=0),
+        dict(index=1),
+        dict(line=None),
+        dict(part=True),
+        dict(sources=[9]),
+        dict(sources=[4, True]),
+    ]:
+        assert not parse_changes({"changes": [{**good, **invalid}]}, parts, [dict(id=4)])
+    assert parse_changes({"changes": [good]}, parts, [dict(id=4)])[1][0]["line"] == good["line"]
+
+
+def test_narrative_article_pass_keeps_outcome_without_splicing_search_phrases():
+    from app.episode_archive import public_subjects
+    from app.http_fetch import _excerpt
+
+    body = (
+        "The investigation started at the river."
+        + "".join(f" A team explored section number {i} of the river." for i in range(225))
+        + " They located the missing boat and brought everybody home."
+    )
+    url = "https://example.org/stories"
+    data = ("<main>" + body + "</main>").encode()
+    report = _excerpt(url, 200, "text/html", data, False, article=True)
+    assert (
+        len(report["text"]) <= 7800
+        and report["text"].startswith("The investigation")
+        and report["text"].endswith("everybody home.")
+    )
+    assert " […] " in report["text"]
+    assert _excerpt(url, 200, "text/html", data, False)["text"] == body[:8000]
+    assert public_subjects(["first second"], [dict(text="The first […] second step")]) == []
+
+
+def test_matched_object_does_not_authorize_another_phase():
+    from app.episode_paper_edit import check_events
+
+    c = candidate()
+    parts = [dict(beats=[dict(line="The survey team set out."), dict(line="The expedition came to an end.")])]
+
+    async def veto(_, packet, limit):
+        assert packet["pairs"][0]["voice_now"] == "The survey team set out."
+        return dict(
+            checks=[
+                dict(id=0, same=False, spoken="departure", shown="arrival"),
+                dict(id=1, same=True, spoken="return", shown="arrival"),
+            ]
+        )
+
+    result = asyncio.run(check_events(veto, "Survey", parts, {c: [(9, (0, 0)), (2, (0, 1))]}))
+    assert result == {c: [(2, (0, 1))]}

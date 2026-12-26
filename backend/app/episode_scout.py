@@ -39,9 +39,11 @@ STOP = set(
 def inventory(items, anchor):
     """Favor event-specific records. Do not let alternate scans take over the board."""
     unique = {}
+    aliases = set()
     title_counts = Counter()
     for c in items:
-        if c.page in unique or title_counts[c.title] >= 3:
+        alias = c.page.casefold() if c.provider == "NASA" else c.page
+        if alias in aliases or title_counts[c.title] >= 3:
             continue
         if re.search(r"\bportrait\b", c.title, re.I) and not re.search(
             r"\b(crew|team|group|staff)\b", c.title, re.I
@@ -53,6 +55,7 @@ def inventory(items, anchor):
             re.I,
         ):
             continue
+        aliases.add(alias)
         title_counts[c.title] += 1
         unique[c.page] = c
 
@@ -205,7 +208,7 @@ async def fill_catalog(scout, parts, pages, ask, check):
     scout.items = inventory(catalog, base)
 
 
-async def develop(scout, parts, ask, save, check, store, *, cache=None, pages=()):
+async def develop(scout, parts, ask, save, check, store, *, cache=None, pages=(), groups=False):
     from app.episode_archive import guarded
     from app.episode_paper_edit import arrange
 
@@ -214,7 +217,7 @@ async def develop(scout, parts, ask, save, check, store, *, cache=None, pages=()
     links = connections(parts, scout.items, anchor)
     guard = partial(guarded, check=check)
     if pages and scout.terms and links:
-        links = await arrange(ask, scout.terms[0], pages, parts, links)
+        links = await arrange(ask, scout.terms[0], pages, parts, links, groups=groups)
     await save(
         "archive",
         archive=[],

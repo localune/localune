@@ -27,7 +27,9 @@ def words(s):
 
 def public_subjects(values, pages):
     """The model proposes nouns, but only contiguous public phrases leave this machine."""
-    corpus = [" " + " ".join(words(row["text"])) + " " for row in pages]
+    corpus = [
+        " " + " ".join(words(fragment)) + " " for row in pages for fragment in row["text"].split(" […] ")
+    ]
     terms = []
     for value in values[:12] if isinstance(values, list) else []:
         if not isinstance(value, str) or len(value) > 80:
@@ -318,7 +320,15 @@ async def gather_stock(session, run, database, ask, save, scout=None, *, budget=
         await fill_catalog(scout, parts, run.metadata_json["pages"], ask, check)
         cache = await database(lambda: available(session, run, scout.items))
         return await develop(
-            scout, parts, ask, save, check, store, cache=cache, pages=run.metadata_json["pages"]
+            scout,
+            parts,
+            ask,
+            save,
+            check,
+            store,
+            cache=cache,
+            pages=run.metadata_json["pages"],
+            groups=run.parameters["episode"].get("archive_groups") is True,
         )
     await select_stock(
         ask,

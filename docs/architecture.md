@@ -2186,7 +2186,13 @@ for the central event. It can compare a chapter against extracts ordered
 by the model, redraft an entire passage and check the new lines against
 sources again. These checks reduce errors but do not establish truth or
 guarantee the independence of publishers. An editor should verify the
-source notes before publication.
+source notes before publication. For long articles the documentary
+reader samples sentences throughout a bounded window. Omitted stretches
+are marked and cannot be joined into a new catalog phrase. Earlier
+chapters can contribute spare narration time to shorter later chapters.
+The assembled film and standalone shorts can receive a joint review for
+missing outcomes and inconsistent claims. Changes are checked again
+against excerpts and receive new camera directions before adoption.
 
 For eligible local GPU models the editor requests up to 32,768 tokens
 within the hardware budget for the evidence and writing passes. Existing
@@ -2200,7 +2206,10 @@ work. Catalog labels are untrusted hints. Where the first page contains
 many matches the editor can read up to four pages of the principal photo
 collection within the same request budget. A local model compares captions
 against source excerpts, neighboring sentences and locked lines. Its edit
-plan can only reference bounded catalog and line indices. Where a catalog
+plan can only reference bounded catalog and line indices. A second
+pass over larger selections compares the event and phase shown with
+the spoken moment. For a group introduction, two reported names must
+also appear in the caption before the image can be nominated. Where a catalog
 caption is available, a generic illustration requires another visual check
 for changes of subject, setting or event. The editor records normalized local excerpts
 with provenance. After the script is locked, sparse scenes get another

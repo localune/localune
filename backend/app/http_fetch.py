@@ -310,7 +310,7 @@ def _excerpt(url, status, content_type, body, truncated, *, article=False):
     if "html" in ctype or _looks_like_html(text):
         if article:
             text = _article_body(text)
-        result["text"], result["links"] = _html_excerpt(text, url)
+        result["text"], result["links"] = _html_excerpt(text, url, article=article)
     else:
         result["text"] = text[:MAX_TEXT]
         if len(text) > MAX_TEXT:
@@ -323,7 +323,7 @@ def _looks_like_html(text):
     return start.startswith("<!doctype html") or start.startswith("<html")
 
 
-def _html_excerpt(text, url):
+def _html_excerpt(text, url, *, article=False):
     cleaned = re.sub(r"(?is)<(script|style|noscript)\b.*?>.*?</\1>", " ", text)
     links, seen = [], set()
     origin = urlsplit(url)
@@ -337,7 +337,41 @@ def _html_excerpt(text, url):
         links.append(absolute)
         if len(links) == MAX_LINKS:
             break
-    return _plain(cleaned, MAX_TEXT), links
+    return (_article_excerpt(_plain(cleaned, MAX_TEXT * 4)) if article else _plain(cleaned, MAX_TEXT)), links
+
+
+def _article_excerpt(text, limit=7800):
+    """Sample intact sentences throughout a long record instead of losing the outcome."""
+    if len(text) <= limit:
+        return text
+    # Ignore long navigation runs and repetitive sidebars where possible.
+    # Keep abbreviations with the phrases they belong to.
+    passages = re.split(r'(?<=[.!?])\s+(?=[“"A-Z0-9])', text)
+    if len(passages) < 8:
+        return text[:limit]
+    # Group short fragments rather than breaking personal names or decimals.
+    units = []
+    for phrase in passages:
+        if units and (len(units[-1]) < 35 or re.search(r"\b(?:[A-Z]|Mr|Dr|Ms|St|No)\.$", units[-1])):
+            units[-1] += " " + phrase
+        else:
+            units.append(phrase)
+    used = 0
+    selected = []
+    previous = -1
+    separator = " […] "
+    units = [u for u in units if 24 <= len(u) <= 950 and u.endswith((".", "?", "!"))]
+    for i, unit in enumerate(units):
+        allowance = limit * (0.14 + 0.86 * (i + 1) / len(units))
+        joiner = "" if not selected else " " if i == previous + 1 else separator
+        if i < len(units) - 1:
+            allowance = min(allowance, limit - len(units[-1]) - len(separator))
+        if used + len(unit) + len(joiner) > allowance:
+            continue
+        selected.append(joiner + unit)
+        used += len(joiner) + len(unit)
+        previous = i
+    return "".join(selected) if used >= limit * 0.5 else text[:limit]
 
 
 def _plain(value, limit):
