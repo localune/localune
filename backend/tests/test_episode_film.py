@@ -363,3 +363,96 @@ def test_rehearsal_budget_is_bounded_and_only_applied_to_later_drafts():
     assert draft_budget(85, 106, 2) * 1.16 < 106
     assert draft_budget(85, 102, 3) * 1.16 >= 102
     assert draft_budget(85, 85, 3) == 85
+
+
+def test_rehearsal_extends_the_body_only_at_verified_sentence_boundaries(monkeypatch):
+    from app import episode_performance as performance
+    from app.episode_editor import Beat
+
+    lines = [
+        Beat(line=s, shot="Water gauge", sources=[1])
+        for s in ("Why did the tide turn?", "Rain kept", "falling.", "It stopped at dawn.")
+    ]
+    proof = [[dict(start=i)] for i in range(len(lines))]
+    packet = dict(subject="Tide", sources=[dict(id=1)])
+    extra = "Water flowed back into the canal."
+
+    async def ask(prompt, packet, limit):
+        assert prompt == performance.FILL
+        assert packet["allowed_after"] == [0, 2]
+        return dict(paragraphs=[dict(after=i, text=extra, sources=[1]) for i in (False, 3, 1, 2, 2)])
+
+    calls = []
+
+    async def verify(_, beats, *args):
+        calls.append(beats[0].line)
+        return beats, [[dict(start=44)]]
+
+    monkeypatch.setattr(performance, "check_claims", verify)
+    edited, refs = asyncio.run(performance.expand(ask, lines, proof, packet, [], [1], 50))
+    assert calls == [extra]
+    assert [b.line for b in edited] == [b.line for b in lines[:-1]] + [extra, lines[-1].line]
+    assert [p[0]["start"] for p in refs] == [0, 1, 2, 44, 3]
+    assert len(lines) == len(proof) == 4
+
+
+def test_rehearsal_can_recover_the_assigned_mystery_from_a_discarded_source():
+    from app.episode_performance import reports
+
+    pages = [
+        dict(id=1, publisher="a", text="A story about a weir."),
+        dict(id=2, publisher="b", text="The engineer repaired the broken lighthouse bulb."),
+    ]
+    draft = dict(beats=[dict(passages=[dict(page=1, start=0, excerpt="Weir")])])
+    assert [p["id"] for p in reports(draft, pages, [1])] == [1]
+    result = reports(draft, pages, [1], "Why was the lighthouse dark?")
+    assert result[1]["text"] == pages[1]["text"]
+
+
+def test_rewritten_fact_cannot_replace_the_hook_with_an_overview(monkeypatch):
+    from app import episode_hooks
+
+    parts = [
+        dict(
+            vertical=True,
+            beats=[
+                dict(line=s, sources=[1])
+                for s in ("The sky was dark.", "The dam broke.", "The leaves floated away.")
+            ],
+        )
+    ]
+
+    async def verify(_, lines, *args):
+        return [lines[0].model_copy(update={"line": "This is a story about a disaster."})], [[dict(start=1)]]
+
+    monkeypatch.setattr(episode_hooks, "check_claims", verify)
+
+    async def ask(*args):
+        return dict(
+            opening=dict(line="What went wrong by the river?", sources=[1]),
+            ending=dict(line="The sky was still dark.", sources=[1]),
+        )
+
+    assert not asyncio.run(
+        bookends(ask, [], dict(core_sources=[1]), parts, [0], SimpleNamespace(remit="story"), "River")
+    )
+    assert parts[0]["beats"][0]["line"] == "The sky was dark."
+
+
+def test_duplicate_short_review_checks_solution_and_previous_index():
+    from app.episode_performance import same_story
+
+    results = iter(
+        [
+            dict(duplicate_of=True, solution="pump"),
+            dict(duplicate_of=0),
+            dict(duplicate_of=1, solution="gate"),
+            dict(duplicate_of=0, solution="gate"),
+        ]
+    )
+
+    async def ask(prompt, packet, limit):
+        return next(results)
+
+    assert asyncio.run(same_story(ask, ["pump"], "pump"))
+    assert [asyncio.run(same_story(ask, ["pump"], "water")) for _ in range(4)] == [False, False, False, True]

@@ -23,14 +23,14 @@ def outline(parts):
     return [dict(heading=p["title"], lines=[b["line"] for b in p["beats"]]) for p in parts]
 
 
-async def bookends(ask, pages, pitch, parts, indexes, cfg, subject):
+async def bookends(ask, pages, pitch, parts, indexes, cfg, subject, retry=0):
     from app.episode_editor import Beat, echoed_openings, line_check, narration_size
 
     first, last = indexes[0], indexes[-1]
     vertical = parts[first]["vertical"]
     left, _ = edges(parts[first]["beats"])
     _, right = edges(parts[last]["beats"])
-    if first == last and left >= right:
+    if left == len(parts[first]["beats"]) or (first == last and left >= right):
         return False
     opening = parts[first]["beats"][:left]
     ending = parts[last]["beats"][right:]
@@ -44,6 +44,9 @@ async def bookends(ask, pages, pitch, parts, indexes, cfg, subject):
         editorial_brief=cfg.remit,
         format="standalone short" if vertical else "documentary",
         opening=lines(opening),
+        feedback="Use a simpler, directly documented question and payoff. Previous pair could not be substantiated. Choose different wording."
+        if retry
+        else "",
         ending=lines(ending),
         script=[lines(parts[p]["beats"]) for p in sample],
         avoid_openings=[
@@ -68,6 +71,14 @@ async def bookends(ask, pages, pitch, parts, indexes, cfg, subject):
     for b in candidates:
         verified, proof = await check_claims(ask, [b], pages, pitch["core_sources"], subject)
         if len(verified) != 1 or not sentence_end(verified[0].line):
+            return False
+        if (
+            b is candidates[0]
+            and "?" not in verified[0].line
+            and "?" not in parts[first]["beats"][left]["line"]
+        ):
+            return False
+        if b is candidates[1] and "?" in verified[0].line:
             return False
         revised.append((verified[0], proof[0]))
 
@@ -174,13 +185,15 @@ async def package(ask, parts, pages, pitch, cfg, subject, save, recent):
     performed = await rehearse(ask, parts, pages, pitch, cfg, subject, save)
     changes = []
     for indexes in [long, *[[p] for p in short]]:
-        if indexes[0] in performed:
+        if indexes[0] in performed and indexes[-1] in performed:
             continue
-        try:
-            if await bookends(ask, pages, pitch, parts, indexes, cfg, subject):
-                changes.append(indexes[0])
-        except (ValueError, ProviderError):
-            continue
+        for attempt in range(3):
+            try:
+                if await bookends(ask, pages, pitch, parts, indexes, cfg, subject, attempt):
+                    changes.append(indexes[0])
+                    break
+            except (ValueError, ProviderError):
+                continue
     packet = dict(
         subject=subject, film=outline([parts[i] for i in long]), shorts=outline([parts[i] for i in short])
     )
