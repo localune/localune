@@ -817,7 +817,7 @@ def test_final_reader_cannot_rewrite_or_invent_sentence_ids():
     assert final == [("Why was the river rising? Both boats made it home.", checked[0][1])]
 
 
-def test_camera_slots_are_local_and_only_missing_directions_are_repaired():
+def test_camera_slots_reset_on_stall_and_only_missing_directions_are_repaired():
     from app.episode_editor import Beat
     from app.episode_script import direct
 
@@ -827,7 +827,8 @@ def test_camera_slots_are_local_and_only_missing_directions_are_repaired():
         if "locked" not in packet:
             assert packet["line"] == beats[7].line
             return dict(picture="A boat crosses the inlet.")
-        assert packet["locked"][0]["index"] == 0
+        if packet["locked"][0]["index"] != 0:
+            return dict(shots=[])
         return dict(
             shots=[
                 dict(index=m["index"], picture="A photo of " + m["line"])

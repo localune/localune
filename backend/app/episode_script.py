@@ -156,6 +156,7 @@ async def direct(ask, beats, data, *, passages=None):
 
     for previous in data.get("prior_shots", []):
         seen.add(signature(previous))
+    stalled = False
     for _ in range(4 + (len(beats) - 1) // 6):
         missing = [{"index": i, "line": b.line} for i, b in enumerate(beats) if i not in pictures]
         if not missing:
@@ -163,6 +164,9 @@ async def direct(ask, beats, data, *, passages=None):
         # Narrow the assignment so the model cannot drift several sentences
         # ahead of the sound track. A single still generator sees no other cuts.
         missing = missing[:6]
+        # Preserve absolute indices unless a pass failed to fill any positions.
+        slots = {slot if stalled else row["index"]: row for slot, row in enumerate(missing)}
+        stalled = True
         packet = await ask(
             CAMERA,
             {
@@ -177,7 +181,7 @@ async def direct(ask, beats, data, *, passages=None):
                         "line": m["line"],
                         "context_only": " ".join(b.line for b in beats[max(0, m["index"] - 2) : m["index"]]),
                     }
-                    for slot, m in enumerate(missing)
+                    for slot, m in slots.items()
                 ],
             },
             2400,
@@ -188,9 +192,9 @@ async def direct(ask, beats, data, *, passages=None):
             if not isinstance(row, dict) or type(row.get("index")) is not int:
                 continue
             slot, picture = row["index"], row.get("picture")
-            if not 0 <= slot < len(missing):
+            if slot not in slots:
                 continue
-            index = missing[slot]["index"]
+            index = slots[slot]["index"]
             if not isinstance(picture, str) or not 8 <= len(picture.strip()) <= 650:
                 continue
             words = signature(picture)
@@ -199,6 +203,7 @@ async def direct(ask, beats, data, *, passages=None):
                 and index not in pictures
                 and not any(len(prior & words) >= 0.85 * len(prior | words) for prior in seen)
             ):
+                stalled = False
                 pictures[index] = picture.strip()
                 seen.add(words)
                 directions[index] = treatment(beats[index].line, row)
