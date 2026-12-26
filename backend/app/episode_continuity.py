@@ -366,3 +366,70 @@ async def locations(ask, part):
             ):
                 fixes[i] = dict(line=line.strip(), sources=beats[i]["sources"], remove=phrase)
     return fixes
+
+
+async def challenge(ask, parts, pages, core):
+    """Check the final read against central reports, not just its chosen snippets."""
+    from app.episode_editor import Beat, line_check, narration_size
+
+    main = [dict(page=p["id"], text=p["text"]) for p in pages if p["id"] in core][:3]
+    cuts = []
+    for p, part in enumerate(parts):
+        body = part["beats"]
+        if len(body) <= 4:
+            continue
+        rows = [
+            dict(
+                id=i,
+                line=b["line"],
+                central=bool(set(core).intersection(b["sources"])),
+                other=[h["excerpt"] for h in b.get("passages", []) if h["page"] not in core][:2],
+            )
+            for i, b in enumerate(body)
+        ]
+        try:
+            result = await ask(
+                """Compare the spoken lines with the central reports. Prioritize direct, quantified observations over dramatic retellings. Look for discrepancies in measurements, signs, units, timing, locations, medical details, and causal claims. A rhetorical question, hypothetical scenario or possible risk in a secondary report does NOT establish that an event occurred. A dramatic claim or precise number specific to one secondary report needs corroboration. Also find any dispensable recap, consecutive repetition or premature spoiler. Identify only self-contained lines safe to omit while leaving the story coherent. Never cut the introduction of the actual participants. Return {"omit":[{"id":2,"why":"exact conflict or redundancy"}]} in priority order, or an empty array.""",
+                dict(central_reports=main, script=rows),
+                850,
+            )
+        except (ValueError, ProviderError):
+            continue
+        choices = result.get("omit")
+        if not isinstance(choices, list):
+            continue
+        drop = set()
+        before = sum(len(b["line"].split()) for b in body)
+        for choice in choices[:5]:
+            if (
+                not isinstance(choice, dict)
+                or not isinstance(choice.get("why"), str)
+                or not choice["why"].strip()
+            ):
+                continue
+            i = choice.get("id")
+            if (
+                type(i) is not int
+                or not 0 <= i < len(body) - 1
+                or (i == 0 and (not p or part["vertical"]))
+                or i in drop
+                or not independent(body, i)
+            ):
+                continue
+            kept = [
+                Beat(**{k: b[k] for k in ("shot", "line", "sources")})
+                for j, b in enumerate(body)
+                if j != i and j not in drop
+            ]
+            count = narration_size(kept)
+            if count < before * 0.75 or not complete_read(kept):
+                continue
+            try:
+                line_check(kept, pages, "", count)
+            except ValueError:
+                continue
+            drop.add(i)
+        if drop:
+            part["beats"] = [b for j, b in enumerate(body) if j not in drop]
+            cuts.extend((p, i) for i in sorted(drop))
+    return cuts

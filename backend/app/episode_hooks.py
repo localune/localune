@@ -192,9 +192,10 @@ async def package(ask, parts, pages, pitch, cfg, subject, save, recent):
     from app.episode_performance import rehearse
 
     performed = await rehearse(ask, parts, pages, pitch, cfg, subject, save)
-    from app.episode_continuity import reconcile
+    from app.episode_continuity import challenge, reconcile
 
     edits = await reconcile(ask, parts, pages, pitch, cfg, subject, long)
+    cuts = await challenge(ask, parts, pages, pitch["core_sources"])
     changes = []
     for indexes in [long, *[[p] for p in short]]:
         if indexes[0] in performed and indexes[-1] in performed:
@@ -206,6 +207,13 @@ async def package(ask, parts, pages, pitch, cfg, subject, save, recent):
                     break
             except (ValueError, ProviderError):
                 continue
+    endings = []
+    for indexes in [long, *[[p] for p in short]]:
+        try:
+            if await resolution(ask, parts, pages, pitch, cfg, subject, indexes):
+                endings.append(indexes[-1])
+        except (ValueError, ProviderError):
+            continue
     packet = dict(
         subject=subject, film=outline([parts[i] for i in long]), shorts=outline([parts[i] for i in short])
     )
@@ -242,4 +250,81 @@ async def package(ask, parts, pages, pitch, cfg, subject, save, recent):
                 parts[i]["title"] = name
         except (ValueError, ProviderError):
             continue
-    await save("written", parts=list(parts), pitch=dict(pitch), bookends=changes, timeline_repairs=edits)
+    await save(
+        "written",
+        parts=list(parts),
+        pitch=dict(pitch),
+        bookends=changes,
+        timeline_repairs=edits,
+        final_omissions=cuts,
+        restored_outcomes=endings,
+    )
+
+
+async def resolution(ask, parts, pages, pitch, cfg, subject, indexes):
+    """Rescue an unresolved edit without throwing away its verified opening or middle."""
+    from app.episode_editor import Beat, line_check, narration_size
+
+    first, last = indexes[0], indexes[-1]
+    vertical = parts[first]["vertical"]
+    script = [
+        b["line"]
+        for p in dict.fromkeys(indexes if len(indexes) <= 3 else [first, last])
+        for b in parts[p]["beats"]
+    ]
+    end = parts[last]["beats"]
+    request = dict(
+        subject=subject,
+        opening=script[0],
+        script=script,
+        format="standalone short" if vertical else "film",
+        requested_outcome="" if vertical else pitch.get("resolution", ""),
+        editorial_brief=pitch.get("short_brief", "") if vertical else cfg.remit,
+        reports=[dict(id=p["id"], text=p["text"]) for p in pages[:6]],
+    )
+    verdict = await ask(
+        """Has the viewer actually heard the concrete outcome? Reaching a milestone, describing a danger, or saying they eventually returned in general terms is insufficient. A film should end on the specific witnessed result requested in the brief, a short on the actual answer to its own opening or final uncertainty. If we have already heard that ending return {"resolved":true}. Otherwise propose one missing spoken sentence: show the final physical outcome and resolve the uncertainty using only confirmed facts from the numbered reports. No times, durations, superlatives, recap or metaphor. Use at most 18 words. Return {"resolved":false,"line":"new final sentence","sources":[1]}.""",
+        request,
+        600,
+    )
+    if verdict.get("resolved") is not False:
+        return False
+    draft = Beat(line=verdict.get("line"), shot="Pending direction", sources=verdict.get("sources"))
+    if not set(draft.sources) <= {v["id"] for v in request["reports"]}:
+        return False
+    checked, proof = await check_claims(ask, [draft], pages, pitch["core_sources"], subject)
+    if len(checked) != 1 or not complete_read(checked) or "?" in checked[0].line:
+        return False
+    packet = dict(
+        opening=script[0],
+        previous=script[-3:],
+        ending=checked[0].line,
+        requested=request["requested_outcome"],
+        support=[hit["excerpt"] for hit in proof[0]],
+    )
+    confirmed = await ask(
+        """Does this single concluding sentence resolve the ending in concrete terms, supported by its excerpts, without repeating the last spoken lines? Reject a generality or an ending that goes backwards. Return {"accept":true} or {"accept":false}.""",
+        packet,
+        150,
+    )
+    if confirmed.get("accept") is not True:
+        return False
+    voice = [Beat(**{k: b[k] for k in ("shot", "line", "sources")}) for b in end] + checked
+    count = narration_size(voice)
+    if vertical and count > 125:
+        return False
+    line_check(voice, pages, " ".join(script[: -len(end)]), count)
+    extra = await direct(
+        ask,
+        checked,
+        dict(
+            assignment=subject,
+            focus=checked[0].line,
+            format=request["format"],
+            pages=pages,
+            prior_shots=[b["shot"] for b in end],
+        ),
+        passages=proof,
+    )
+    end.extend(extra)
+    return True

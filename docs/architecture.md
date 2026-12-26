@@ -2215,13 +2215,17 @@ evidence offsets, opening and payoff. It verifies the new lines,
 checks the opening, reviews the whole passage and directs new shots
 before adopting it. A later location check can narrow a reported position
 or phase that could not be found in the cited passages. Replacements
-still require a fresh claim check. If either end did not pass, the editor
+still require a fresh claim check. A comparison against the central
+reports can trim conflicts or repetition, preserving the first and last
+lines of each cut. If either end did not pass, the editor
 commissions a cold opening and payoff together for that cut. The editor
 sees retrieved reports even when previous trims removed the only
 reference to an outcome. It sees the retained body without a discarded
 opening or a second opening question.
 It checks each proposed change separately and applies the pair only when
-both can be substantiated and directed. It pitches titles and short
+both can be substantiated and directed. An additional resolution check
+can append a missing outcome after independent source and continuity
+checks. It pitches titles and short
 thumbnail headlines from the resulting script. A separate read selects
 a pair and individual short titles by index. The original titles remain
 available as fallbacks. The chosen cover text travels with the source notes.

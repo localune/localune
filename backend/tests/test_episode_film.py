@@ -668,3 +668,46 @@ def test_outline_repair_cannot_override_trust_or_manufacture_missing_slots():
 
     assert asyncio.run(normalize_outline(ask, original, 2, 1)) == original
     assert asyncio.run(normalize_outline(ask, original, 2, 1)) == dict(original, chapters=["A", "B"])
+
+
+def test_supplement_cannot_override_a_primary_record_or_add_unverified_end(monkeypatch):
+    from app import episode_hooks as hooks
+    from app.episode_continuity import challenge
+
+    lines = [
+        "Did they make it home?",
+        "Two ships left the harbor.",
+        "The ship was completely destroyed.",
+        "The wind changed direction.",
+        "They raised the sails.",
+    ]
+    body = [dict(line=line, shot="Sailing ship", sources=[1, 2], passages=[]) for line in lines]
+    body[2].update(sources=[3], passages=[dict(page=3, excerpt="Could the ship have been destroyed?")])
+    parts = [dict(beats=body, vertical=False)]
+    pages = [dict(id=n, publisher=str(n), text=f"Report {n}") for n in (1, 2, 3)]
+
+    async def compare(prompt, packet, limit):
+        assert len(packet["central_reports"]) == 2 and packet["script"][2]["central"] is False
+        return dict(omit=[dict(id=i, why="unsupported") for i in [True, 0, 4, 2]])
+
+    assert asyncio.run(challenge(compare, parts, pages, [1, 2])) == [(0, 2)]
+    votes = iter([False, True])
+
+    async def ask(prompt, packet, limit):
+        if "script" in packet:
+            return dict(resolved=False, line="The ferry docked the next day.", sources=[1])
+        return dict(accept=next(votes))
+
+    async def verify(_, beats, *args):
+        return beats, [[dict(excerpt="The ferry reached its destination.")]]
+
+    async def direct(_, beats, options, passages):
+        return [dict(**beats[0].model_dump(), passages=passages[0])]
+
+    monkeypatch.setattr(hooks, "check_claims", verify)
+    monkeypatch.setattr(hooks, "direct", direct)
+    args = (ask, parts, pages, dict(core_sources=[1, 2]), SimpleNamespace(remit="story"), "Return", [0])
+    assert not asyncio.run(hooks.resolution(*args))
+    assert len(parts[0]["beats"]) == 4
+    assert asyncio.run(hooks.resolution(*args))
+    assert parts[0]["beats"][-1]["line"] == "The ferry docked the next day."
