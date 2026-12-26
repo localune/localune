@@ -383,7 +383,9 @@ async def challenge(ask, parts, pages, core):
                 id=i,
                 line=b["line"],
                 central=bool(set(core).intersection(b["sources"])),
-                other=[h["excerpt"] for h in b.get("passages", []) if h["page"] not in core][:2],
+                other=[h["excerpt"] for h in b.get("passages", []) if "page" in h and h["page"] not in core][
+                    :2
+                ],
             )
             for i, b in enumerate(body)
         ]

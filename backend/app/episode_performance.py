@@ -166,6 +166,8 @@ async def confirm_hook(ask, question, selection, pages):
     found = {}
     for beat in selection:
         for hit in beat.get("passages", []):
+            if not all(type(hit.get(k)) is int for k in ("page", "start", "end")):
+                continue
             key = hit["page"], hit["start"], hit["end"]
             page, start, end = key
             if (
