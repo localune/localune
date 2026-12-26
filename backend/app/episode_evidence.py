@@ -94,13 +94,30 @@ async def verify_script(ask, beats, pages, core, headline):
                 replacement = row.get("replacement")
                 if isinstance(replacement, str) and 5 <= len(replacement.strip()) <= 360:
                     lines[i] = lines[i].model_copy(update={"line": replacement.strip()})
-        if any(i not in proof for i in group):
+        # A dropped row or an out-of-range citation invalidates the batch.
+        # Ask again one line at a time with a fresh zero-based excerpt packet.
+        if len(lines) > 1:
+            for i in group:
+                if i in proof:
+                    continue
+                try:
+                    single, refs = await verify_script(ask, [lines[i]], pages, core, headline)
+                except ValueError:
+                    continue
+                lines[i] = single[0]
+                proof[i] = refs[0]
+        if len(lines) == 1 and 0 not in proof:
             raise ValueError(problem)
+    missing = set(range(len(lines))) - proof.keys()
+    keep = complete_sentences(lines, missing)
+    if missing and len(keep) < 4:
+        raise ValueError("Incomplete source review")
     confirmed = []
-    for i, beat in enumerate(lines):
+    for i in keep:
+        beat = lines[i]
         sources = list(dict.fromkeys(hit["page"] for hit in proof[i]))
         confirmed.append(type(beat).model_validate({**beat.model_dump(), "sources": sources}))
-    return confirmed, [proof[i] for i in range(len(lines))]
+    return confirmed, [proof[i] for i in keep]
 
 
 def nearby(hit, pages):
@@ -174,6 +191,8 @@ async def check_claims(ask, beats, pages, core, headline):
                 break
             group = sorted(changed)
             checked, refs = await verify_script(ask, [lines[i] for i in group], pages, core, headline)
+            if len(group) != len(checked):
+                raise ValueError("Incomplete source review of corrections")
             for i, beat, passages in zip(group, checked, refs, strict=True):
                 lines[i] = beat
                 proof[i] = passages

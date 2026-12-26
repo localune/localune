@@ -9,7 +9,11 @@ Compare the long film and each short for conflicting attribution, quantities, na
 
 
 def independent(lines, i):
-    return sentence_end(lines[i]["line"]) and (not i or sentence_end(lines[i - 1]["line"]))
+    return bool(
+        lines[i].get("line")
+        and sentence_end(lines[i]["line"])
+        and (not i or (lines[i - 1].get("line") and sentence_end(lines[i - 1]["line"])))
+    )
 
 
 def parse_changes(reply, parts, pages):

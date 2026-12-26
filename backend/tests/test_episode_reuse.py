@@ -423,3 +423,24 @@ def test_tighten_drops_only_whole_lines_and_preserves_a_complete_end():
     pages = [dict(id=i, publisher=str(i), text="A source") for i in (1, 2)]
     asyncio.run(tighten(cuts, parts, pages, Record(minutes=0.1), save))
     assert [b["line"] for b in parts[0]["beats"]] == [lines[0], *lines[2:]]
+
+
+def test_malformed_batch_restarts_as_single_checks_and_never_uses_an_unchecked_line():
+    import pytest
+    from app.episode_editor import Beat
+    from app.episode_evidence import verify_script
+
+    pages = [dict(id=1, title="Survey", text="The survey team set out in the morning and crossed the river.")]
+    lines = [
+        Beat(line=f"The survey team crossed river {i}.", shot="The river", sources=[1]) for i in range(5)
+    ]
+
+    async def review(_, packet, limit):
+        if len(packet["lines"]) > 1 or "river 2" in packet["lines"][0]["voice"]:
+            return dict(checks=[])
+        return dict(checks=[dict(index=0, support=[1])])
+
+    result, refs = asyncio.run(verify_script(review, lines, pages, [1], "Survey"))
+    assert result == lines[:2] + lines[3:] and len(refs) == 4
+    with pytest.raises(ValueError, match="Incomplete source review"):
+        asyncio.run(verify_script(review, lines[:4], pages, [1], "Survey"))
