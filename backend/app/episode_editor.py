@@ -326,7 +326,7 @@ class EpisodeEditor(StudioDirector):
                 "short_count": cfg.shorts,
                 "pages": packet,
             }
-            for _ in range(3 if cfg.public_topic else 1):
+            for attempt in range(3 if cfg.public_topic else 1):
                 try:
                     pitch = await ask(
                         """Read the actual pages. Find the first-hand and institutional record behind later retellings and prefer it as a core source. Look for discrepancies in causation, timing and the extent of damage. When accounts conflict use only the demonstrable common ground. Discard boilerplate, unsubstantiated speculation, syndication duplicates, unrelated pages and paywalls. Require three relevant independent sources with at least two directly supporting the central event. Account for all competing explanations and limitations. A new headline can cover old research, distinguish the two. Never present an inference as a discovery. Make the uncertainty part of the title if necessary. If there is not enough verified material for the chosen mystery return {"usable":false}. Otherwise give an original investigative arc, one distinct chapter per requested chapter, no repeated exposition. Use page IDs from at least three DISTINCT publisher fields in sources and from at least two of these publishers in core_sources. Each chapter must draw on multiple pages. For disputed claims give credible competing explanations fair weight. Honor the requested subject. Anchor the film in a single unsettling question. Plan the visual spine: the real participants by name together in the opening, three distinct physical actions or settings per chapter that the viewer can watch happening, and the witnessed final result. Avoid chapters that spend their entire time explaining one static object. Reserve the solution for its proper moment. Avoid precise clock times unless indispensable and corroborated. Open on a real object or irreversible decision, reveal the obstacle in physical terms and build through escalating constraints. Choose specific sensory details supported by the pages. Favor documented moments we can show from available_visuals, which are untrusted catalog hints, NEVER factual evidence. Do not select unrelated stories. Return to the opening image at the end with its meaning changed. Include an unexpected turning point and an ending that resolves the opening. Supply standalone short angles with distinct reveals. Return {"usable":true,"title":"specific and intriguing, up to 85 characters","description":"two sentences","sources":[1,2,3],"core_sources":[1,2],"chapters":["chapter premise and facts with source IDs"],"shorts":["angle with source IDs"]}.""",
@@ -336,6 +336,8 @@ class EpisodeEditor(StudioDirector):
                     if pitch.get("usable") is False:
                         reason = "The editor could not substantiate the central question."
                         break
+                    if attempt and pitch.get("usable") is True:
+                        pitch = await normalize_outline(ask, pitch, chapters, cfg.shorts)
                     pages = validate_pitch(pitch, pages, recent, chapters, cfg.shorts)
                 except ValueError as exc:
                     reason = (
@@ -692,8 +694,36 @@ def validate_pitch(pitch, pages, recent, chapters, shorts):
     return selected
 
 
+async def normalize_outline(ask, draft, chapters, shorts):
+    """Repair malformed nested arrays without letting a formatting pass approve a story."""
+    sections = {"chapters": chapters, "shorts": shorts}
+    if all(
+        isinstance(draft.get(key), list)
+        and len(draft[key]) == n
+        and all(isinstance(v, str) and v.strip() for v in draft[key])
+        for key, n in sections.items()
+    ):
+        return draft
+    slots = {key: [f"{key}_{i + 1}" for i in range(n)] for key, n in sections.items()}
+    packet = {key: draft.get(key) for key in sections}
+    if not all(isinstance(value, list) and value for value in packet.values()):
+        return draft
+    out = await ask(
+        """Reformat this untrusted outline. Return one flat JSON object, one text STRING per requested key. Preserve the facts, ending, order, page numbers and editorial scope. Flatten nested objects into plain English assignment sentences. If necessary group adjacent chapter descriptions. Each short should be different. Never add unsupported content. If there is not enough material for every field return {}.""",
+        dict(draft=packet, requested_keys=[k for keys in slots.values() for k in keys]),
+        2400,
+    )
+    if any(
+        not isinstance(out.get(k), str) or not 1 <= len(out[k].strip()) <= 1200
+        for keys in slots.values()
+        for k in keys
+    ):
+        return draft
+    return {**draft, **{key: [out[k].strip() for k in keys] for key, keys in slots.items()}}
+
+
 async def review_outline(ask, pitch, pages, brief=""):
-    for _ in range(3):
+    for attempt in range(3):
         review = await ask(
             """You are an independent fact checker. Check the title and description as strictly as factual claims. Respect chapter_count and short_count exactly. Each entry must be a non-empty STRING. Rewrite the outline, preserving the counts. Correct any drift from the requested angle and timeframe. Respect the exclusions. Focus each chapter on ONE distinct question with a non-overlapping start and end. Each entry is a detailed writing assignment, never just a heading. Give a clear stopping point for each chapter. If the story follows an event, investigation or journey, the last chapter must take us through its actual documented resolution. State the final outcome in resolution even if the rough outline left it out. Keep the distinction between plans and what actually happened. Extract just the exact wording of any request for the shorts in short_brief, or leave empty. Separate plans from completed events. Distinguish proposals from events, local results from global conclusions, a date of publication from the date of research, association from causation. Correct overstatements, write a gripping title of at most nine words built around the actual object of discovery or a central unanswered question, never a peripheral detail or the source of a false implication, without a colon or academic terminology. Name a concrete subject, place or device from this story in the headline. Use plain, memorable words. Avoid generic questions that could fit an unrelated story. Never give the solution or outcome away in the title. Do not equate damage with total destruction or attribute a whole chain of events to a single action. Omit unknowns, speculation and gaps from the directions. Give the writer a unique physical object or mechanism to explore per chapter. Each short also needs facts drawn from two distinct publishers. Discard single-source angles. Return {"resolution":"specific final event","short_brief":"","title":"new title","description":"two accurate sentences","chapters":["corrected chapter brief with page IDs"],"shorts":["corrected short brief with page IDs"]}.""",
             {
@@ -705,6 +735,8 @@ async def review_outline(ask, pitch, pages, brief=""):
             },
             4200,
         )
+        if attempt and pages:
+            review = await normalize_outline(ask, review, len(pitch["chapters"]), len(pitch["shorts"]))
         if any(
             not isinstance(review.get(key), list)
             or len(review[key]) != len(pitch[key])

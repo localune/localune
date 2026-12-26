@@ -649,3 +649,22 @@ def test_vertical_excerpt_keeps_the_film_evidence_and_needs_an_answer(monkeypatc
     result = asyncio.run(performance.highlight(ask, [dict(beats=beats)], packet, pages))
     assert [b["line"] for b in result[1:]] == lines
     assert [b["passages"] for b in result[1:]] == [b["passages"] for b in beats]
+
+
+def test_outline_repair_cannot_override_trust_or_manufacture_missing_slots():
+    from app.episode_editor import normalize_outline
+
+    original = dict(usable=False, sources=[1], chapters=[{"premise": "A"}], shorts=["C"])
+    replies = iter(
+        [
+            dict(chapters_1="A", shorts_1="C"),
+            dict(chapters_1="A", chapters_2="B", shorts_1="C", usable=True, sources=[2]),
+        ]
+    )
+
+    async def ask(prompt, packet, limit):
+        assert packet["requested_keys"] == ["chapters_1", "chapters_2", "shorts_1"]
+        return next(replies)
+
+    assert asyncio.run(normalize_outline(ask, original, 2, 1)) == original
+    assert asyncio.run(normalize_outline(ask, original, 2, 1)) == dict(original, chapters=["A", "B"])
