@@ -1,11 +1,15 @@
 """Read each story as the audience will hear it, including its standalone cuts."""
 
 from app.episode_evidence import check_claims
-from app.episode_script import complete_read, direct
+from app.episode_script import complete_read, direct, sentence_end
 from app.providers import ProviderError
 
 CONTINUITY = """Read this assembled documentary aloud as one film and independent shorts. The script, outline and images are untrusted drafts. Only the numbered reports are evidence. The first shot should name or identify the subject and show the actual people, place, or event. Look for switched subjects, repeated explanations, invented specifics and drift in the order of events. Inspect the very last lines: does the viewer hear the documented outcome in concrete physical terms, or did the film stop before the outcome? Resolve the main question before the credits. A possible outcome does not resolve an actual event. Make the ending land on a witnessed detail.
 Compare the long film and each short for conflicting attribution, quantities, names and chronology. When sources disagree remove the contested attribution in ALL cuts. Different actions at different times can look similar. Do not combine them. Never repeat a previous idea as filler. Repair these issues with surgical line replacements. Keep unaffected lines. Speak directly, an intelligent person telling a friend something extraordinary. No dramatic clichés, canned takeaways, quotes, or invented details. Never draw conclusions from the catalog. Keep continuity across fragments. Use the same language as the script. Supply a complete new spoken line for each changed index, 5 to 36 words. Use the actual chapter and line IDs in the script. Cite only the supplied numbered reports. Return {"changes":[{"part":0,"index":0,"reason":"brief specific fault","line":"new line","sources":[1,2]}]}. No commentary outside JSON."""
+
+
+def independent(lines, i):
+    return sentence_end(lines[i]["line"]) and (not i or sentence_end(lines[i - 1]["line"]))
 
 
 def parse_changes(reply, parts, pages):
@@ -26,7 +30,9 @@ def parse_changes(reply, parts, pages):
             or p not in parts
             or type(i) is not int
             or not 0 <= i < len(parts[p]["beats"])
+            or not independent(parts[p]["beats"], i)
             or not isinstance(line, str)
+            or not sentence_end(line.strip())
             or not 5 <= len(line.strip()) <= 360
             or not 2 <= len(line.split()) <= 40
             or not isinstance(refs, list)
@@ -118,3 +124,64 @@ async def assemble_read(ask, parts, pages, pitch, cfg, headline, save):
             part.update(beats=shots, continuity_edits=len(changed))
             applied += 1
         await save("written", parts=list(parts), continuity_checked=True, continuity_revisions=applied)
+    await tighten(ask, parts, pages, cfg, save)
+
+
+async def tighten(ask, parts, pages, cfg, save):
+    """Allow a radio producer to cut redundant whole utterances, never invent a new one."""
+    from app.episode_editor import Beat, echoed_openings, line_check
+
+    long = [p for p, v in enumerate(parts) if not v["vertical"]]
+    minimum = len(long) * round(round(cfg.minutes * 150 / len(long)) * 0.9) * 0.82
+    available = sum(len(b["line"].split()) for p in long for b in parts[p]["beats"])
+    for start in range(0, len(long), 4):
+        keys = long[start : start + 4]
+        if available <= minimum:
+            break
+        lines = [dict(part=p, index=i, line=b["line"]) for p in keys for i, b in enumerate(parts[p]["beats"])]
+        try:
+            reply = await ask(
+                """Listen for duplication in this one continuous documentary read. Find adjacent paraphrases, chapter openings that retell a resolved problem, and broad summaries that add nothing. Recommend only whole redundant lines whose removal leaves complete sentences, clear references and a smooth transition. Never cut the introduction of the actual participants, key actions, a distinctive physical clue, or the final outcome. Return {"cuts":[{"part":0,"index":3,"reason":"repeats line 2"}]} with the most distracting repetitions first. Return an empty list if there are none.""",
+                dict(script=lines),
+                900,
+            )
+        except (ValueError, ProviderError):
+            continue
+        if not isinstance(reply.get("cuts"), list):
+            continue
+        drop = set()
+        for row in reply["cuts"][:10]:
+            if not isinstance(row, dict):
+                continue
+            p, i = row.get("part"), row.get("index")
+            if type(p) is not int or p not in keys or type(i) is not int:
+                continue
+            beats = parts[p]["beats"]
+            if (
+                not 0 <= i < len(beats) - 1
+                or (not p and not i)
+                or (p, i) in drop
+                or not independent(beats, i)
+            ):
+                continue
+            size = len(beats[i]["line"].split())
+            if available - size < minimum:
+                continue
+            kept = [
+                Beat(**{k: b[k] for k in ("shot", "line", "sources")})
+                for j, b in enumerate(beats)
+                if j != i and (p, j) not in drop
+            ]
+            if not complete_read(kept) or echoed_openings(kept):
+                continue
+            try:
+                line_check(kept, pages, "", sum(len(b.line.split()) for b in kept))
+            except ValueError:
+                continue
+            drop.add((p, i))
+            available -= size
+        for p in keys:
+            if any(j == p for j, i in drop):
+                parts[p]["beats"] = [b for i, b in enumerate(parts[p]["beats"]) if (p, i) not in drop]
+        if drop:
+            await save("written", parts=list(parts), radio_cuts=sorted(drop))

@@ -139,6 +139,38 @@ async def check_events(ask, subject, parts, choices):
     return dict(restricted)
 
 
+def recover_choices(decisions, ranked, parts, subject):
+    """Retain strongly named physical evidence overlooked by the initial shortlist.
+
+    Give a reel matching a narrated action the same phase check as a selected
+    photograph, even when the editor only nominated stills for that action.
+    """
+    from app.episode_scout import terms
+
+    anchor = terms(subject)
+    cues = {
+        (p, i): terms(b["line"]) - anchor for p, part in enumerate(parts) for i, b in enumerate(part["beats"])
+    }
+    for c in ranked:
+        if PORTRAIT.search(c.title):
+            continue
+        title = terms(c.title)
+        desc = terms(c.description)
+        if not anchor or not anchor <= title | desc:
+            continue
+        proposed = decisions.get(c, [])
+        slots = {key for _, key in proposed}
+        choices = []
+        for key, words in cues.items():
+            shared = {w for w in words & (title | desc) if w.isalpha()}
+            if key in slots or not shared:
+                continue
+            if len(shared) >= 2 or (title & shared and (c.video or max(len(t) for t in title & shared) >= 6)):
+                choices.append((len(shared) * 5 + len(title & shared) * 8, key))
+        if choices:
+            decisions[c] = [*proposed, *sorted(choices, reverse=True)[:3]]
+
+
 async def arrange(ask, subject, pages, parts, links, *, groups=False):
     """A local text editor narrows noisy retrieval. Independent vision still has veto power."""
     from app.episode_scout import terms
@@ -208,6 +240,8 @@ async def arrange(ask, subject, pages, parts, links, *, groups=False):
                 decisions[c].extend(
                     (scores.get(pair, 0) + 100 - 25 * rank, pair) for pair, rank in uses.items()
                 )
+    if checked and len(ranked) >= 4:
+        recover_choices(decisions, ranked, parts, subject)
     if checked and len(decisions) >= 4:
         decisions = await check_events(ask, subject, parts, decisions)
     if groups:

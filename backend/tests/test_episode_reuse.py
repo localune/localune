@@ -314,7 +314,7 @@ def test_group_introduction_compares_members_and_never_uses_unverified_labels():
 def test_read_through_rejects_out_of_scope_or_invalid_rewrites():
     from app.episode_continuity import parse_changes
 
-    parts = {1: dict(beats=[{}])}
+    parts = {1: dict(beats=[dict(line="A river blocked their way.")])}
     good = dict(part=1, index=0, sources=[4], line="They crossed the ice.")
     for invalid in [
         dict(part=0),
@@ -367,3 +367,59 @@ def test_matched_object_does_not_authorize_another_phase():
 
     result = asyncio.run(check_events(veto, "Survey", parts, {c: [(9, (0, 0)), (2, (0, 1))]}))
     assert result == {c: [(2, (0, 1))]}
+
+
+def test_retain_film_matching_specific_narrated_action_for_phase_check():
+    from dataclasses import replace
+
+    from app.episode_paper_edit import recover_choices
+
+    film = replace(candidate(), title="Survey 21 Departure", description="The team leaves", video=True)
+    still = candidate()
+    parts = [
+        dict(beats=[dict(line="Survey 21 began."), dict(line="The departure came sooner than expected.")])
+    ]
+    found = {still: [(15, (0, 0))]}
+    recover_choices(found, [film, still], parts, "Survey 21")
+    assert [slot for _, slot in found[film]] == [(0, 1)]
+
+
+def test_protect_sentence_boundaries_before_and_after_a_continuity_change():
+    from app.episode_continuity import parse_changes
+    from app.episode_script import segment
+
+    first = "An expedition with just enough food for one week set off in the early hours of a Sunday morning."
+    second = "By the end of the first day they were hungry."
+    original = segment([dict(text=first + " " + second, sources=[1])], False)
+    assert [row["line"] for row in original] == [first, second]
+    parts = {0: dict(beats=[dict(line="The expedition had"), dict(line="nowhere to go.")])}
+    for i in [0, 1]:
+        assert not parse_changes(
+            dict(changes=[dict(part=0, index=i, line="They left.", sources=[1])]), parts, [dict(id=1)]
+        )
+
+
+def test_tighten_drops_only_whole_lines_and_preserves_a_complete_end():
+    from app.episode_continuity import tighten
+
+    lines = [
+        "The crew left.",
+        "The crew departed.",
+        "The ship reached",
+        "its destination.",
+        "There was no food.",
+        "All survived.",
+    ]
+    parts = [
+        dict(vertical=False, beats=[dict(line=line, shot="Wide view", sources=[1, 2]) for line in lines])
+    ]
+
+    async def cuts(*args):
+        return dict(cuts=[dict(part=0, index=i) for i in [0, 1, 2, 3, 5]])
+
+    async def save(stage, **data):
+        assert data["radio_cuts"] == [(0, 1)]
+
+    pages = [dict(id=i, publisher=str(i), text="A source") for i in (1, 2)]
+    asyncio.run(tighten(cuts, parts, pages, Record(minutes=0.1), save))
+    assert [b["line"] for b in parts[0]["beats"]] == [lines[0], *lines[2:]]

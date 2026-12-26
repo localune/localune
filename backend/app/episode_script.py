@@ -108,7 +108,7 @@ def segment(paragraphs, short):
             return 0, ()
         goal = 10 if short or start == 0 else 21
         best = float("inf"), ()
-        for stop in range(start + 1, min(len(words), start + (17 if short or start == 0 else 34)) + 1):
+        for stop in range(start + 1, min(len(words), start + (23 if short else 34)) + 1):
             last = words[stop - 1][0].rstrip('”"’')
             if stop < len(words) and last.endswith(".") and not sentence_end(last):
                 continue
@@ -118,9 +118,9 @@ def segment(paragraphs, short):
                 if boundary
                 else 9
                 if last.endswith((".", "?", "!"))
-                else 105
+                else 1320
                 if last.endswith((",", "—", ":"))
-                else 750
+                else 2700
             )
             rest, stops = cost(stop)
             if score + rest < best[0]:
