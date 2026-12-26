@@ -2200,6 +2200,13 @@ The editor can rehearse a new continuous reading of each chapter and
 short from the evidence behind the draft. Each short also gets a fresh
 search of the retrieved reports for its assigned mystery. The writer and
 reviewer see earlier shorts to avoid telling the same story twice.
+The model can select a small set of approved film scenes for an
+independent five-sentence reading. A new opening question can be checked
+against the exact cited passages of those scenes. If necessary the editor
+can instead use complete, ordered lines from the film itself, with
+their original evidence, a new verified question and fresh shot directions.
+These excerpt shorts may share wording with the film. They still require
+a separate check that the excerpt answers the question.
 A short flagged as a duplicate needs a distinct verified replacement
 before the editor can commission media.
 If verification leaves a short read, the editor can insert separately

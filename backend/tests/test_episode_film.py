@@ -555,3 +555,97 @@ def test_retrieve_both_sides_of_a_spoken_contrast_without_transferring_units():
     hits = anchors("How does the larger bridge handle 2 buses and three bicycles?", [page], quantities=True)
     assert hits[0]["excerpt"].startswith("A single lane")
     assert page["text"][hits[0]["start"] : hits[0]["end"]].strip() == hits[0]["excerpt"]
+
+
+def test_vertical_writer_uses_its_own_scenes_and_cannot_fabricate_citations():
+    from app.episode_editor import Beat
+    from app.episode_performance import confirm_hook, scope_short, short_read
+
+    report = "The harbor gate was opened using a cable."
+    pages = [dict(id=4, text=report)]
+    passage = dict(page=4, start=0, end=len(report), excerpt=report)
+    beats = [dict(line=line, passages=[passage], sources=[4]) for line in ["Port", "Canal", "Tower"]]
+    packet = dict(
+        subject="Quay", assignment="Port", editorial_brief="phone", already_commissioned_shorts=["Tower"]
+    )
+    replies = iter([dict(scenes=[True, 0]), dict(scenes=[0, 1])])
+
+    async def choose(*args):
+        return next(replies)
+
+    import pytest
+
+    with pytest.raises(ValueError):
+        asyncio.run(scope_short(choose, [dict(beats=beats)], packet))
+    selected = asyncio.run(scope_short(choose, [dict(beats=beats)], packet))
+
+    async def write(_, data, limit):
+        assert data["facts"] == ["Port", "Canal"] and "Tower" not in str(data)
+        return dict(
+            hook="Who opened the gate?",
+            obstacle="Two ships.",
+            clue="An iron cable.",
+            action="A tug moved.",
+            answer="The tide had turned.",
+        )
+
+    draft = asyncio.run(short_read(write, packet, selected, pages))
+    beat = Beat(line=draft[0]["text"], sources=[1], shot="A small gate")
+    decisions = iter(
+        [
+            dict(verified=True, support=[True]),
+            dict(verified=True, support=[2]),
+            dict(verified=True, support=[1]),
+        ]
+    )
+
+    async def verify(*args):
+        return next(decisions)
+
+    assert asyncio.run(confirm_hook(verify, beat, selected, [dict(id=4, text="Other")])) is None
+    assert asyncio.run(confirm_hook(verify, beat, selected, pages)) is None
+    assert asyncio.run(confirm_hook(verify, beat, selected, pages)) is None
+    locked, proof = asyncio.run(confirm_hook(verify, beat, selected, pages))
+    assert locked.sources == [4] and proof == [passage]
+
+
+def test_vertical_excerpt_keeps_the_film_evidence_and_needs_an_answer(monkeypatch):
+    from app import episode_performance as performance
+
+    pages = [dict(id=i, publisher=str(i), text="Reference " + str(i)) for i in [1, 2]]
+    lines = [
+        "The small ferry lost power halfway through the crossing on Saturday morning.",
+        "The captain knew that two fishing boats were leaving the inner harbor.",
+        "The fishermen towed the ferry to the pier with their own ropes.",
+    ]
+    beats = [
+        dict(line=line, sources=[1, 2], shot="The harbor", passages=[dict(page=1, start=i)])
+        for i, line in enumerate(lines)
+    ]
+    packet = dict(subject="Ferry", already_commissioned_shorts=[], editorial_brief="")
+
+    async def ask(prompt, packet, limit):
+        if "script" in packet:
+            return dict(
+                options=[
+                    dict(question="Which ferry?", lines=ids) for ids in ([0, 0, 1], [0, 2, 1], [False, 1, 2])
+                ]
+                + [dict(question="How did the ferry reach the pier?", lines=[0, 1, 2])]
+            )
+        assert packet["excerpt"] == lines and packet["question"].startswith("How")
+        return {"answers": next(votes)}
+
+    async def confirm(_, proposal, selected, pages):
+        assert selected == beats
+        return proposal, [dict(page=2, start=10)]
+
+    async def direct(_, speech, directions, passages):
+        return [dict(line=b.line, passages=p) for b, p in zip(speech, passages, strict=True)]
+
+    monkeypatch.setattr(performance, "direct", direct)
+    monkeypatch.setattr(performance, "confirm_hook", confirm)
+    votes = iter([False, True])
+    assert asyncio.run(performance.highlight(ask, [dict(beats=beats)], packet, pages)) is None
+    result = asyncio.run(performance.highlight(ask, [dict(beats=beats)], packet, pages))
+    assert [b["line"] for b in result[1:]] == lines
+    assert [b["passages"] for b in result[1:]] == [b["passages"] for b in beats]
