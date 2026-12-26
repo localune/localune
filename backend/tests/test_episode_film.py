@@ -815,3 +815,32 @@ def test_final_reader_cannot_rewrite_or_invent_sentence_ids():
             asyncio.run(screen_read(ask, checked, ""))
     final = asyncio.run(screen_read(ask, checked, ""))
     assert final == [("Why was the river rising? Both boats made it home.", checked[0][1])]
+
+
+def test_camera_slots_are_local_and_only_missing_directions_are_repaired():
+    from app.episode_editor import Beat
+    from app.episode_script import direct
+
+    beats = [Beat(line=f"Event number {n}.", shot="Pending shot", sources=[1]) for n in range(9)]
+
+    async def camera(prompt, packet, limit):
+        if "locked" not in packet:
+            assert packet["line"] == beats[7].line
+            return dict(picture="A boat crosses the inlet.")
+        assert packet["locked"][0]["index"] == 0
+        return dict(
+            shots=[
+                dict(index=m["index"], picture="A photo of " + m["line"])
+                for m in packet["locked"]
+                if m["line"] != beats[7].line
+            ]
+            + [dict(index=-1, picture="Invalid camera shot")]
+        )
+
+    result = asyncio.run(
+        direct(camera, beats, dict(format="chapter", focus="A harbor"), passages=[[i] for i in range(9)])
+    )
+    assert [r["passages"] for r in result] == [[i] for i in range(9)]
+    assert [r["shot"] for r in result] == [
+        "A photo of " + b.line if i != 7 else "A boat crosses the inlet." for i, b in enumerate(beats)
+    ]

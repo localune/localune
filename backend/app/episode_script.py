@@ -156,7 +156,7 @@ async def direct(ask, beats, data, *, passages=None):
 
     for previous in data.get("prior_shots", []):
         seen.add(signature(previous))
-    for _ in range(3 + (len(beats) - 1) // 6):
+    for _ in range(4 + (len(beats) - 1) // 6):
         missing = [{"index": i, "line": b.line} for i, b in enumerate(beats) if i not in pictures]
         if not missing:
             break
@@ -173,10 +173,11 @@ async def direct(ask, beats, data, *, passages=None):
                 "avoid_compositions": [*data.get("prior_shots", []), *pictures.values()][-12:],
                 "locked": [
                     {
-                        **m,
+                        "index": slot,
+                        "line": m["line"],
                         "context_only": " ".join(b.line for b in beats[max(0, m["index"] - 2) : m["index"]]),
                     }
-                    for m in missing
+                    for slot, m in enumerate(missing)
                 ],
             },
             2400,
@@ -186,9 +187,10 @@ async def direct(ask, beats, data, *, passages=None):
         for row in packet["shots"]:
             if not isinstance(row, dict) or type(row.get("index")) is not int:
                 continue
-            index, picture = row["index"], row.get("picture")
-            if index not in {m["index"] for m in missing}:
+            slot, picture = row["index"], row.get("picture")
+            if not 0 <= slot < len(missing):
                 continue
+            index = missing[slot]["index"]
             if not isinstance(picture, str) or not 8 <= len(picture.strip()) <= 650:
                 continue
             words = signature(picture)
@@ -200,6 +202,33 @@ async def direct(ask, beats, data, *, passages=None):
                 pictures[index] = picture.strip()
                 seen.add(words)
                 directions[index] = treatment(beats[index].line, row)
+    # Some local editors have trouble keeping numeric IDs in a batch.
+    # Retry a small number of unfilled positions with no ID mapping at all.
+    if 0 < len(beats) - len(pictures) <= 6:
+        for i, b in enumerate(beats):
+            if i in pictures:
+                continue
+            for _ in range(2):
+                result = await ask(
+                    """Supply one documentary picture for this exact spoken line. Use only a specific physical detail, an action or an establishing view of the correct place and period. Never show faces, text, screens or an event not yet reached. Change the angle and subject from previous shots. Return {"picture":"one self-contained shot description","treatment":"detail"}.""",
+                    dict(
+                        subject=data.get("assignment", ""),
+                        line=b.line,
+                        previous=beats[i - 1].line if i else "",
+                        avoid=[*data.get("prior_shots", []), *pictures.values()][-10:],
+                    ),
+                    450,
+                )
+                picture = result.get("picture")
+                if not isinstance(picture, str) or not 8 <= len(picture.strip()) <= 650:
+                    continue
+                words = signature(picture)
+                if any(len(prior & words) >= 0.85 * len(prior | words) for prior in seen):
+                    continue
+                pictures[i] = picture.strip()
+                seen.add(words)
+                directions[i] = treatment(b.line, result)
+                break
     if len(pictures) != len(beats):
         raise ValueError("Missing or repeated shot direction")
     return [

@@ -766,4 +766,23 @@ async def review_outline(ask, pitch, pages, brief=""):
                 "title": review["title"].strip(),
                 "description": review["description"].strip(),
             }
+    if pages:
+        # A local model can miscount the output arrays despite a structurally
+        # complete input. Ask for an independent judgment of the original.
+        result = await ask(
+            """Judge whether this entire untrusted outline, including its title, description and premises for each chapter and short, is substantiated by the numbered reports and fits the assignment. Reject overstatements, ambiguous claims or a missing resolution. Do not rewrite the outline. Return {"supported":true,"resolution":"specific final event"} only when all checks pass, otherwise {"supported":false}.""",
+            dict(
+                outline=pitch,
+                editorial_brief=brief,
+                reports=[dict(id=p["id"], text=p["text"]) for p in pages],
+            ),
+            450,
+        )
+        resolution = result.get("resolution")
+        if (
+            result.get("supported") is True
+            and isinstance(resolution, str)
+            and 5 <= len(resolution.strip()) <= 260
+        ):
+            return dict(pitch, resolution=resolution.strip())
     raise ValueError("The evidence review did not preserve the full episode outline")
