@@ -359,6 +359,17 @@ class EpisodeEditor(StudioDirector):
             pitch["chapters"][-1] += " End on the documented outcome if verified: " + pitch["resolution"]
         record = await event_record(ask, pages, pitch)
         await save("outline", pitch=pitch, pages=pages, event_record=record)
+        if chapters <= 4:
+            # One reading fits the bounded response at this scale. Larger
+            # assignments still need the multi-chapter research workflow.
+            from app.episode_hooks import headlines
+            from app.episode_long_take import long_take
+
+            parts = await long_take(ask, cfg, pitch, headline, pages, save)
+            if parts:
+                await headlines(ask, parts, pitch, headline, recent)
+                await save("written", parts=parts, pitch=pitch, whole_read=True)
+                return scout
         parts = []
         packet = [{k: p[k] for k in ("id", "publisher", "title", "text")} for p in pages]
         for index, angle in enumerate([*pitch["chapters"], *pitch["shorts"][: cfg.shorts]]):

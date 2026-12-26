@@ -743,3 +743,75 @@ def test_non_question_cast_introduction_survives_and_ending_is_not_repeated():
         "The ferry drifted down the river that night.",
     )
     assert not repeats_outcome("The ferry drifted down the river.", "The ferry returned to its home port.")
+
+
+def test_whole_read_rejects_bad_evidence_ranges_and_keeps_proof_across_camera_cuts():
+    import pytest
+    from app.episode_long_take import bind, cut, source_book
+
+    pages = [
+        dict(id=i, text=("The river reached the ferry landing by sunrise. " * 22) + str(i)) for i in [3, 9]
+    ]
+    book = source_book(pages)
+    assert len(book) > 2
+    for hit in book.values():
+        article = next(p["text"] for p in pages if p["id"] == hit["page"])
+        assert hit["excerpt"] == article[hit["start"] : hit["end"]].strip()
+    lines = [
+        "Why was the river so high? The crossing had been dry for a decade.",
+        "On Friday the tide overtook the road, and both ferries had to turn around.",
+    ]
+    proof = [dict(id=1, refs=[1]), dict(id=2, refs=[len(book)])]
+    for invalid in [[], [True], [0], [len(book) + 1]]:
+        with pytest.raises(ValueError):
+            bind(dict(checks=[dict(id=1, refs=invalid), proof[1]]), lines, book)
+    with pytest.raises(ValueError):
+        bind(dict(checks=[proof[0], proof[0]]), lines, book)
+    with pytest.raises(ValueError):
+        bind(
+            dict(checks=[proof[0], dict(proof[1], correction="The ferry speed rose by 88 percent.")]),
+            lines,
+            book,
+        )
+    spoken = cut(bind(dict(checks=proof), lines, book), True)
+    assert " ".join(b.line for b, _ in spoken) == " ".join(lines)
+    assert all(set(b.sources) == {h["page"] for h in hits} for b, hits in spoken)
+
+
+def test_one_read_does_not_splice_unverified_voices_into_the_fallback():
+    from app.episode_long_take import long_take
+
+    calls = []
+
+    async def ask(prompt, packet, limit):
+        calls.append(packet["requested_fields"])
+        return dict(opening="Only an opening?")
+
+    async def save(stage, **values):
+        assert stage == "revision"
+
+    cfg = SimpleNamespace(minutes=4, shorts=1, remit="A story")
+    assert asyncio.run(long_take(ask, cfg, dict(chapters=["A", "B"]), "Bridge", [], save)) is None
+    assert len(calls) == 4 and "short_1" in calls[0] and "scene_2_4" in calls[0]
+
+
+def test_final_reader_cannot_rewrite_or_invent_sentence_ids():
+    import pytest
+    from app.episode_long_take import screen_read
+
+    checked = [
+        (
+            "Why was the river rising? The bridge was floating. Both boats made it home.",
+            [dict(excerpt="The boats were safe.")],
+        )
+    ]
+    votes = iter([[True], [0], [3], [1]])
+
+    async def ask(prompt, packet, limit):
+        return dict(remove=next(votes), rewrite="Do not copy this new sentence.")
+
+    for _ in range(3):
+        with pytest.raises(ValueError):
+            asyncio.run(screen_read(ask, checked, ""))
+    final = asyncio.run(screen_read(ask, checked, ""))
+    assert final == [("Why was the river rising? Both boats made it home.", checked[0][1])]

@@ -2194,6 +2194,18 @@ chapters can contribute spare narration time to shorter later chapters.
 The assembled film and standalone shorts can receive a joint review for
 missing outcomes and inconsistent claims. Changes are checked again
 against excerpts and receive new camera directions before adoption.
+For up to four chapters the editor first tries a complete spoken
+reading with the shorts in the same response. It works from the first
+four selected reports. A continuity edit is followed by attribution to
+server-numbered passages with page offsets. Each chapter and short still
+requires two publishers. An independent check can remove unsupported
+sentences. Shot boundaries carry all the references of the paragraphs
+they intersect. Repairs for copied language go through the separate
+claim checks again. The camera and title passes cannot rewrite this
+reading. If the editor cannot validate the reading in four attempts,
+or the script is too long to request together, it uses the chapter
+workflow below.
+
 The outline records the destination of the last chapter and can carry
 a verbatim request for shorts separately from the long-film brief.
 The editor can rehearse a new continuous reading of each chapter and

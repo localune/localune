@@ -242,6 +242,21 @@ async def package(ask, parts, pages, pitch, cfg, subject, save, recent):
                 endings.append(indexes[-1])
         except (ValueError, ProviderError):
             continue
+    await headlines(ask, parts, pitch, subject, recent)
+    await save(
+        "written",
+        parts=list(parts),
+        pitch=dict(pitch),
+        bookends=changes,
+        timeline_repairs=edits,
+        final_omissions=cuts,
+        restored_outcomes=endings,
+    )
+
+
+async def headlines(ask, parts, pitch, subject, recent):
+    long = [p for p, v in enumerate(parts) if not v["vertical"]]
+    short = [p for p, v in enumerate(parts) if v["vertical"]]
     packet = dict(
         subject=subject, film=outline([parts[i] for i in long]), shorts=outline([parts[i] for i in short])
     )
@@ -278,15 +293,6 @@ async def package(ask, parts, pages, pitch, cfg, subject, save, recent):
                 parts[i]["title"] = name
         except (ValueError, ProviderError):
             continue
-    await save(
-        "written",
-        parts=list(parts),
-        pitch=dict(pitch),
-        bookends=changes,
-        timeline_repairs=edits,
-        final_omissions=cuts,
-        restored_outcomes=endings,
-    )
 
 
 async def resolution(ask, parts, pages, pitch, cfg, subject, indexes):
