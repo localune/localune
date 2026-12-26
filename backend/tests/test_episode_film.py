@@ -164,3 +164,121 @@ def test_no_partial_edits_if_one_end_has_no_evidence(monkeypatch):
         bookends(ask, [], dict(core_sources=[1]), parts, [0], SimpleNamespace(remit="story"), "River")
     )
     assert parts[0]["beats"][0]["line"] == "The gate opened."
+
+
+def test_relative_times_are_kept_with_the_event_or_omitted():
+    from app.http_fetch import _article_excerpt
+
+    body = " ".join(
+        f"The gate opened at station {n}. A warning was sounded at position {n}. Five minutes later the boat arrived at position {n}."
+        for n in range(120)
+    )
+    result = _article_excerpt(body)
+    assert 4000 < len(result) <= 7800 and " […] " in result
+    for part in result.split(" […] "):
+        assert part in body
+        assert not part.startswith("Five minutes later")
+
+
+def test_final_read_cuts_a_repeat_without_losing_proof_or_outcome():
+    from app.episode_continuity import final_read
+
+    sentence = (
+        "The river was starting to overflow its banks at the entrance to the eastern part of the valley."
+    )
+    lines = [
+        sentence,
+        "The river broke its banks at the valley's eastern entrance.",
+        *[
+            f"Engineers opened gate number {i} to let the river reach a new section of the floodplain."
+            for i in range(6)
+        ],
+    ]
+    beats = [
+        dict(line=s, shot="Overhead shot", sources=[1, 2], passages=[dict(excerpt="A report")]) for s in lines
+    ]
+    parts = [dict(vertical=False, beats=beats)]
+    result = {}
+
+    async def save(stage, **values):
+        result.update(values)
+
+    async def ask(prompt, packet, limit):
+        return dict(remove=[dict(id=i, category="repeat") for i in (0, 1, len(beats) - 1, True, -1, 50)])
+
+    pages = [dict(id=i, text="", publisher=str(i)) for i in (1, 2)]
+    asyncio.run(final_read(ask, parts, pages, save))
+    assert result["final_trims"] == [(0, 1)]
+    assert parts[0]["beats"] == beats[:1] + beats[2:]
+
+
+def test_interrupted_reel_covers_the_story_and_skips_used_positions():
+    from app.episode_stock import coverage_order
+
+    windows = [(i, 0, 1) for i in range(9)]
+    assert {row[0] for row in list(coverage_order(windows, ()))[:3]} == {0, 4, 8}
+    assert next(coverage_order(windows, [0, 1, 2, 3]))[0] == 8
+    assert list(coverage_order([], [])) == []
+
+
+def test_independent_cut_review_rejects_spoilers_and_unbound_approvals():
+    from app.episode_film_check import proposals, select
+
+    detail = dict(suitable=True, visible="The finish line.", placement=[1, 0])
+    editor = SimpleNamespace(
+        metadata_json=dict(
+            archive=[dict(frames=90, options=[[0, 0], [1, 0]], title="Race", artifact_id="clip")],
+            parts=[
+                dict(beats=[dict(line=line)])
+                for line in ("The starting gun fired.", "They finished the race.")
+            ],
+        )
+    )
+    review = SimpleNamespace(
+        metadata_json=dict(verdicts=dict(clip=dict(detail, placement=[0, 0], alternate=detail)))
+    )
+    cases = list(proposals(editor, review))
+
+    async def ask(prompt, packet, limit):
+        assert [x["observation"] for x in packet["items"]] == ["The finish line."] * 2
+        ok = dict(seen="Finish", spoken="Finish", use=True)
+        return dict(checks=[dict(ok, id=0, use=False), dict(ok, id=1), dict(ok, id=False), dict(ok, id=55)])
+
+    assert asyncio.run(select(ask, "Race", cases)) == [["clip", 1, 0]]
+
+
+def test_incomplete_or_incorrectly_bound_motion_check_never_permits_a_cut():
+    import pytest
+    from app.episode_film_check import accepted
+
+    root = SimpleNamespace(
+        id="root", owner_id=2, task_id=5, metadata_json=dict(film_check="job", archive_review="vision")
+    )
+    job = SimpleNamespace(
+        owner_id=2,
+        task_id=5,
+        parent_run_id="root",
+        executor_type="studio_film_check",
+        parameters=dict(review="vision"),
+        status="failed",
+        metadata_json=dict(keep=[["a", 0, 1]]),
+    )
+    session = SimpleNamespace(get=lambda *_: job)
+    assert accepted(session, root) == set()
+    job.status = "succeeded"
+    assert accepted(session, root) == {("a", 0, 1)}
+    job.owner_id = 3
+    with pytest.raises(ValueError):
+        accepted(session, root)
+
+
+def test_pillarboxed_film_leader_cannot_count_as_motion():
+    import pytest
+
+    samples = []
+    for i in range(50):
+        gray = np.zeros((80, 128), dtype=np.float32)
+        gray[:, 16:-16] = 100 + i % 7 * 6
+        samples.append((i / 5, gray))
+    with pytest.raises(ValueError, match="motion"):
+        best_window(samples)

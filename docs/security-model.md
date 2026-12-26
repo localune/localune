@@ -2418,7 +2418,11 @@ re-encodes JPEGs or short muted H.264 excerpts and keeps only those local
 artifacts as Working files. Raw catalog responses do not enter the renderer.
 Only a separate local vision Run can approve an insert after a blind frame
 inspection and a second check against the narration. The final
-picture pass verifies owner, source Run, media identity and timing. A search
+picture pass verifies owner, source Run, media identity and timing.
+The optional subsequent film continuity veto is a local planning Run
+with no network permission. It reads observations from that episode's
+vision Run. Decisions apply only to proposed artifact and line pairs
+from the same owner, parent, task and review. A search
 result or model verdict cannot authorize publication or establish rights.
 
 For an identical explicitly assigned public topic, the editor may consider

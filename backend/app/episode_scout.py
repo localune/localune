@@ -284,16 +284,23 @@ async def develop(scout, parts, ask, save, check, store, *, cache=None, pages=()
     )
     # Cached items never consume the HTTP budget. Refresh all placements
     # and run a new blind inspection against the new script.
-    for item in sorted(links, key=lambda c: (c.video, max(links[c])), reverse=True):
+    from app.episode_paper_edit import PORTRAIT
+
+    def cache_priority(c):
+        return bool(PORTRAIT.search(c.title)), c.video, film_priority(c) if c.video else (), max(links[c])
+
+    for item in sorted(links, key=cache_priority, reverse=True):
         prior = (cache or {}).get(item.page, [])
         if not prior:
             continue
-        if item not in reels_by_scene or len(prior) >= 12:
+        if len(records) >= 80:
+            continue
+        if item not in reels_by_scene or len(prior) >= 28:
             pool.discard(item)
         options = [list(key) for _, key in sorted(links[item], reverse=True)]
         pi, index = options[0]
-        for record in prior[:24]:
-            if len(records) >= 65:
+        for record in sorted(prior, key=lambda r: -r["frames"])[:24]:
+            if len(records) >= 80 or (item.video and len(records) >= 56):
                 break
             records.append({**record, "part": pi, "scene": index, "options": options})
             used[pi, index] += 1
@@ -305,6 +312,7 @@ async def develop(scout, parts, ask, save, check, store, *, cache=None, pages=()
             priority_reel = c in reels_by_scene and reels < 6 and budget.requests > 15
             return (
                 priority_reel,
+                film_priority(c)[:2] if priority_reel else (),
                 not bool((cache or {}).get(c.page)) if priority_reel else False,
                 film_priority(c) if priority_reel else (),
                 max(s / (1 + used[key]) for s, key in links[c]),

@@ -48,6 +48,7 @@ from app.embeddings import MemoryEmbedExecutor
 from app.episode_audio import SoundRevision
 from app.episode_cover import Cover
 from app.episode_editor import EpisodeEditor
+from app.episode_film_check import FilmCheck
 from app.episode_picture import PictureRevision
 from app.episode_review import ArchiveReview
 from app.events import append_event
@@ -446,6 +447,7 @@ EXECUTORS = {
     ArchiveReview.name: ArchiveReview(),
     Cover.name: Cover(),
     EpisodeEditor.name: EpisodeEditor(),
+    FilmCheck.name: FilmCheck(),
     EpisodeProducer.name: EpisodeProducer(),
     StudioSubtitles.name: StudioSubtitles(),
     StudioRenderExecutor.name: StudioRenderExecutor(),

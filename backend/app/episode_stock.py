@@ -56,7 +56,11 @@ def photograph(data):
 def best_window(samples):
     """Scan 5 Hz observations for continuous, sharp motion with no cut or flash."""
     best = None
+    # Static black borders can make a blank film leader look rich in contrast.
+    usable = [np.std(gray[12:-12, 24:-24]) >= 8 for _, gray in samples]
     for start in range(len(samples) - 10):
+        if not usable[start]:
+            continue
         score = 0.0
         for end in range(start + 1, min(len(samples), start + 57)):
             now = samples[end][1]
@@ -66,7 +70,7 @@ def best_window(samples):
             contrast, edges = metrics(now)
             diff = np.abs(now - prev)
             change = float(diff.mean())
-            if contrast < 12 or edges < 3 or change > 43 or np.mean(diff > 64) > 0.26:
+            if not usable[end] or contrast < 12 or edges < 3 or change > 43 or np.mean(diff > 64) > 0.26:
                 break
             score += min(13, change) + min(3, edges / 8)
             n = end - start
@@ -252,6 +256,21 @@ def probe(head, total, count):
         return [(t, *reel_window(v, total, t, duration)) for t in offsets]
 
 
+def coverage_order(windows, avoid):
+    """Sample the least covered intervals first, even on a partial fetch."""
+    remaining = list(windows)
+    covered = list(avoid)
+    if remaining and not covered:
+        middle = remaining.pop(len(remaining) // 2)
+        yield middle
+        covered.append(middle[0])
+    while remaining:
+        row = max(remaining, key=lambda r: min(abs(r[0] - t) for t in covered))
+        remaining.remove(row)
+        yield row
+        covered.append(row[0])
+
+
 async def sample_reel(budget, url, guard, *, count=4, avoid=()):
     """Sample several distinct windows from a long reel under the shared transfer cap."""
     import asyncio
@@ -268,18 +287,19 @@ async def sample_reel(budget, url, guard, *, count=4, avoid=()):
     selected = []
     used = list(avoid)
     gaps = 0
-    for offset, start, width in windows:
+    for offset, start, width in coverage_order(windows, avoid):
         if any(offset - 12 < prior < offset + 17 for prior in used):
             continue
         if budget.remaining < width + 45 * MIB or budget.requests < 15:
             break
         info = {}
         body = await guard(budget.get(url, span=(start, start + width - 1), headers_out=info))
-        if not body and not info and gaps < 2:
+        if not body and (not info or info == head_info) and gaps < 3:
             gaps += 1
             continue
         if not body or info != head_info:
             break
+        gaps = 0
         try:
             take = await guard(asyncio.to_thread(motion, Window(head, body, start, size), offset=offset))
         except (ValueError, OverflowError, OSError, EOFError, av.error.FFmpegError):

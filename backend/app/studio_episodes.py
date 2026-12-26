@@ -357,9 +357,10 @@ class EpisodeProducer:
             author = writer(session, run)
             if author.status != "succeeded":
                 raise ValueError(author.error_message or "Editorial pass stopped")
+            from app.episode_film_check import schedule as check_motion
             from app.episode_review import schedule
 
-            review = schedule(session, run, author)
+            review = schedule(session, run, author) or check_motion(session, run, author)
             if review:
                 wait_for(session, run, [review])
                 session.commit()

@@ -2187,7 +2187,8 @@ by the model, redraft an entire passage and check the new lines against
 sources again. These checks reduce errors but do not establish truth or
 guarantee the independence of publishers. An editor should verify the
 source notes before publication. For long articles the documentary
-reader samples sentences throughout a bounded window. Omitted stretches
+reader samples contiguous passages throughout a bounded window. A final
+read can cut entire redundant statements uncovered by evidence corrections. Omitted stretches
 are marked and cannot be joined into a new catalog phrase. Earlier
 chapters can contribute spare narration time to shorter later chapters.
 The assembled film and standalone shorts can receive a joint review for
@@ -2239,7 +2240,11 @@ one shot belongs. It can take two disjoint shots from one range, and
 reuse prior shots while exploring other sections of the same reel.
 Reviewed footage may run to the end of the voice cue, up to 340 frames
 at 30 fps. The episode records moving archive frames per cut separately
-from total archive time including photographs. The episode producer can enqueue a
+from total archive time including photographs. When a local vision review
+proposes movie excerpts, a separate local text review compares the blind
+observations with the narrated setting and phase. It can veto an excerpt
+independently for each cut, but cannot add a new placement. Missing or
+failed decisions exclude that footage. The episode producer can enqueue a
 local vision review before commissioning the chapters. A blind inspection
 precedes comparison to up to four lines for photos or five for video
 in the film and two in the vertical cuts. Approved team introductions and

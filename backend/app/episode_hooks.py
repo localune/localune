@@ -6,7 +6,7 @@ from app.episode_evidence import check_claims
 from app.episode_script import complete_read, direct, sentence_end
 from app.providers import ProviderError
 
-ENDS = """You're the cold-open editor for a YouTube documentary. This cut must work for someone scrolling past who knows nothing about it. Replace ONLY the first and last complete sentences (opening and ending fields). The middle is locked. Start in the middle of the most counterintuitive, verifiable problem. Make the first breath count. Name the specific subject early. A sharp question that sounds impossible or two facts in collision, not a general introduction. Leave a real reason to watch. Do not spend the solution. Make the next sentence feel inevitable; don't repeat it. Finish with one physical payoff that answers the opening and makes the first image mean something different. Preserve the actual outcome and any named participants being introduced. No recap, moral, abstractions, praise, stock drama or call to action. Each end should be 8–22 words. Keep it natural to say. Use only facts established in this cut. Cite numbered source IDs from the script. Different cuts need different questions. Return {"opening":{"line":"spoken line","sources":[1]},"ending":{"line":"spoken line","sources":[1]}}."""
+ENDS = """You're the cold-open editor for a YouTube documentary. This cut must work for someone scrolling past who knows nothing about it. Replace ONLY the first and last complete sentences (opening and ending fields). The middle is locked. Start in the middle of the most counterintuitive, verifiable problem. Make the first breath count. Include the proper name of the subject in the opening line. If the following line is already a question, use a short statement instead. A sharp question that sounds impossible or two facts in collision, not a general introduction. Leave a real reason to watch. Do not spend the solution. Make the next sentence feel inevitable; don't repeat it. Finish with one physical payoff that answers the opening and makes the first image mean something different. Preserve the actual outcome and any named participants being introduced. No recap, moral, abstractions, praise, stock drama or call to action. Each end should be 7–17 words. In a short keep both together within the original word count if possible. No direct quotes or exact times. Keep it natural to say. Use only facts established in this cut. Cite numbered source IDs from the script. Different cuts need different questions. Return {"opening":{"line":"spoken line","sources":[1]},"ending":{"line":"spoken line","sources":[1]}}."""
 
 SELL = """Pitch this finished documentary to a skeptical viewer who has never heard the story. Give three genuinely different YouTube title and thumbnail pairs. Be bold enough to stop a scroll. Find the defensible contradiction, the ludicrously ordinary object with enormous stakes, or the choice people might argue about. One angle per pair. Promise a specific discovery the viewer actually gets. Hide the solution. Prefer plain spoken language and strong verbs, no chapter labels, template mysteries, vague drama, fabricated quotes, accusations, invented numbers or hype. Titles under 68 characters. The cover has ONLY 2–4 short words and should add a second thought rather than repeat the title. Give each chapter a different concise heading. For each standalone short pitch three titles specific to its own twist. Use only what's said, not the brief. Return {"pairs":[{"title":"headline","cover":"two words"}],"chapters":["heading"],"shorts":[["first title","second title","third title"]]} in script order."""
 
@@ -81,14 +81,17 @@ async def bookends(ask, pages, pitch, parts, indexes, cfg, subject):
         if p == first:
             body[:left] = [revised[0][0]]
         previous = " ".join(b["line"] for j, part in enumerate(parts) if j != p for b in part["beats"])
-        line_check(body, pages, previous, 85 if vertical else narration_size(body))
+        size = narration_size(body)
+        if vertical and not 60 <= size <= 108:
+            return False
+        line_check(body, pages, previous, size)
         if not complete_read(body) or echoed_openings(body):
             return False
     new_count = sum(len(b.line.split()) for b, _ in revised)
     old_count = sum(len(b["line"].split()) for b in opening + ending)
     if not vertical and new_count < old_count:
         total = sum(len(b["line"].split()) for p in indexes for b in parts[p]["beats"])
-        if total + new_count - old_count < cfg.minutes * 150 * 0.9 * 0.82:
+        if total + new_count - old_count < min(total * 0.95, cfg.minutes * 150 * 0.9 * 0.82):
             return False
     shots = []
     for p, (b, refs) in zip((first, last), revised, strict=True):

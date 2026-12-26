@@ -356,21 +356,46 @@ def _article_excerpt(text, limit=7800):
             units[-1] += " " + phrase
         else:
             units.append(phrase)
+    # Sample short contiguous passages. Taking one sentence out of every
+    # few can detach "minutes later" from the actual event being timed.
+    blocks = []
+    pos = 0
+    for unit in units:
+        start = text.find(unit, pos)
+        if start < 0:
+            continue
+        pos = start + len(unit)
+        if len(unit) > 950 or not unit.endswith((".", "?", "!")):
+            continue
+        # Don't start a passage on the end of a quotation, or a time
+        # relative to the preceding sentence. Bound even malformed quotes.
+        linked = (
+            re.search(r"^[^.!?]{0,80}\b(?:later|earlier|afterward|subsequently)\b", unit, re.I)
+            or "”" in unit.split("“", 1)[0]
+        )
+        if (
+            blocks
+            and len(blocks[-1][1]) < min(850 if linked else 440, limit // 6)
+            and text[blocks[-1][0] : start].isspace()
+        ):
+            blocks[-1] = (pos, blocks[-1][1] + text[blocks[-1][0] : pos])
+        else:
+            blocks.append((pos, unit))
     used = 0
     selected = []
     previous = -1
     separator = " […] "
-    units = [u for u in units if 24 <= len(u) <= 950 and u.endswith((".", "?", "!"))]
-    for i, unit in enumerate(units):
-        allowance = limit * (0.14 + 0.86 * (i + 1) / len(units))
-        joiner = "" if not selected else " " if i == previous + 1 else separator
-        if i < len(units) - 1:
-            allowance = min(allowance, limit - len(units[-1]) - len(separator))
+    for i, (end, unit) in enumerate(blocks):
+        allowance = limit * (0.14 + 0.86 * (i + 1) / len(blocks))
+        gap = text[previous : end - len(unit)]
+        joiner = "" if not selected else gap if gap.isspace() else separator
+        if i < len(blocks) - 1:
+            allowance = min(allowance, limit - len(blocks[-1][1]) - len(separator))
         if used + len(unit) + len(joiner) > allowance:
             continue
         selected.append(joiner + unit)
         used += len(joiner) + len(unit)
-        previous = i
+        previous = end
     return "".join(selected) if used >= limit * 0.5 else text[:limit]
 
 
